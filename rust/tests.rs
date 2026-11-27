@@ -60,6 +60,41 @@ fn seed_legacy_sqlite(path: &Path, content: &str) {
         .unwrap();
 }
 
+#[test]
+fn open_adds_chunks_record_index_to_existing_database() {
+    let workspace = Workspace::new();
+    let path = workspace.0.join("old.sqlite");
+    // インデックスが無い旧スキーマの DB（v0.4.1 以前に作られたもの）を用意する。
+    let db = Connection::open(&path).unwrap();
+    db.execute_batch(include_str!("schema.sql")).unwrap();
+    db.execute_batch("DROP INDEX IF EXISTS chunks_record_id;")
+        .unwrap();
+    drop(db);
+
+    let plan = |path: &Path| -> Vec<String> {
+        let db = Connection::open(path).unwrap();
+        let mut stmt = db
+            .prepare("EXPLAIN QUERY PLAN DELETE FROM chunks WHERE record_id=?1")
+            .unwrap();
+        stmt.query_map([1], |row| row.get::<_, String>(3))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    assert!(
+        plan(&path)
+            .iter()
+            .any(|step| step.starts_with("SCAN chunks"))
+    );
+
+    drop(crate::store::Store::open(path.to_str().unwrap(), 3).unwrap());
+    let steps = plan(&path);
+    assert!(
+        steps.iter().all(|step| !step.starts_with("SCAN chunks")),
+        "chunks が全件走査になっている: {steps:?}"
+    );
+}
+
 async fn bind(app: Router) -> (Url, JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **文書の登録・削除と `list_indexes` が chunk 数に比例して遅くなる問題を修正**: `chunks.record_id` に
+  インデックスが無く、登録時の chunk の作り直し、record 削除の CASCADE、`list_indexes` の chunk 数の集計が
+  全件走査になっていた。`CREATE INDEX IF NOT EXISTS chunks_record_id` を追加し、既存 DB にも起動時に作成する
+  （合成データでの実測: 40 万 chunk で登録 50.9 ms/文書 → 0.1 ms/文書、record 削除 102 ms → 0.1 ms、
+  起動時の作成は約 0.1 秒）。テーブルの形は変わらないため、Go 版との DB 互換性は保たれる。
+
 ## [0.4.1] - 2026-11-26
 
 ### Added
