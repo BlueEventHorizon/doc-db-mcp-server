@@ -31,6 +31,10 @@ CREATE TABLE IF NOT EXISTS chunks (
     text         TEXT NOT NULL
 );
 
+-- record_id での chunks の削除・集計（登録時の作り直し、record 削除の CASCADE、list_indexes）が
+-- 全件走査にならないようにする。既存 DB にも起動時に作成される（Go 版は未知のインデックスを無視する）。
+CREATE INDEX IF NOT EXISTS chunks_record_id ON chunks(record_id);
+
 CREATE TABLE IF NOT EXISTS embeddings (
     chunk_id INTEGER PRIMARY KEY REFERENCES chunks(id) ON DELETE CASCADE,
     vector   BLOB NOT NULL,
