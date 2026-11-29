@@ -8,7 +8,7 @@ SHELL := /bin/bash
 VERSION := $(shell tr -d '\n' < VERSION)
 BIN     := doc-db
 
-.PHONY: build version test test-go clean verify verify-version verify-tag help show-config show-log
+.PHONY: build version test test-go clean verify verify-version verify-tag help show-config show-log server-status server-stop server-start server-restart
 
 help:
 	@echo "doc-db build targets:"
@@ -21,6 +21,10 @@ help:
 	@echo "  make verify-tag       - main の第1親履歴とタグ時点のバージョン、Formula の固定 SHA を検証"
 	@echo "  make show-config      - 解決済み設定 (log/db パス等) を表示（doc-db --show-config）"
 	@echo "  make show-log         - 設定済みログファイルを tail -f で追跡"
+	@echo "  make server-status    - 動いている doc-db とインストール済みの版を表示（macOS の LaunchAgent）"
+	@echo "  make server-stop      - LaunchAgent の登録を外して doc-db を止める"
+	@echo "  make server-start     - LaunchAgent を登録して doc-db を起動する"
+	@echo "  make server-restart   - doc-db を再起動する（brew upgrade の後に新しい版で動かす）"
 	@echo "  make clean            - ビルド成果物を削除"
 
 build:
@@ -68,6 +72,20 @@ show-log:
 		echo "tailing: $$log_path"; \
 		tail -f "$$log_path"; \
 	fi
+
+# doc-db サーバー（macOS の LaunchAgent）の操作。詳細は scripts/doc_db_server.sh と
+# docs/doc-db-mac-autostart.md。DOCDB_LAUNCH_LABEL / DOCDB_LAUNCH_PLIST / DOCDB_BIN で上書きできる。
+server-status:
+	@bash scripts/doc_db_server.sh status
+
+server-stop:
+	@bash scripts/doc_db_server.sh stop
+
+server-start:
+	@bash scripts/doc_db_server.sh start
+
+server-restart:
+	@bash scripts/doc_db_server.sh restart
 
 clean:
 	rm -f $(BIN)
