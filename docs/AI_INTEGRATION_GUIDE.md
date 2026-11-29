@@ -32,6 +32,12 @@ Layer 1 では Embedding + BM25 + 全文 GREP の 3 signal を **並列実行** 
 | BM25 lex  | トークン頻度に基づく確実性   | トークナイザ境界で割れる、意味理解なし |
 | 全文 GREP | literal 一致で取りこぼしゼロ | 意味類似は解さない                     |
 
+**GREP は、あなた (AI agent) が `literals` に指定した語だけを探します。** サーバーは query を
+自動では GREP しません。一般語 (例: `コンテナ`、`CSV`) はほぼ全チャンクに一致して候補が膨らむ
+だけで、関連の手がかりにならないためです (一般語の関連は Embedding が文脈で拾います)。
+固有 ID・関数名・特殊用語だけを `literals` に渡してください。それらは BM25 でも拾われるため、
+渡さなくても大きくは取りこぼしませんが、渡せば確実に捕捉できます。
+
 ### 1.2 LLM Rerank の位置付け (PHIL-02)
 
 LLM Rerank は **ranking 最適化** であり、recall を広げる手段ではありません。
@@ -147,14 +153,14 @@ doc-db は 11 個の MCP ツールを提供します。詳細スキーマは `to
 
 ### 4.1 mode の選び方
 
-| mode                   | 推奨ケース                                   | 動作                                   |
-| ---------------------- | -------------------------------------------- | -------------------------------------- |
-| **`all`** (デフォルト) | 通常の検索全般 (推奨)                        | 3 signal 並列 + 合算                   |
-| `rerank`               | ranking 精度が重要、レイテンシ許容           | all + LLM (gpt-4o-mini) で再ランキング |
-| `emb`                  | 純粋に意味類似だけ見たい                     | ベクトル類似度のみ                     |
-| `lex`                  | BM25 単独で検証                              | 語彙頻度のみ                           |
-| **`grep`**             | **固有 ID/関数名/特殊用語** を確実に拾いたい | literal 一致のみ                       |
-| `hybrid`               | legacy (推奨せず)                            | emb+lex RRF (grep 含まず)              |
+| mode                   | 推奨ケース                                   | 動作                                      |
+| ---------------------- | -------------------------------------------- | ----------------------------------------- |
+| **`all`** (デフォルト) | 通常の検索全般 (推奨)                        | emb + lex + grep (`literals` のみ) を合算 |
+| `rerank`               | ranking 精度が重要、レイテンシ許容           | all + LLM (gpt-4o-mini) で再ランキング    |
+| `emb`                  | 純粋に意味類似だけ見たい                     | ベクトル類似度のみ                        |
+| `lex`                  | BM25 単独で検証                              | 語彙頻度のみ                              |
+| **`grep`**             | **固有 ID/関数名/特殊用語** を確実に拾いたい | query 全体の literal 一致のみ             |
+| `hybrid`               | legacy (推奨せず)                            | emb+lex RRF (grep 含まず)                 |
 
 **判断指針**:
 
@@ -162,6 +168,13 @@ doc-db は 11 個の MCP ツールを提供します。詳細スキーマは `to
 - 抽象的・言い換えの多い質問は `rerank` でランキング精度を上げる選択肢あり
   (ただしレイテンシ ~10s、課金あり)
 - 「特定の関数名や ID を含む箇所だけ知りたい」なら `grep` が最速・最確実
+- 質問に固有 ID・関数名・特殊用語が含まれるなら、`mode=all` のまま `literals` にその語を渡す
+  (例: `literals: ["FNC-001"]`)。一般語は渡さない
+
+**返却件数**: `all` / `rerank` は、emb と lex の候補 (各 `top_n` 件) と、`literals` に一致した
+全件を合算して返すため、**返却件数は `top_n` を超えます**。`top_n` で切ると、上位を占める
+1 文書が他の文書を押し出して取りこぼすためです。`emb` / `lex` / `grep` / `hybrid` は `top_n` 件で
+打ち切ります。
 
 ### 4.2 `origin_signals` の解釈
 
@@ -183,6 +196,16 @@ doc-db は 11 個の MCP ツールを提供します。詳細スキーマは `to
 
 - 複数 signal でヒットした候補は概ね信頼度が高い
 - 1 signal のみの候補は本文を読んで判定する価値あり (Layer 2 の役目)
+- **`["emb"]` のみの候補は、無関係な文書でも必ず返ります** (Embedding は全チャンクに類似度を
+  付けるため)。関連があるかは、`score_breakdown.emb` の値ではなく本文を読んで判定してください。
+  類似度の絶対値はモデルとコーパスに依存し、関連の有無を分ける固定のしきい値はありません
+
+**並び順と `score`**:
+
+- 並び順は「ヒットした signal の数 (降順) → `emb` (降順) → chunk の順」です
+- `mode=all` / `rerank` の `score` は `max(emb, lex, grep)` で、signal ごとに尺度が違います。
+  **hit 同士で `score` の大小を比べないでください** (並び順は `score` の降順ではありません)
+- `fused_candidates` と `rrf` は `hybrid` だけが埋めます (`all` / `rerank` では 0 が正常です)
 
 ### 4.3 `stage_stats` で recall を健全性チェック
 
@@ -201,7 +224,8 @@ doc-db は 11 個の MCP ツールを提供します。詳細スキーマは `to
 - `*_candidates` が極端に少ない (0 や 1-2) → そのクエリで当該 signal がほぼ機能していない
 - 例: 英語クエリで `lex_candidates=0` → BM25 が日本語コーパスで空振り → emb/grep が
   recall を支える
-- `merged_candidates` (mode=all/rerank) が `top_n` 未満なら候補不足
+- `merged_candidates` (mode=all/rerank) は重複を除いた合算後の候補数で、返却件数と一致します。
+  `top_n` 未満なら、コーパス自体が小さいか、候補が不足しています
 
 ### 4.4 `warnings` の見方
 
@@ -210,7 +234,7 @@ doc-db は 11 個の MCP ツールを提供します。詳細スキーマは `to
 ```json
 "warnings": [
   "emb fallback triggered (lex_hits=0 / emb_hits=138 < 0.05)",
-  "rerank fallback to RRF: rerank API error: ..."
+  "rerank failed, kept merged order: rerank API error: ..."
 ]
 ```
 
@@ -498,7 +522,8 @@ silent failure 禁止方針のため、致命的でない異常は全て `warnin
 ### Q1. mode=all がデフォルトだが、いつ別 mode を使う?
 
 - **`grep`**: 「`OPENAI_API_KEY` を使う箇所」「`FNC-001` の仕様」のように **特定文字列が含まれる箇所**
-  を確実に拾いたい時。query 文字列がそのまま検索される
+  を確実に拾いたい時。query 文字列がそのまま検索される。意味検索も併用したいなら
+  `mode=all` に `literals` で語を渡す
 - **`rerank`**: 質問が抽象的・複雑で、ranking 精度が必要な時。レイテンシ ~5-15s
 - **`emb`**: 純粋に意味類似だけ見たい時 (デバッグ用途が中心)
 
@@ -508,6 +533,7 @@ Layer 2 の AI agent が **本文を読んで判定** する設計なので、�
 
 - 通常: `top_n: 10` (デフォルト)
 - 重要な検索や難しいクエリ: `top_n: 20-30`
+- `all` / `rerank` の返却件数は `top_n` を超えます。`top_n` は emb と lex が拾う候補数です
 
 ### Q3. KEY と series の使い分けは?
 

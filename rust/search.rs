@@ -81,6 +81,7 @@ pub async fn run(
     query: String,
     mode: Mode,
     top: usize,
+    literals: Vec<String>,
     cfg: &config::Bm25,
     api: &OpenAi,
 ) -> Result<SearchResult> {
@@ -94,7 +95,7 @@ pub async fn run(
     let lexical_query = query.clone();
     let (k1, b) = (cfg.k1, if cfg.b == 0.0 { 0.75 } else { cfg.b });
     let lexical = tokio::task::spawn_blocking(move || {
-        lexical_scores(&lexical_chunks, &lexical_query, mode, k1, b)
+        lexical_scores(&lexical_chunks, &lexical_query, mode, k1, b, &literals)
     });
     let embedding = async {
         if mode.needs_embedding() {
@@ -173,14 +174,15 @@ pub async fn run(
             order
         }
         Mode::All | Mode::Rerank => {
-            let cap = top.max(30);
+            // APP-001 ALL-01: emb と lex は各 top 件、grep は literals に一致した全件を合算する。
+            // 合算後に top で切ると、上位を占める 1 文書が他の文書を押し出して取りこぼす。
             let emb_end = emb_rank
                 .iter()
-                .take(cap)
+                .take(top)
                 .take_while(|&&index| emb[index] > 0.0)
                 .count();
             set_origins(&mut origins, &emb_rank[..emb_end], "emb");
-            set_origins(&mut origins, &lex_rank[..lex_rank.len().min(cap)], "lex");
+            set_origins(&mut origins, &lex_rank[..lex_rank.len().min(top)], "lex");
             set_origins(&mut origins, &grep_rank, "grep");
             let mut order: Vec<_> = (0..chunks.len())
                 .filter(|&i| !origins[i].is_empty())
@@ -213,15 +215,21 @@ pub async fn run(
                 stats.rerank_candidates = count;
             }
             Err(error) => {
-                tracing::warn!(%error, "Rerank に失敗したため元の順序を保持します");
-                warnings.push(format!("rerank fallback to RRF: {error}"));
+                tracing::warn!(%error, "Rerank に失敗したため合算した順序を保持します");
+                warnings.push(format!("rerank failed, kept merged order: {error}"));
             }
         }
     }
 
+    // all / rerank は合算した候補プール全体を返す（件数は top を超え得る）。単独 signal と hybrid は top 件。
+    let limit = if matches!(mode, Mode::All | Mode::Rerank) {
+        usize::MAX
+    } else {
+        top
+    };
     let results = order
         .into_iter()
-        .take(top)
+        .take(limit)
         .map(|index| {
             let chunk = &chunks[index];
             let scores = Scores {
@@ -238,8 +246,8 @@ pub async fn run(
                     Mode::Emb => scores.emb,
                     Mode::Lex => scores.lex,
                     Mode::Grep => scores.grep,
-                    Mode::All => scores.emb.max(scores.lex).max(scores.grep),
-                    Mode::Hybrid | Mode::Rerank => scores.rrf,
+                    Mode::All | Mode::Rerank => scores.emb.max(scores.lex).max(scores.grep),
+                    Mode::Hybrid => scores.rrf,
                 }
             };
             Hit {
@@ -333,6 +341,7 @@ fn lexical_scores(
     mode: Mode,
     k1: f64,
     b: f64,
+    literals: &[String],
 ) -> (Vec<f64>, Vec<f64>) {
     let need_lex = matches!(mode, Mode::Lex | Mode::Hybrid | Mode::All | Mode::Rerank);
     let need_grep = matches!(mode, Mode::Grep | Mode::All | Mode::Rerank);
@@ -344,9 +353,22 @@ fn lexical_scores(
     let query = normalize(query);
     let literal = query.trim();
     let bodies: Vec<_> = chunks.iter().map(|chunk| normalize(&chunk.text)).collect();
-    if need_grep && !literal.is_empty() {
-        for (score, body) in grep.iter_mut().zip(&bodies) {
-            *score = body.matches(literal).count() as f64;
+    // mode=grep は質問文全体を探す（呼び出し側が grep を選んだ場合）。
+    // all / rerank は、呼び出し側（AI）が literals に指定した語だけを探す。
+    // 一般語を自動で grep すると、ほぼ全チャンクが一致して候補が膨らむだけだからである。
+    if need_grep {
+        let targets: Vec<String> = if mode == Mode::Grep {
+            vec![literal.to_owned()]
+        } else {
+            literals
+                .iter()
+                .map(|item| normalize(item).trim().to_owned())
+                .collect()
+        };
+        for target in targets.iter().filter(|target| !target.is_empty()) {
+            for (score, body) in grep.iter_mut().zip(&bodies) {
+                *score += body.matches(target.as_str()).count() as f64;
+            }
         }
     }
     if need_lex {
