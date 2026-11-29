@@ -256,6 +256,8 @@ def cmd_query(args: argparse.Namespace) -> int:
     }
     if args.series:
         arguments["series"] = args.series
+    if args.literals:
+        arguments["literals"] = args.literals
     result = client.call("query", arguments)
     json.dump(result, sys.stdout, ensure_ascii=False, indent=2)
     sys.stdout.write("\n")
@@ -613,6 +615,14 @@ def main() -> int:
         choices=["all", "rerank", "emb", "lex", "grep", "hybrid"],
     )
     p_query.add_argument("--top-n", type=int, default=20, dest="top_n")
+    p_query.add_argument(
+        "--literal",
+        action="append",
+        default=[],
+        dest="literals",
+        help="全文一致 (grep) で探す語。固有 ID・関数名・特殊用語だけを指定する "
+        "(複数回指定可)。一般語は指定しない。省略時、all / rerank は grep しない",
+    )
     p_query.add_argument(
         "--series",
         default=None,

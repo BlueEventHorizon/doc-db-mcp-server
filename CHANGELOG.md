@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-29
+
+### Added
+
+- **`query` に `literals`（grep する語）を追加**（Rust のみ。Issue #13）。`all` / `rerank` は、`literals` に
+  指定された語だけを全文一致で探す。固有 ID・関数名・特殊用語を、呼び出し側（AI）が判断して渡す。
+  同梱 SKILL の `docdb_client.py query` に `--literal`（複数回指定可）を追加した。
+
+### Changed
+
+- **`all` / `rerank` は query 全体を自動で grep しなくなった**（Rust のみ。Issue #13）。一般語は
+  ほぼ全チャンクに一致して候補が膨らむだけで、関連の手がかりにならなかった（一般語 1 語の質問で
+  応答が約 9 倍）。`mode=grep` は従来どおり query 全体を探す。固有 ID は BM25 の ID 加点でも拾われる。
+  **互換性**: `literals` を渡さない既存の呼び出しは、`origin_signals` に `grep` が付かなくなる。
+- **`all` / `rerank` の返却件数が `top_n` を超えるようになった**（Rust のみ。Issue #13）。emb と lex の
+  各 `top_n` 件と、grep の全件を合算して返し、合算後に `top_n` で切らない（要件書 ALL-01 の記述どおり）。
+  切ると、上位を占める 1 文書が、lex や grep だけで拾われた別の文書を押し出していた（実コーパス 109 文書、
+  `top_n=10`: 文書の再現率 0.42 → 1.00、特殊語 20 件では 0.69 → 1.00、応答 7 KB → 12 KB）。
+  **互換性**: 返却件数に上限（`top_n`）を仮定する呼び出し側は見直しが必要。
+
+### Fixed
+
+- **`rerank` が失敗すると `score` がすべて 0 になる問題と、実態と違う警告文を修正**: 失敗時の `score` は
+  `all` と同じ `max(emb, lex, grep)` になり、警告は `rerank failed, kept merged order: <原因>` になった
+  （従来は RRF を使っていないのに `rerank fallback to RRF` と出ていた）。
+
+- **文書の登録・削除と `list_indexes` が chunk 数に比例して遅くなる問題を修正**: `chunks.record_id` に
+  インデックスが無く、登録時の chunk の作り直し、record 削除の CASCADE、`list_indexes` の chunk 数の集計が
+  全件走査になっていた。`CREATE INDEX IF NOT EXISTS chunks_record_id` を追加し、既存 DB にも起動時に作成する
+  （合成データでの実測: 40 万 chunk で登録 50.9 ms/文書 → 0.1 ms/文書、record 削除 102 ms → 0.1 ms、
+  起動時の作成は約 0.1 秒）。テーブルの形は変わらないため、Go 版との DB 互換性は保たれる。
+
 ## [0.4.1] - 2026-11-26
 
 ### Added
@@ -697,7 +729,8 @@ v0.1.2 後の詳細監査で発見した reference (`reference/doc-db/scripts/*.
 - CJK regex を `[^\x00-\x7F]+` に修正（Go RE2 の `\W` は ASCII 専用のため）
 - bm25_df の DF 計算: `termSet` + `df -= 1` に統一（DF はレコード単位、DES-001 §6.2）
 
-[Unreleased]: https://github.com/BlueEventHorizon/doc-db-mcp-server/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/BlueEventHorizon/doc-db-mcp-server/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/BlueEventHorizon/doc-db-mcp-server/releases/tag/v0.5.0
 [0.4.1]: https://github.com/BlueEventHorizon/doc-db-mcp-server/releases/tag/v0.4.1
 [0.4.0]: https://github.com/BlueEventHorizon/doc-db-mcp-server/releases/tag/v0.4.0
 [0.3.4]: https://github.com/BlueEventHorizon/doc-db-mcp-server/releases/tag/v0.3.4

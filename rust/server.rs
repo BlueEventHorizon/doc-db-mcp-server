@@ -128,9 +128,17 @@ struct QueryInput {
     /// all (既定), rerank, emb, lex, grep, hybrid のいずれか。
     #[serde(default)]
     mode: String,
-    /// 最大結果数。省略時は 10。
+    /// 各 signal（emb・lex）が拾う候補数。省略時は 10。
+    /// all / rerank は各 signal の候補を合算して返すため、返却件数はこれを超え得る。
+    /// emb / lex / grep / hybrid は、この件数で打ち切る。
     #[serde(default)]
     top_n: i64,
+    /// 全文一致（grep）で探す語。固有 ID・関数名・特殊用語だけを指定する。
+    /// 一般語は指定しない（ほぼ全チャンクが一致して候補が膨らむ）。
+    /// all / rerank は、ここに指定した語だけを grep する（省略時は grep しない）。
+    /// mode=grep は query 全体を grep する。
+    #[serde(default)]
+    literals: Vec<String>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -672,6 +680,7 @@ impl Server {
             input.query,
             mode,
             top,
+            input.literals,
             &self.0.config.bm25,
             &self.0.openai,
         )
@@ -909,7 +918,7 @@ static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
         ),
         tool::<QueryInput>(
             "query",
-            "Embedding・BM25・全文一致で候補チャンクを検索する。origin_signals で各候補の検出経路を確認できる。rerank は候補を LLM で並べ替える。",
+            "Embedding・BM25・全文一致で候補チャンクを検索する。origin_signals で各候補の検出経路を確認できる。全文一致は literals に指定した語だけを探す。rerank は候補を LLM で並べ替える。",
         ),
         tool::<EmptyInput>("list_indexes", "利用可能なインデックスを列挙する"),
         tool::<KeyInput>(

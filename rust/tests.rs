@@ -60,6 +60,41 @@ fn seed_legacy_sqlite(path: &Path, content: &str) {
         .unwrap();
 }
 
+#[test]
+fn open_adds_chunks_record_index_to_existing_database() {
+    let workspace = Workspace::new();
+    let path = workspace.0.join("old.sqlite");
+    // インデックスが無い旧スキーマの DB（v0.4.1 以前に作られたもの）を用意する。
+    let db = Connection::open(&path).unwrap();
+    db.execute_batch(include_str!("schema.sql")).unwrap();
+    db.execute_batch("DROP INDEX IF EXISTS chunks_record_id;")
+        .unwrap();
+    drop(db);
+
+    let plan = |path: &Path| -> Vec<String> {
+        let db = Connection::open(path).unwrap();
+        let mut stmt = db
+            .prepare("EXPLAIN QUERY PLAN DELETE FROM chunks WHERE record_id=?1")
+            .unwrap();
+        stmt.query_map([1], |row| row.get::<_, String>(3))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    assert!(
+        plan(&path)
+            .iter()
+            .any(|step| step.starts_with("SCAN chunks"))
+    );
+
+    drop(crate::store::Store::open(path.to_str().unwrap(), 3).unwrap());
+    let steps = plan(&path);
+    assert!(
+        steps.iter().all(|step| !step.starts_with("SCAN chunks")),
+        "chunks が全件走査になっている: {steps:?}"
+    );
+}
+
 async fn bind(app: Router) -> (Url, JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
@@ -224,10 +259,18 @@ async fn streamable_http_preserves_go_database_and_sync_contract() {
     assert_eq!(embed_calls.load(Ordering::SeqCst), 0);
 
     let query = |mode| json!({"key":"test","series":"branch","query":"APP-001","mode":mode});
-    let result = mcp.tool("query", query("all")).await;
+    // all は literals に指定した語だけを grep する。指定しなければ grep しない。
+    let with_literals =
+        json!({"key":"test","series":"branch","query":"APP-001","literals":["APP-001"]});
+    let result = mcp.tool("query", with_literals).await;
     assert_eq!(
         result["results"][0]["origin_signals"],
         json!(["emb", "lex", "grep"])
+    );
+    let result = mcp.tool("query", query("all")).await;
+    assert_eq!(
+        result["results"][0]["origin_signals"],
+        json!(["emb", "lex"])
     );
     assert_eq!(
         result["results"][0]["series_keys"],
@@ -633,4 +676,117 @@ print('forge-ok')
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
+}
+
+/// all は emb と lex の候補を合算して返す（top_n で切らない）。grep は literals に指定した語だけ。
+/// rerank が失敗しても score は 0 にならず、警告は実際の動作（合算順の維持）を述べる。
+#[tokio::test]
+async fn all_returns_merged_pool_and_greps_only_literals() {
+    let workspace = Workspace::new();
+    let path = workspace.0.join("pool.sqlite");
+    let mut cfg = Config::parse(include_bytes!("../doc-db.yaml.example"), Path::new("/")).unwrap();
+    cfg.server.db_path = path.to_string_lossy().into_owned();
+    cfg.embedding.dim = 3;
+    // 質問 "needle" と a.md のチャンクだけが同じ向きのベクトルになる。b.md は lex だけで拾われる。
+    let mock = Router::new()
+        .route(
+            "/embeddings",
+            post(|body: Bytes| async move {
+                let body: Value = serde_json::from_slice(&body).unwrap();
+                let data: Vec<_> = body["input"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .enumerate()
+                    .map(|(index, text)| {
+                        let text = text.as_str().unwrap();
+                        let vector = if text.trim() == "needle" || text.contains("alphadoc") {
+                            [0, 0, 1]
+                        } else {
+                            [1, 0, 0]
+                        };
+                        json!({"index":index,"embedding":vector})
+                    })
+                    .collect();
+                json!({"data":data}).to_string()
+            }),
+        )
+        .route(
+            "/chat/completions",
+            post(|| async { (axum::http::StatusCode::INTERNAL_SERVER_ERROR, "{}") }),
+        );
+    let (api_url, api_task) = bind(mock).await;
+    let openai = OpenAi::mock(&cfg, api_url).unwrap();
+    let server = Server::with_openai(cfg, openai).unwrap();
+    let options = StreamableHttpServerConfig::default().enforce_origin_validation();
+    let (url, task) = bind(router(server.clone(), options)).await;
+    let mut mcp = connect(url.join("mcp").unwrap()).await;
+    let documents = json!([
+        {"path":"a.md","content":"# A\nalphadoc zero\n\n## A1\nalphadoc one\n\n## A2\nalphadoc two"},
+        {"path":"b.md","content":"# B\nneedle here"},
+    ]);
+    mcp.sync(documents).await;
+    let query = |extra: Value| {
+        let mut input = json!({"key":"test","series":"branch","query":"needle","top_n":1});
+        input
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        input
+    };
+    let paths = |result: &Value| -> Vec<String> {
+        let mut paths: Vec<_> = result["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|hit| hit["path"].as_str().unwrap().to_owned())
+            .collect();
+        paths.sort();
+        paths
+    };
+
+    // 単独 signal は top_n 件で切る。
+    let emb = mcp.tool("query", query(json!({"mode":"emb"}))).await;
+    assert_eq!(paths(&emb), ["a.md"]);
+
+    // all は emb の 1 件と lex の 1 件を合算して返す。合算後に top_n で切ると b.md が落ちる。
+    let all = mcp.tool("query", query(json!({}))).await;
+    assert_eq!(paths(&all), ["a.md", "b.md"], "{all}");
+    assert_eq!(all["stage_stats"]["merged_candidates"], 2);
+
+    // literals を指定しなければ grep しない。指定した語だけが grep の候補になる。
+    let signals = |result: &Value, path: &str| -> Value {
+        result["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|hit| hit["path"] == path)
+            .unwrap()["origin_signals"]
+            .clone()
+    };
+    assert_eq!(signals(&all, "b.md"), json!(["lex"]));
+    let literal = mcp
+        .tool("query", query(json!({"literals":["needle"]})))
+        .await;
+    assert_eq!(signals(&literal, "b.md"), json!(["lex", "grep"]));
+    assert_eq!(literal["stage_stats"]["grep_candidates"], 1);
+
+    // rerank の失敗: score は 0 にならず、警告は合算順を保つことを述べる。
+    let rerank = mcp.tool("query", query(json!({"mode":"rerank"}))).await;
+    assert_eq!(paths(&rerank), ["a.md", "b.md"], "{rerank}");
+    assert!(
+        rerank["results"][0]["score"].as_f64().unwrap() > 0.0,
+        "{rerank}"
+    );
+    assert!(
+        rerank["warnings"][0]
+            .as_str()
+            .unwrap()
+            .starts_with("rerank failed, kept merged order"),
+        "{rerank}"
+    );
+
+    server.stop_jobs().await;
+    task.abort();
+    api_task.abort();
 }

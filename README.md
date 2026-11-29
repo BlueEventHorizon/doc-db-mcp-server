@@ -38,18 +38,18 @@ LLM Rerank は **ranking 最適化のためのオプション**であり、recal
 
 ## 主な特徴
 
-| 特徴                    | 説明                                                                                                    |
-| ----------------------- | ------------------------------------------------------------------------------------------------------- |
-| **3 signal 並列検索**   | Embedding / BM25 / 全文 GREP を並列実行し `origin_signals` を各 chunk に付与                            |
-| **ID パターン対応**     | `FNC-001` / `DES-028` のような規格 ID は BM25 substring + GREP で確実にマッチ                           |
-| **LLM Rerank（任意）**  | 3 signal で集めた候補を gpt-4o-mini 等で再ランク（`mode=rerank`）                                       |
-| **local_path 経路**     | 大容量 Markdown は本文送信なしでサーバー側から絶対パスで読み込み可（v0.1.8+）                           |
-| **重複 Embedding 排除** | 同一内容は hash で検出し Embedding を共有。branch/series を低コストで多重管理                           |
-| **series 削除**         | branch 単位で `delete_series` により record から除去（v0.1.9+）                                         |
-| **desired-state 同期**  | `sync_documents` で削除ファイルにも追従（欠落 path を即時切り離し。v0.2.0+）                            |
-| **シングルバイナリ**    | Rust と同梱 SQLite。Homebrew tap で 1 コマンド導入                                                      |
-| **ゴミ箱経由の削除**    | KEY 削除は即時物理削除せずゴミ箱投入。保持期間（デフォルト 3 日）経過後に自動最終処分。期間内は復活可能 |
-| **SSRF 防御**           | URL 登録はプライベート IP をデフォルトで拒否                                                            |
+| 特徴                    | 説明                                                                                                                |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| **3 signal 並列検索**   | Embedding / BM25 / 全文 GREP を並列実行し `origin_signals` を各 chunk に付与（GREP は `literals` に指定した語のみ） |
+| **ID パターン対応**     | `FNC-001` / `DES-028` のような規格 ID は BM25 の ID 加点で拾い、`literals` に渡せば GREP でも確実にマッチ           |
+| **LLM Rerank（任意）**  | 3 signal で集めた候補を gpt-4o-mini 等で再ランク（`mode=rerank`）                                                   |
+| **local_path 経路**     | 大容量 Markdown は本文送信なしでサーバー側から絶対パスで読み込み可（v0.1.8+）                                       |
+| **重複 Embedding 排除** | 同一内容は hash で検出し Embedding を共有。branch/series を低コストで多重管理                                       |
+| **series 削除**         | branch 単位で `delete_series` により record から除去（v0.1.9+）                                                     |
+| **desired-state 同期**  | `sync_documents` で削除ファイルにも追従（欠落 path を即時切り離し。v0.2.0+）                                        |
+| **シングルバイナリ**    | Rust と同梱 SQLite。Homebrew tap で 1 コマンド導入                                                                  |
+| **ゴミ箱経由の削除**    | KEY 削除は即時物理削除せずゴミ箱投入。保持期間（デフォルト 3 日）経過後に自動最終処分。期間内は復活可能             |
+| **SSRF 防御**           | URL 登録はプライベート IP をデフォルトで拒否                                                                        |
 
 ## アーキテクチャ
 
@@ -86,7 +86,7 @@ flowchart TD
 flowchart LR
     Query(["クエリ"]) --> Emb["Embedding 検索<br/>(ベクトル類似度)"]
     Query --> Lex["BM25 検索<br/>(語彙頻度)"]
-    Query --> Grep["全文 GREP<br/>(literal 一致)"]
+    Query -->|"literals のみ"| Grep["全文 GREP<br/>(literal 一致)"]
 
     Emb --> Merge["候補プール統合<br/>(origin_signals 付与)"]
     Lex --> Merge
@@ -237,7 +237,7 @@ claude mcp add --transport http -s user doc-db http://localhost:58080/mcp
 | `upsert_documents`       | ドキュメントを登録・更新。`content` / `url` / `local_path` の 3 経路（排他）                                                                         |
 | `delete_documents`       | 指定 series の特定 path ドキュメントを削除                                                                                                           |
 | `delete_series`          | KEY 内の全 record から指定 series を一括除去（v0.1.9+、branch cleanup 用）                                                                           |
-| `query`                  | 3 signal 検索（Embedding + BM25 + GREP）＋任意 Rerank                                                                                                |
+| `query`                  | 3 signal 検索（Embedding + BM25 + GREP。GREP は `literals` 指定のみ）＋任意 Rerank                                                                   |
 | `list_indexes`           | 登録済み KEY 一覧を取得（chunk 数を含む。ゴミ箱状態の KEY は除外）                                                                                   |
 | `trash_index`            | KEY をゴミ箱投入（即時物理削除はしない。保持期間経過後に自動最終処分。`delete_index` を置換）                                                        |
 | `list_trashed_indexes`   | 現在ゴミ箱に入っている KEY 一覧と自動最終処分までの残り時間を取得                                                                                    |
@@ -248,17 +248,22 @@ claude mcp add --transport http -s user doc-db http://localhost:58080/mcp
 
 ### `query` の mode
 
-| mode     | 説明                                                                          |
-| -------- | ----------------------------------------------------------------------------- |
-| `all`    | **デフォルト（v0.1.5+）**。3 signal を並列実行し、`origin_signals` 付きで返す |
-| `rerank` | 3 signal で候補収集後、LLM で再ランク                                         |
-| `emb`    | Embedding 類似度のみ                                                          |
-| `lex`    | BM25 substring match のみ                                                     |
-| `grep`   | 全文 GREP（NFKC + lowercase substring）のみ                                   |
-| `hybrid` | legacy 互換: Embedding + BM25 の RRF 融合（GREP なし）                        |
+| mode     | 説明                                                                                         |
+| -------- | -------------------------------------------------------------------------------------------- |
+| `all`    | **デフォルト（v0.1.5+）**。3 signal を並列実行し、合算した候補を `origin_signals` 付きで返す |
+| `rerank` | 3 signal で候補収集後、LLM で再ランク                                                        |
+| `emb`    | Embedding 類似度のみ                                                                         |
+| `lex`    | BM25 substring match のみ                                                                    |
+| `grep`   | 全文 GREP（NFKC + lowercase substring）のみ。query 全体を探す                                |
+| `hybrid` | legacy 互換: Embedding + BM25 の RRF 融合（GREP なし）                                       |
 
 各 hit は `origin_signals: ["emb","lex","grep"]` を含み、どの signal で拾われたかを
 上位 agent が判定できる（QRY-OUT-03）。
+
+**v0.5.0 から**: `all` / `rerank` は query を自動で GREP せず、呼び出し側が `literals` に指定した語
+（固有 ID・関数名・特殊用語）だけを GREP する。一般語を GREP するとほぼ全 chunk に一致して候補が
+膨らむだけのため。また、`all` / `rerank` は emb と lex の各 `top_n` 件と GREP の全件を合算して返し、
+**返却件数は `top_n` を超える**（合算後に切ると、1 文書が他の文書を押し出して取りこぼすため）。
 
 ### `upsert_documents` の 3 経路
 
