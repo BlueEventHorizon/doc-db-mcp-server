@@ -16,7 +16,9 @@
 # plist には API キーが含まれるため、この script は plist の中身を読まない（ラベルとパスだけを使う）。
 # LaunchAgent が管理していない doc-db プロセスは、表示するだけで止めない（止める場合は kill <PID>）。
 
-set -euo pipefail
+set -Eeuo pipefail
+# 想定外の失敗を、黙って終了させない（どの行で失敗したかを必ず表示する）。
+trap 'echo "エラー: scripts/doc_db_server.sh の ${LINENO} 行目で失敗しました（終了コード $?）" >&2' ERR
 
 LABEL="${DOCDB_LAUNCH_LABEL:-com.local.doc-db}"
 PLIST="${DOCDB_LAUNCH_PLIST:-$HOME/Library/LaunchAgents/$LABEL.plist}"
@@ -44,12 +46,12 @@ registered() {
 # 設定ファイルの待受ポートを返す（--show-config は API キーを表示しない）。
 configured_port() {
 	[[ -x $BIN ]] || return 0
-	"$BIN" --show-config 2>/dev/null | sed -n 's/^server\.port:[[:space:]]*//p' | head -n 1
+	"$BIN" --show-config 2>/dev/null | sed -n 's/^server\.port:[[:space:]]*//p' | head -n 1 || true
 }
 
 # 待受中の doc-db プロセスを "PID<TAB>ポート" で列挙する。
 listening() {
-	lsof -nP -iTCP -sTCP:LISTEN 2>/dev/null | awk 'tolower($1) ~ /^doc-db|^docdb/ { n = split($9, a, ":"); print $2 "\t" a[n] }' | sort -u
+	lsof -nP -iTCP -sTCP:LISTEN 2>/dev/null | awk 'tolower($1) ~ /^doc-db|^docdb/ { n = split($9, a, ":"); print $2 "\t" a[n] }' | sort -u || true
 }
 
 cmd_status() {
@@ -90,8 +92,10 @@ cmd_status() {
 }
 
 # ポートで待受中のプロセスの PID を返す（なければ空）。
+# 待受がないと lsof は終了コード 1 を返す。再起動の最中は待受が一瞬なくなるので、失敗扱いにしない
+# （set -e と pipefail のもとで、黙って script が終了する不具合になっていた）。
 pid_on_port() {
-	lsof -nP -t -iTCP:"$1" -sTCP:LISTEN 2>/dev/null | head -n 1
+	lsof -nP -t -iTCP:"$1" -sTCP:LISTEN 2>/dev/null | head -n 1 || true
 }
 
 # ポートの待受を待つ。old_pid を渡すと、それとは別のプロセスが待受するまで待つ（再起動の確認）。
@@ -162,4 +166,7 @@ main() {
 	esac
 }
 
-main "$@"
+# source されたとき（テスト）は実行しない。
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+	main "$@"
+fi
