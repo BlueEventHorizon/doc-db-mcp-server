@@ -721,14 +721,23 @@ Embedding は固有 ID・特殊用語・低頻度トークンを意味空間で�
 #### アルゴリズム
 
 ```
-1. 正規化済みクエリ q_norm = NFKC.lower(query) を計算（BM25 と同じ正規化）
-2. 全 chunk の正規化済み body について q_norm の出現回数 cnt を数える
-3. cnt > 0 のチャンクのみを結果に含める
-4. grep_score = cnt（単純な出現回数。スコア融合では使わず、ヒット有無の signal として扱う）
+1. 探す語の集合 T を決める
+   - mode=grep: T = { query 全体 }
+   - mode=all / rerank: T = literals（呼び出し側が指定した語。省略時は空 = GREP しない）
+2. 各語 t ∈ T を NFKC.lower で正規化（BM25 と同じ正規化）する
+3. 全 chunk の正規化済み body について、各 t の出現回数を数えて合計 cnt とする
+4. cnt > 0 のチャンクのみを結果に含める
+5. grep_score = cnt（単純な出現回数。スコア融合では使わず、ヒット有無の signal として扱う）
 ```
 
-クエリの分割は行わない（query 全体を 1 文字列として substring 検索）。
-複数キーワード対応は将来要件（YAGNI: 現状 1 keyword で十分実用的）。
+語の分割は行わない（`literals` の各要素、または query 全体を 1 文字列として substring 検索）。
+
+**サーバーは query を自動で GREP しない（`all` / `rerank`）**。一般語（例: `コンテナ`、`CSV`）は
+ほぼ全チャンクに一致し、候補が膨らむだけで関連の手がかりにならない（実測: 一般語 1 語の質問で
+応答が約 9 倍になった）。一般語の関連は Embedding が文脈で拾う役目である。語が固有 ID・関数名・
+特殊用語かの判断は、本文を読める Layer 2（上位 AI agent）が行い、そうした語だけを `literals` に
+指定する。固有 ID は BM25 の ID 加点（§6.2）でも拾えるため、`literals` を省略しても取りこぼしは
+大きく増えない（実測: 特殊語 20 件で文書再現率 0.97。`literals` 指定で 1.00）。
 
 #### 出力
 
@@ -740,16 +749,40 @@ GREP signal も他 signal と同様に candidate pool に合流し、`origin_sig
 `mode=all`（デフォルト）では 3 signal の結果を以下の手順で合算する:
 
 ```
-1. emb 上位 N_emb 件、lex 上位 N_lex 件、grep ヒット全件を集める（GREP は順位なし）
-   N_emb / N_lex は top_n に基づく（実装で確定）
+1. emb 上位 top_n 件（類似度 > 0 のもの）、lex 上位 top_n 件、grep ヒット全件を集める
+   （GREP は順位なし。`literals` に一致したチャンクの全件）
 2. chunk_id 単位で重複を排除し、各 chunk に origin_signals を記録
    例: chunk X が emb と grep で見つかれば origin_signals = ["emb", "grep"]
 3. 合算結果を以下の優先順でソート:
    a. signal hit 数の降順 (3 → 2 → 1)
    b. emb_score 降順（tie-break）
    c. chunk_id 昇順（決定性）
-4. 上位 top_n 件を返す（上位 AI agent は更にこれを本文判定する想定）
+4. 合算した候補プール全体を返す（top_n では切らない。上位 AI agent は更にこれを本文判定する想定）
 ```
+
+**合算後に top_n で切らない理由**: signal ごとの上位を合算した後に切ると、emb で上位を占める
+1 文書の chunk が、lex や grep だけで拾われた別の文書を押し出し、文書単位で取りこぼす
+（Issue #13）。返却件数は最大で `emb の top_n 件 + lex の top_n 件 + grep の全件` となり、
+`top_n` を超え得る。実測（109 文書の実コーパス、`top_n=10`）で、文書の再現率は 0.42 から 1.00
+（特殊語）になり、応答は 7 KB から 12 KB になった。同じ文書から取る chunk 数を制限する案は、
+強い chunk と grep の hit を落とすため採らなかった。
+
+**`score` の意味**: `mode=all` / `rerank` の `score` は `max(emb, lex, grep)` で、signal ごとに
+尺度が違うため、hit 同士で大小を比べられない。並び順は上記 3 の優先順であり、`score` の降順では
+ない。`rerank` が成功した hit では `score` は rerank のスコアになる。
+
+**mode ごとに埋まるフィールド**:
+
+| mode     | 返却件数       | `score`                                                | `stage_stats` の埋まる項目                                              | `score_breakdown` の埋まる項目 |
+| -------- | -------------- | ------------------------------------------------------ | ----------------------------------------------------------------------- | ------------------------------ |
+| `all`    | 合算プール全体 | `max(emb, lex, grep)`                                  | `emb_candidates` `lex_candidates` `grep_candidates` `merged_candidates` | `emb` `lex` `grep`             |
+| `rerank` | 合算プール全体 | rerank 成功時は rerank、失敗時は `max(emb, lex, grep)` | 上記 + `rerank_candidates`                                              | 上記 + `rerank`                |
+| `emb`    | `top_n` 件     | `emb`                                                  | `emb_candidates`                                                        | `emb`                          |
+| `lex`    | `top_n` 件     | `lex`                                                  | `lex_candidates`                                                        | `lex`                          |
+| `grep`   | `top_n` 件     | `grep`                                                 | `grep_candidates`                                                       | `grep`                         |
+| `hybrid` | `top_n` 件     | `rrf`                                                  | `emb_candidates` `lex_candidates` `fused_candidates`                    | `emb` `lex` `rrf`              |
+
+`fused_candidates` と `rrf` は `hybrid` だけが埋める（`all` / `rerank` では 0）。
 
 Layer 1 の責務は「**取りこぼしの無い候補プール**」を提供することなので、ranking の
 fine-tuning は最小限とする（PHIL-01）。
@@ -761,7 +794,8 @@ fine-tuning は最小限とする（PHIL-01）。
 - §6.5 の merge 結果上位を LLM に渡し、関連度順に並び替える
 - 候補チャンクとクエリを JSON で渡し、`{"ranking":[{"id","score":0..1}]}` を返させる
 - プロンプトテンプレートは設定ファイルで上書き可
-- タイムアウト（デフォルト 30s）超過または API エラー時は merge 順でフォールバック（RR-02）
+- タイムアウト（デフォルト 30s）超過または API エラー時は merge 順でフォールバック（RR-02）。このとき `score` は `max(emb, lex, grep)`（`mode=all` と同じ）で、警告は `rerank failed, kept merged order: <原因>`
+- LLM に渡すのは merge 順の先頭 `max(top_n, 30)` 件まで。それ以降の候補は merge 順のまま後ろに続く
 - silent failure 禁止: 範囲外 id を返した場合は skip + `dropped_ids` を warnings に記録（detection memory）
 - PHIL-02: Rerank は ranking 最適化であり、recall を広げる手段ではない。`mode=all` でも
   merge 結果は同等の signal recall を持ち、Rerank の有無で候補プールは変わらない
@@ -1041,3 +1075,4 @@ doc-link など、OpenAI の失敗を機械で判別する client のための�
 | 2026-07-10 | 1.2        | 追加レビュー指摘 2 件に対応。(1) §8: 1.1 で導入した `Worker.Done()` 待ちが、`run()` の親 ctx（`signal.NotifyContext` で SIGINT/SIGTERM のみに連動）を worker にそのまま渡していたため、HTTP サーバー起動の即時失敗（ポート使用中等）経路では親 ctx が一切キャンセルされず `run()` が永久にハングする欠陥を修正。worker 専用の子 context（`context.WithCancel(ctx)`）を用意し、`run()` のどの終了経路でも必ず子 context 自身をキャンセルしてから `Done()` を待つ設計に変更した旨を追記。(2) `trash_index` MCP ツールの Description（`internal/mcp/mcp.go`）が「query も同様に拒否され、誤って検索・参照することはできない」と断定していた箇所を、§5.7 で既に文書化した TOCTOU 競合ウィンドウの許容方針と整合するよう表現を修正した旨を記録                                                                                                                                                                                           |
 | 2026-07-30 | 1.3        | §4.5 orphan record の既知の制約に「`list_indexes` の series 一覧からは消える」を追加。`fetchSeriesForKey` が `series_keys JOIN records` の `DISTINCT` であるため、desired-state が空だった series は一覧に現れず、**`list_indexes` では「未同期」と「同期済みだが空」を区別できない**（FNC-004 MNG-01）。クライアントは送信対象ドキュメント数 0 件との併用で切り分ける必要がある旨と、`pending_deletions` の予約行がスイープまで内部の痕跡として残る一方でそれを API へ公開せず、恒久的に区別可能な状態も新設しない設計判断（後者でも検索結果は必然的に 0 件であり、区別が必要なのは利用者への案内文に限られる）を明記。§3.2 の `KeyInfo` 説明にも series の集計元を追記。実装変更は無く、既存実装の観測可能な性質の文書化のみ                                                                                                                                                                                                      |
 | 2026-08-01 | 1.4        | §10.1「エラー種別の機械判別」を新設（APP-001 ERR-01 / Issue #7）。識別子 `KEY_NOT_FOUND` / `KEY_TRASHED` を公開契約として定義し、`*jsonrpc.Error` で返す設計を明記（go-sdk はそれ以外の error を text だけの `CallToolResult` に包むため構造化情報を載せられない）。識別子は `Data`（判別の正本）と `Message` 先頭（`data` が届かない経路のフォールバック）の両方に載せる。生成箇所を `internal/mcp/errcode.go` に集約し、回帰テスト `errcode_test.go` で不変条件を保証する                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| 2026-11-29 | 1.5        | Issue #13 に対応。§6.4 GREP を「呼び出し側が `literals` に指定した語だけを探す」に変更（`all` / `rerank` は query を自動で GREP しない。一般語を GREP すると候補が膨らむだけのため）。§6.5 は emb・lex を各 top_n 件、grep を全件で合算し、**合算後に top_n で切らない**に変更（切ると 1 文書が他の文書を押し出して取りこぼすため）。`score` の意味（`all` では signal 間で比較不可）と mode ごとに埋まるフィールドの表を追記。§6.6 に Rerank 失敗時の `score` と警告文を明記                                                                                                                                                                                                                                                                                                                                                                                                                                                       |

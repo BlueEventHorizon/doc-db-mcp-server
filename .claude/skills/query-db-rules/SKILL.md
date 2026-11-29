@@ -48,6 +48,13 @@ python3 .claude/skills/query-db-rules/scripts/docdb_client.py query \
 
 stdout に `{"results": [...], "stage_stats": {...}, "warnings"?: [...]}` の JSON が返る。
 
+**返却件数は `--top-n` を超える**: `all` は emb と lex の候補 (各 `--top-n` 件) と、`--literal` に
+一致した全件を合算して返す。判断 (どの候補が関連するか) は本文を読む呼び出し元が行う。
+
+**`--literal` (grep する語)**: 質問に **固有 ID・関数名・特殊用語** が含まれるときだけ、その語を
+`--literal "FNC-001"` のように渡す (複数回指定可)。**一般語は渡さない** (ほぼ全チャンクに一致して
+候補が膨らむだけ)。省略すると grep は行われない (固有 ID は BM25 でも拾われる)。
+
 **series を指定する理由**: update 側 (`/update-db-rules`) は `sync_documents`
 (desired-state 同期) で登録するため、**当該 series は「その branch の完全な現在状態」**
 になる。一方 series 無指定の全 series 横断検索には、他 branch にしか無い文書に加え、
