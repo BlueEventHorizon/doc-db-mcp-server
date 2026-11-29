@@ -8,7 +8,7 @@ SHELL := /bin/bash
 VERSION := $(shell tr -d '\n' < VERSION)
 BIN     := doc-db
 
-.PHONY: build version test test-go clean verify verify-version verify-tag help show-config show-log server-status server-stop server-start server-restart
+.PHONY: build version test test-go clean verify verify-version verify-tag help show-config show-log server-status server-stop server-start server-restart test-scripts
 
 help:
 	@echo "doc-db build targets:"
@@ -16,6 +16,7 @@ help:
 	@echo "  make version          - VERSION ファイルの値を表示"
 	@echo "  make test             - cargo test --locked"
 	@echo "  make test-go          - 移植前の Go 版の比較用テスト"
+	@echo "  make test-scripts     - scripts/doc_db_server.sh の回帰テスト（実機の doc-db には触れない）"
 	@echo "  make verify           - verify-version + verify-tag を順に実行"
 	@echo "  make verify-version   - CHANGELOG / .version-config.yaml / Formula tag の整合性検証"
 	@echo "  make verify-tag       - main の第1親履歴とタグ時点のバージョン、Formula の固定 SHA を検証"
@@ -40,6 +41,9 @@ test:
 
 test-go:
 	go test ./...
+
+test-scripts:
+	@bash scripts/doc_db_server_test.sh
 
 verify: verify-version verify-tag
 
