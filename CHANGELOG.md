@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **doc-db サーバー（macOS の LaunchAgent）の操作を `make` から行えるようにした**: `make server-status` /
+  `server-stop` / `server-start` / `server-restart`（`scripts/doc_db_server.sh`）。`brew upgrade` の後に、動いている
+  プロセスが古い版のままであることを `server-status` が警告し、`server-restart` で新しい版に入れ替えられる。
+  plist（API キー）は読まない。LaunchAgent 管理外の doc-db は表示するだけで止めない。
+
 ## [0.5.0] - 2026-11-29
 
 ### Added

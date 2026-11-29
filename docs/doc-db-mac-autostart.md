@@ -209,6 +209,23 @@ mkdir -p ~/Library/LaunchAgents-disabled
 mv ~/Library/LaunchAgents/com.local.doc-db.plist ~/Library/LaunchAgents-disabled/
 ```
 
+## 6. make で操作する（このリポジトリの作業ディレクトリから）
+
+停止・起動・再起動は、`make` からも実行できます（`scripts/doc_db_server.sh`）。登録済みのラベルは `com.local.doc-db` を既定とし、別のラベルや plist を使う場合は環境変数 `DOCDB_LAUNCH_LABEL` / `DOCDB_LAUNCH_PLIST` で指定します。plist の中身（APIキー）は、この script は読みません。
+
+```bash
+make server-status    # 動いている doc-db、待受ポート、インストール済みの版を表示
+make server-restart   # 再起動（brew upgrade の後に、新しい版で動かすために使う）
+make server-stop      # 登録を外して止める（kill だけでは KeepAlive で再起動してしまう）
+make server-start     # 登録して起動する
+```
+
+- **`brew upgrade` の後は `make server-restart` が必要です。** 動いているプロセスは、起動した時点のバイナリのままです。`make server-status` は、起動後にインストールが更新されている場合に警告します。
+- **plist（APIキーや環境変数）を変えた場合は、`restart` ではなく `server-stop` → `server-start` を使います。** `restart` は plist を読み直しません（「4. 設定を変更した場合」と同じ扱いです）。
+- LaunchAgent が管理していない `doc-db` のプロセス（別のポートや、リポジトリのビルドを直接起動したもの）は、`make server-status` が「管理外」と表示するだけで、止めません。止める場合は、表示された PID に `kill <PID>` を実行します。
+- 停止・再起動すると、接続中のクライアント（Claude Code や doc-link など）は一時的に切れます。
+- 実行せずにコマンドだけ確認するには、`bash scripts/doc_db_server.sh restart --dry-run` のように `--dry-run` を付けます。
+
 ## 起動しない場合の確認点
 
 - `/opt/homebrew/bin/doc-db` をターミナルから直接実行できるか確認します。
