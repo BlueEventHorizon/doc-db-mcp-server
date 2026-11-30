@@ -12,7 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **doc-db サーバー（macOS の LaunchAgent）の操作を `make` から行えるようにした**: `make server-status` /
   `server-stop` / `server-start` / `server-restart`（`scripts/doc_db_server.sh`）。`brew upgrade` の後に、動いている
   プロセスが古い版のままであることを `server-status` が警告し、`server-restart` で新しい版に入れ替えられる。
-  plist（API キー）は読まない。LaunchAgent 管理外の doc-db は表示するだけで止めない。
+  操作する LaunchAgent は、`~/Library/LaunchAgents` の plist から（`ProgramArguments` が doc-db のもの）自動で検出する
+  （ラベルが `com.local.doc-db` でなくても動く。環境変数 `DOCDB_LAUNCH_LABEL` / `DOCDB_LAUNCH_PLIST` で指定もできる。Issue #15）。
+  plist は `Label` と `ProgramArguments[0]` の 2 つのキーだけを読み、API キーは読まない。
+  ラベルが未登録のまま、設定のポートで doc-db が動いているときは、`stop` が警告して失敗にする。
+  LaunchAgent 管理外の doc-db は表示するだけで止めない。
 
 ### Fixed
 
