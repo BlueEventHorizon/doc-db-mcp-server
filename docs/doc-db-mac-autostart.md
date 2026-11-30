@@ -211,7 +211,15 @@ mv ~/Library/LaunchAgents/com.local.doc-db.plist ~/Library/LaunchAgents-disabled
 
 ## 6. make で操作する（このリポジトリの作業ディレクトリから）
 
-停止・起動・再起動は、`make` からも実行できます（`scripts/doc_db_server.sh`）。登録済みのラベルは `com.local.doc-db` を既定とし、別のラベルや plist を使う場合は環境変数 `DOCDB_LAUNCH_LABEL` / `DOCDB_LAUNCH_PLIST` で指定します。plist の中身（APIキー）は、この script は読みません。
+停止・起動・再起動は、`make` からも実行できます（`scripts/doc_db_server.sh`）。**`make` と `scripts/` は Homebrew では配布されないため、このリポジトリを clone している場合だけ使えます。** clone していない場合は、「4. 設定を変更した場合」の `launchctl` を使ってください。
+
+この手順書の `com.local.doc-db` は**例示名**です。script の既定ラベルも `com.local.doc-db` なので、別のラベル（例: `com.blueeventhorizon.doc-db`）で登録している場合は、環境変数 `DOCDB_LAUNCH_LABEL`（plist のパスが標準でない場合は `DOCDB_LAUNCH_PLIST` も）で指定します。指定しないと `エラー: plist がありません: ~/Library/LaunchAgents/com.local.doc-db.plist` で失敗します。登録済みのラベルは `launchctl list | grep -i doc-db` で確認できます。plist の中身（APIキー）は、この script は読みません。
+
+```bash
+DOCDB_LAUNCH_LABEL=com.blueeventhorizon.doc-db make server-restart
+```
+
+毎回の指定を省くには、シェルの設定（`~/.zshrc` など）に `export DOCDB_LAUNCH_LABEL=<登録済みのラベル>` を追記します。
 
 ```bash
 make server-status    # 動いている doc-db、待受ポート、インストール済みの版を表示

@@ -14,6 +14,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   プロセスが古い版のままであることを `server-status` が警告し、`server-restart` で新しい版に入れ替えられる。
   plist（API キー）は読まない。LaunchAgent 管理外の doc-db は表示するだけで止めない。
 
+### Fixed
+
+- **LaunchAgent のラベルが `com.local.doc-db` でない環境での `make server-*` の失敗を、README と手順書で案内した**
+  （Issue #15）。既定ラベルが例示名の `com.local.doc-db` のため、別のラベルで登録していると
+  「plist がありません」で失敗する。`DOCDB_LAUNCH_LABEL` で指定する方法と、`make` は Homebrew だけの環境では
+  使えないことを明記した。README に Homebrew でのアップデート手順（`brew update` → `brew upgrade` → 再起動）も追記した。
+
 ## [0.5.0] - 2026-11-29
 
 ### Added
