@@ -124,6 +124,20 @@ brew test blueeventhorizon/doc-db/doc-db
 
 `brew test` はバイナリのバージョンと同梱の設定ファイルを検証します。Rust 版では、一時データベースを使った MCP 初期化も確認します。
 
+#### アップデート（Homebrew）
+
+```bash
+brew update                                    # tap（Formula）を最新にする
+brew upgrade blueeventhorizon/doc-db/doc-db    # 新しい版をビルドして入れ替える
+doc-db --version                               # インストールされた版を確認
+```
+
+- `brew upgrade` が入れ替えるのはバイナリだけです。**動いている doc-db は、起動した時点の古い版のままです。** アップデート後に再起動してください。
+  - LaunchAgent で自動起動している場合: [macOS での自動起動](#macos-での自動起動任意)の「アップデート後の再起動」を参照。
+  - 手動で起動している場合: プロセスを止めて、`doc-db` を起動し直す。
+- `brew upgrade` は `~/.doc-db/` 配下（設定ファイル・SQLite・ログ）を変更しません（Formula が配置するのはバイナリと設定例だけです）。
+- 設定項目の追加や DB の再構築が必要な変更は、[CHANGELOG.md](CHANGELOG.md) に書かれます。アップデート前に確認してください。
+
 ### ソースからビルド
 
 Rust の安定版ツールチェーン、C コンパイラ、CMake が必要です。
@@ -207,6 +221,35 @@ Rust 版は `127.0.0.1` で待ち受けます。同じマシン上の信頼で�
 Mac へのログイン時に doc-db を自動起動する場合は、LaunchAgent を設定する。
 API キーの渡し方、起動確認、設定変更・停止の手順は、
 [macOS 自動起動手順](docs/doc-db-mac-autostart.md)を参照。
+
+手順書の plist は、ラベルを `com.local.doc-db` としています。これは**例示名**です。別のラベル
+（例: `com.blueeventhorizon.doc-db`）で登録している場合は、以下のコマンドでそのラベルを指定します。
+
+#### アップデート後の再起動
+
+`brew upgrade` の後に、新しい版で動かし直します。
+
+- **このリポジトリを clone している場合**: 作業ディレクトリで `make` を使う（`scripts/doc_db_server.sh`）。
+
+  ```bash
+  make server-status     # 動いているプロセス、待受ポート、インストール済みの版を表示（古い版のままなら警告）
+  make server-restart    # 再起動
+  make server-stop       # 登録を外して止める（kill だけでは KeepAlive で再起動してしまう）
+  make server-start      # 登録して起動する
+  ```
+
+  ラベルが `com.local.doc-db` でない場合は、環境変数 `DOCDB_LAUNCH_LABEL` を付ける。plist のパスが
+  標準（`~/Library/LaunchAgents/<ラベル>.plist`）でない場合は `DOCDB_LAUNCH_PLIST` も付ける。
+
+  ```bash
+  DOCDB_LAUNCH_LABEL=com.blueeventhorizon.doc-db make server-restart
+  ```
+
+  ラベルが違うと `エラー: plist がありません: ~/Library/LaunchAgents/com.local.doc-db.plist` で失敗します。
+  登録済みのラベルは、`launchctl list | grep -i doc-db` で確認できます。
+
+- **Homebrew だけで入れた場合**: `make` と `scripts/` は Homebrew で配布されません。手順書の
+  「4. 設定を変更した場合」の `launchctl bootout` → `launchctl bootstrap` で、登録し直してください。
 
 ### 3. MCP クライアントへの登録
 
