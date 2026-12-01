@@ -89,8 +89,8 @@ Rerank 入力に正解が含まれていなければ救えません。`mode=rera
 - ただし成立条件は `key + path + content` の**完全一致**。`path` の表記が
   変わった場合 (プレフィックス変更等) や content に差分がある場合は
   re-embedding (processed) になる。期待に反して processed が多い場合は、
-  サーバーログ (level=debug) の re-embedding 理由
-  (`embedding new path` / `re-embedding (content changed ...)`) で切り分けられる
+  `path` の表記と content の差分を確認する (サーバーログから re-embedding の
+  理由を切り分ける機能は、現状ない)
 - 同 path 同 series で content が変わると新 record 作成 + 旧 record から
   当該 series を除去
 - `delete_documents` で series 単位の削除可能
@@ -115,19 +115,19 @@ Rerank 入力に正解が含まれていなければ救えません。`mode=rera
 
 doc-db は 11 個の MCP ツールを提供します。詳細スキーマは `tools/list` で取得できます。
 
-| Tool                         | 目的                                                                                                     |
-| ---------------------------- | -------------------------------------------------------------------------------------------------------- |
-| **`upsert_documents`**       | ドキュメントを KEY に追加・更新 (チャンク分割 + embedding)                                               |
-| **`sync_documents`**         | desired-state 同期 (v0.2.0+)。完全な現在ファイル一覧を渡し、削除にも追従する非同期ジョブ                 |
-| **`get_sync_status`**        | sync ジョブの進捗・完了・エラーを job_id でポーリング (v0.2.0+)                                          |
-| **`delete_documents`**       | 特定 path 群のドキュメントから series を除去 (`paths[]` 必須)                                            |
-| **`delete_series`**          | KEY 内の全 record から指定 series を除去 (branch cleanup 用途、`paths` 不要)                             |
-| **`schedule_delete_series`** | series 全体の削除予約 (v0.2.0+)。即時削除せず起動時スイープ/trash.Worker定期実行で物理削除・取り消し可能 |
-| **`query`**                  | 候補プールを検索 (3 signal 並列)                                                                         |
-| **`list_indexes`**           | 登録済み KEY の一覧 + メタ情報 (chunk 数を含む。ゴミ箱状態の KEY は除外)                                 |
-| **`trash_index`**            | KEY をゴミ箱投入 (即時物理削除はしない。保持期間経過後に自動最終処分。`delete_index` を置換)             |
-| **`list_trashed_indexes`**   | ゴミ箱内の KEY 一覧 + 自動最終処分までの残り時間を取得                                                   |
-| **`restore_index`**          | ゴミ箱内の KEY を自動最終処分前に利用可能な状態へ戻す                                                    |
+| Tool                         | 目的                                                                                                               |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| **`upsert_documents`**       | ドキュメントを KEY に追加・更新 (チャンク分割 + embedding)                                                         |
+| **`sync_documents`**         | desired-state 同期 (v0.2.0+)。完全な現在ファイル一覧を渡し、削除にも追従する非同期ジョブ                           |
+| **`get_sync_status`**        | sync ジョブの進捗・完了・エラーを job_id でポーリング (v0.2.0+)                                                    |
+| **`delete_documents`**       | 特定 path 群のドキュメントから series を除去 (`paths[]` 必須)                                                      |
+| **`delete_series`**          | KEY 内の全 record から指定 series を除去 (branch cleanup 用途、`paths` 不要)                                       |
+| **`schedule_delete_series`** | series 全体の削除予約 (v0.2.0+)。即時削除せず起動時スイープ/自動最終処分ワーカーの定期実行で物理削除・取り消し可能 |
+| **`query`**                  | 候補プールを検索 (3 signal 並列)                                                                                   |
+| **`list_indexes`**           | 登録済み KEY の一覧 + メタ情報 (chunk 数を含む。ゴミ箱状態の KEY は除外)                                           |
+| **`trash_index`**            | KEY をゴミ箱投入 (即時物理削除はしない。保持期間経過後に自動最終処分。`delete_index` を置換)                       |
+| **`list_trashed_indexes`**   | ゴミ箱内の KEY 一覧 + 自動最終処分までの残り時間を取得                                                             |
+| **`restore_index`**          | ゴミ箱内の KEY を自動最終処分前に利用可能な状態へ戻す                                                              |
 
 **`upsert_documents` と `sync_documents` の使い分け**:
 
@@ -143,9 +143,10 @@ doc-db は 11 個の MCP ツールを提供します。詳細スキーマは `to
 
 - `delete_documents`: 特定 path 群から series を除去したい時 (個別ドキュメント削除・即時)
 - `delete_series`: KEY 全体から series を一括除去したい時 (即時物理削除。path 列挙不要)
-- `schedule_delete_series`: branch 削除を検知したが**即時削除はしたくない**時。予約は
-  次回サーバー起動まで完全に無害で、同一 key・series への `sync_documents` で取り消せる
-  (誤操作に安全)
+- `schedule_delete_series`: branch 削除を検知したが**即時削除はしたくない**時。予約は、
+  物理削除されるまで無害で、同一 key・series への `sync_documents` で取り消せる
+  (誤操作に安全)。物理削除は、起動時スイープ、または保持期間経過後の自動最終処分
+  ワーカーの定期実行（間隔は `trash.interval_seconds`）で行われる
 
 ---
 
@@ -203,7 +204,9 @@ doc-db は 11 個の MCP ツールを提供します。詳細スキーマは `to
 **並び順と `score`**:
 
 - 並び順は「ヒットした signal の数 (降順) → `emb` (降順) → chunk の順」です
-- `mode=all` / `rerank` の `score` は `max(emb, lex, grep)` で、signal ごとに尺度が違います。
+- `mode=all` の `score` は `max(emb, lex, grep)` です。`mode=rerank` は、Rerank が成功した
+  hit (Rerank の点が 0 より大きいもの) では Rerank の点、それ以外は `max(emb, lex, grep)` です。
+  signal ごとに尺度が違います。
   **hit 同士で `score` の大小を比べないでください** (並び順は `score` の降順ではありません)
 - `fused_candidates` と `rrf` は `hybrid` だけが埋めます (`all` / `rerank` では 0 が正常です)
 
@@ -229,7 +232,7 @@ doc-db は 11 個の MCP ツールを提供します。詳細スキーマは `to
 
 ### 4.4 `warnings` の見方
 
-致命的でない異常はここに集約されます (silent failure 禁止方針):
+致命的でない異常の一部がここに載ります (silent failure 禁止方針。載らないものは 6.3 を参照):
 
 ```json
 "warnings": [
@@ -238,11 +241,11 @@ doc-db は 11 個の MCP ツールを提供します。詳細スキーマは `to
 ]
 ```
 
-- `emb fallback triggered`: lex がほぼ空振りで RRF が不安定 → emb-only モードに切替えた
-- `rerank fallback`: LLM Rerank が失敗、ranking 最適化スキップ → 結果は merge 順
-- `TouchKey failed`: last_accessed_at 更新失敗 (廃棄ポリシーに影響)
+- `emb fallback triggered`: `mode=hybrid` のときだけ出る。lex がほぼ空振りで RRF が不安定 → emb-only モードに切替えた
+- `rerank failed, kept merged order`: LLM Rerank が失敗、ranking 最適化スキップ → 結果は merge 順
+- `TouchKey failed`: last_accessed_at 更新失敗 (`list_indexes` の最終アクセス日時に影響するだけで、削除の判定には使われない)
 
-`warnings` が空配列なら全 signal 正常動作。
+`warnings` が応答に無い (空のときは項目ごと省略されます) なら、上記の異常はありません。
 
 ---
 
@@ -438,7 +441,7 @@ await mcp.call("delete_documents", {
 
 以下は例外として throw されます (MCP error response):
 
-- KEY が存在しない (query / upsert で必須)
+- KEY が存在しない (`query` のみ。`upsert_documents` / `sync_documents` は、存在しない KEY を新規に作る)
 - 入力バリデーション (key/series 必須、content+url 排他等)
 - OpenAI API キー未設定 (起動時 fail-fast)
 
@@ -509,7 +512,9 @@ try {
 
 ### 6.3 warnings は必ず確認
 
-silent failure 禁止方針のため、致命的でない異常は全て `warnings` に集約されます。
+silent failure 禁止方針のため、致命的でない異常は `warnings` に載せる方針です。ただし現状は、
+Rerank が点を返さなかった候補・範囲外の ID は `warnings` に載らず、サーバーログ (warn) にだけ
+記録されます (設計は `warnings` に載せる。DES-001 §6.6。実装は未対応)。
 監視・運用観点で重要:
 
 - ログだけ見ていても見落とすので **`warnings` を必ずチェック**
@@ -555,7 +560,7 @@ Layer 2 の AI agent が **本文を読んで判定** する設計なので、�
 
 doc-db は「クライアントが自分の文書一覧を管理し、サーバーへ同期・検索する」設計のため、
 運用にはクライアント実装が必要になる。本リポジトリの
-[`.claude/skills/`](../.claude/skills/README.md) に **Claude Code 用 SKILL 6 種の
+[`.claude/skills/`](../.claude/skills/README.md) に **Claude Code 用 SKILL 8 種の
 参考実装**（Python 3.9+ stdlib のみ・MCP 登録不要）を同梱している。
 独自クライアントを作る場合の基本形は次の 3 段:
 

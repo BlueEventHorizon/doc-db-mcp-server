@@ -18,6 +18,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ラベルが未登録のまま、設定のポートで doc-db が動いているときは、`stop` が警告して失敗にする。
   LaunchAgent 管理外の doc-db は表示するだけで止めない。
 
+### Changed
+
+- **要件定義書（APP-001）・設計書（DES-001）を改訂した（ドキュメントのみ。実装は変わらない）**。
+  目的（PUR-01/02: 日本語・英語のどんな質問でも、特殊な語を含めて、必要な文書を漏れなく引き当てる）、
+  検索品質（QLT。評価セットでの文書再現率で測る）、特殊な語（SPC。質問の文章中の ID・ファイル名・識別子を、
+  呼び出し側の指定なしに検出して GREP する。文書パスも検索の対象にする）、設計と実装の一致（VER）を追加した。
+  設計書は、日本語の文章への語彙一致（LEX-02）、query が KEY ロックを取らない方針（QRY-LCK-01）、
+  Embedding 失敗時の縮退（QRY-DEG-01）、Rerank の仕様（RR-03/04）などを確定した。
+  **これらの多くは、実装がまだ対応していない**。設計書に `実装状況（2026-12-01）` として明記し、
+  テスト（`#[ignore]`）で追跡する。README・AI_INTEGRATION_GUIDE・`doc-db.yaml.example`・query 系 SKILL は、
+  現状の実装と食い違っていた記述だけを直した（`rerank.factor` が使われないこと、`warnings` の説明、
+  `retention_days` の既定、KEY が無い／ゴミ箱状態のときの SKILL の終了コード 3 の説明など）。
+
 ### Fixed
 
 - **LaunchAgent のラベルが `com.local.doc-db` でない環境での `make server-*` の失敗を、README と手順書で案内した**

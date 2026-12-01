@@ -10,11 +10,11 @@
 
 ## 1. 概要
 
-Rust 版のモジュール対応は [README のレイヤー構成](../../../../README.md#レイヤー構成) を参照する。本文の Go パッケージ名と型名は移植前の参照実装を指す。MCP ツールと SQLite のデータ形式は Rust 版でも引き継ぐ。
+**製品は Rust 版（`rust/`）である。Go 実装（`cmd/docdb`・`internal/`）は、移植前の参照実装として凍結されており、比較用のテストだけが残る（`make test-go`）。** Rust 版のモジュール対応は [README のレイヤー構成](../../../../README.md#レイヤー構成) を参照する。本文の Go のパッケージ名・型名・関数名は、移植前の参照実装での名称であり、Rust 版では対応する `rust/` のモジュールに読み替える。MCP ツールと SQLite のデータ形式は Rust 版でも引き継ぐ。
 
 Rust 版の待受は IPv4 ループバックに限定する。MCP の Host はループバック用の値のみを受け付け、Origin 付きリクエストは拒否する。文書 URL 取得は各接続で DNS 応答を検証し、その応答だけを接続候補にする。リダイレクト先も検証し、本文の上限は 10 MiB とする。既存の `fetcher.allow_private` を明示的に有効にするとプライベート IP も取得できる。
 
-Markdown テキストのハイブリッド検索（ベクトル + BM25 + LLM Rerank）を提供する汎用 MCP サーバー。Go で実装し、純粋 Go 製 SQLite（`modernc.org/sqlite`）を採用することで CGO 不要・シングルバイナリ配布を実現する。MCP go-sdk の Streamable HTTP transport を使用し、OpenAI API は標準ライブラリの `net/http` で直接呼び出す。
+Markdown テキストのハイブリッド検索（ベクトル + BM25 + 全文 GREP + LLM Rerank）を提供する汎用 MCP サーバー。Rust で実装し、SQLite を同梱するシングルバイナリとして配布する（Homebrew）。Streamable HTTP transport で MCP を提供し、OpenAI API を HTTP で直接呼び出す。図や §2〜§4・§8 の `go-sdk`・`modernc`・`internal/...` などの Go 由来の名称は、上記の参照実装の名称である。
 
 **Streamable HTTP 採用理由**: MCP go-sdk の標準 transport であり、SSE と比較して双方向ストリーミングに適している。SSE transport は go-sdk のサポートが限定的（サーバー送信専用）であり、ツール呼び出しの応答返却が煩雑になる。Streamable HTTP は MCP 2025-03 仕様で推奨される transport であり、将来互換性の観点からも採用する（PRE-02/NFR-03）。
 
@@ -180,7 +180,8 @@ CREATE TABLE keys (
     last_updated_at  TEXT NOT NULL,
     trashed_at      TEXT             -- RFC3339, NULL = Active（ゴミ箱未投入）。FNC-007
 );
--- 旧 expiry_policy TEXT カラム（TTL/LRU 廃止に伴い FNC-007 で撤去。既存 DB へは
+-- 旧 expiry_policy TEXT カラム（TTL/LRU 廃止に伴い FNC-007 で撤去。Rust 版のスキーマ `rust/schema.sql` は、
+-- Go 製 DB との互換のため `expiry_policy` 列を残している（読み書きしない）。既存 DB へは
 -- `ALTER TABLE keys ADD COLUMN trashed_at TEXT` を起動時マイグレーションで追加する。§13 参照）
 
 -- embedding record（key + path ごとにコンテンツ1バージョン）
@@ -271,6 +272,8 @@ SQLite WAL モードと Go 側ミューテックスの組み合わせで並行�
 
 **ロック粒度は KEY 単位**（key+series 単位ではない）とし、同一 KEY 内の異なる series 間であっても並行実行しない。`trash_index` による KEY のゴミ箱投入・自動最終処分の `DeleteKey` は KEY 全体に効くため、series 単位のロックでは「他の series はロックしていないので削除してよい」という誤った並行実行を防げない。単一 KEY 内で書き込み系操作が同時に複数走る想定は薄く（branch 運用は同一 KEY 内の逐次的な series 追加・削除が主）、並行度低下の実害は小さい。
 
+**`query` は `WithKeyLock` を取らない（QRY-LCK-01）**: 読み取りの `query` は、同じ KEY の `sync_documents` / `upsert_documents` などの完了を待たない。ゴミ箱状態の判定と検索対象チャンクの取得は、単一の読み取りで行う（§5.7）。**実装状況（2026-12-01）**: Rust 版の `query` は KEY ロックを取っており（`rust/server.rs` の `query`）、この設計に未対応である。テスト（`#[ignore]`）で追跡する。
+
 ### 4.4 Embedding Record の series_keys 管理
 
 ```mermaid
@@ -313,7 +316,7 @@ orphan record を物理削除せず残す目的は、SYN-04 の自己修復を E
 | `ListPendingDeletions(ctx, key, series) (paths, seriesWide, error)`          | 当該 key+series の削除予約を 1 回で取得する（`paths` = path 単位予約の一覧、`seriesWide` = series 全体予約の有無）。`sync_documents` の冒頭で呼び、補償 + 予約解除の対象 path と SYN-04 の series 全体予約解除の要否を判定する（読み取りのみ）                                                                                                                                                                                   |
 | `ClearPendingDeletion(ctx, key, series, path)`                               | 該当行を削除（SYN-04 の自己修復に使用）。`path=""` で series 全体の削除予約を解除する                                                                                                                                                                                                                                                                                                                                            |
 | `DeleteOrphanRecords(ctx, key, path) (removed, error)`                       | 指定 key+path の record のうち **`series_keys` が 0 件のもののみ**を物理削除する（chunks / embeddings / BM25 整合含む。既存 `deleteRecordWithBM25Tx` を再利用）。series 紐付きが残る record には一切触れないため冪等かつ常に安全。record 削除を伴うため doc_count を更新する。`WithKeyLock` は内部で取得しない（呼び出し元が `fn` 内で保持する。§8.5）                                                                           |
-| `ListPendingDeletionsOlderThan(ctx, cutoff) ([]PendingDeletionEntry, error)` | `marked_at < cutoff` の削除予約一覧を返す読み取り専用メソッド（ロック不要）。起動時スイープと `internal/trash.Worker` の定期実行が共通で使う（§8.5）                                                                                                                                                                                                                                                                             |
+| `ListPendingDeletionsOlderThan(ctx, cutoff) ([]PendingDeletionEntry, error)` | `marked_at <= cutoff`（保持期間以上経過）の削除予約一覧を返す読み取り専用メソッド（ロック不要）。起動時スイープと `internal/trash.Worker` の定期実行が共通で使う（§8.5）                                                                                                                                                                                                                                                         |
 | `SweepOnePendingDeletion(ctx, entry) error`                                  | 1 件（1 KEY 分）の削除予約を物理削除し予約を解除する。`path=''` なら `DeleteSeriesAll`、path 単位なら `DeleteOrphanRecords` を呼ぶ。呼び出し元がエントリごとに `WithKeyLock(entry.Key, ...)` で囲んで呼ぶ（旧 `SweepPendingDeletions` を分割した API。§8.5）                                                                                                                                                                     |
 
 path 単位のスイープに `DeleteSeries` は**使用しない**。path 単位の予約行は「この path の orphan を回収せよ」という指示であり、`DeleteOrphanRecords` は series 紐付きが残る record に触れないため、**stale な予約行が残っていても live record を壊さない**（予約後に record が復活・再紐付けされていた場合は 0 件処理の冪等動作で行だけが消える）。`DeleteSeries` を使うと復活済み record から series を剥がして削除し得る。
@@ -330,14 +333,14 @@ path 単位のスイープに `DeleteSeries` は**使用しない**。path 単�
 1. **`DeleteOrphanRecords` を先に実行**する。upsert 経路の `CleanOtherSeries` は個別失敗しても警告扱いで処理継続する（record 単位では processed 扱い）ため、「processed = 旧 orphan は掃除済み」とは限らない。この補償呼び出しにより、`CleanOtherSeries` の成否に関係なく旧 orphan が決定的に回収される（掃除済みなら 0 件処理の冪等動作）
 2. その後 `ClearPendingDeletion` で予約行を削除する。**手順 1 がエラーを返した場合は手順 2 を実行せず**、ログに記録して予約を保持する（次回 sync、または起動時スイープ・`internal/trash.Worker` の定期実行が再試行する。スイープは orphan-only のため予約残置は無害）
 
-処理が失敗（failed）した path の予約は保持し、上記 2 段階も実行しない。失敗 path は新 record が作られておらず、予約まで解除すると旧 orphan の回収手段が失われる。なお仮に実装が予約有無の判定を省き、成功 path 全件に `DeleteOrphanRecords` を呼んでも事故にはならない（DIF-02/03 の既存掃除の冪等な再実行にすぎない）。`ListPendingDeletions` で対象を絞るのは正しさのためではなく、無駄な呼び出しの削減と実装意図の明確化のためである。
+処理が失敗（failed）した path の予約は保持し、上記 2 段階も実行しない。失敗 path は新 record が作られておらず、予約まで解除すると旧 orphan の回収手段が失われる。なお仮に実装が予約有無の判定を省き、成功 path 全件に `DeleteOrphanRecords` を呼んでも事故にはならない（DIF-02/03 の既存掃除の冪等な再実行にすぎない）。`ListPendingDeletions` で対象を絞るのは正しさのためではなく、無駄な呼び出しの削減と実装意図の明確化のためである。なお Rust 版では、この判定と解除は `attach` と `sync_paths`（`rust/store.rs`）に統合されており、独立した `ListPendingDeletions` メソッドはない（挙動は同等）。
 
 **orphan record の既知の制約**: 起動時スイープまたは `internal/trash.Worker` の定期実行まで一時的に残る orphan record について:
 
 - **series 指定の検索には現れない**（`GetChunksForSearch` の series 指定経路は `series_keys` を JOIN するため）。sync 完了直後から削除済み path は当該 series の検索結果から消える（SYN-03）
 - **series 未指定の KEY 全体検索には物理削除まで現れ得る**（`series == ""` 経路は `series_keys` を JOIN しない）。KEY 全体検索は全 series 横断の広域検索であり、over-recall 思想（PHIL-01）の範囲内として許容する
 - doc_count（`COUNT(DISTINCT path) FROM records`）にも物理削除まで数えられる（起動時スイープは統計算出より前に走るため、起動時統計には影響しない。FNC-006 GC-03）
-- 削除予約中の path を `sync_documents` を経由せず `upsert_documents` で復活させた場合、SYN-04 の予約解除は行われず予約行が残る。ただしスイープは orphan-only のため**復活済みの record が壊れることはなく**、stale な予約行は起動時に 0 件処理で除去されるだけで無害。予約解除を即時に行いたい場合は復活も `sync_documents` で行うこと
+- 削除予約中の path を `sync_documents` を経由せず `upsert_documents` で復活させた場合も、当該 key・path・series の path 単位の予約行は、upsert の紐づけと同一のトランザクションで解除される（Rust 版の `attach`。`rust/store.rs`）。series 全体の予約（`path=''`）は、`upsert_documents` では解除されず、`sync_documents`（SYN-04）だけが解除する。仮に stale な予約行が残っても、スイープは orphan-only のため、復活済みの record が壊れることはない
 - **`list_indexes` の series 一覧からは消える**（`fetchSeriesForKey` は `series_keys JOIN records` の `DISTINCT` であり、orphan record は `series_keys` を持たない）。desired-state が空だった series は当該 KEY の series 一覧に現れなくなるため、**`list_indexes` では「その series で一度も同期していない」と「同期済みだが desired-state が空だった」を区別できない**（FNC-004 MNG-01）。クライアントがこの一覧で未同期を判定する場合は、送信対象のドキュメント数が 0 かどうかを併せて確認して切り分ける必要がある（後者に対して同期の再実行を促しても状態は変わらない）。`list_indexes` はこの区別を公開しない。内部的には `pending_deletions` の予約行（`key` / `series` / `path`。`MarkDocumentForDeletion`）が起動時スイープまたは `internal/trash.Worker` の定期実行まで痕跡として残るため、その間はサーバー内部では「同期済みだった」ことを判別できるが、スイープ後は内部でも区別できなくなる。この一時的な内部状態を API へ公開したり、恒久的に区別可能な状態（例: series 単位の同期履歴）を新設することはしない — 後者でも当該 series の検索結果は必然的に 0 件であり、区別が必要なのは「クライアントが利用者へ出す案内文」に限られるため、その判断はクライアント側の情報（対象ファイル数）で足りる。**`query` も同様に series の登録状態を検証しない**: `handleQuery` が存在検証するのは KEY のみ（不在なら ERR-01 識別子付きエラー、ゴミ箱状態なら明示エラー）であり、series は検索パイプラインへの絞り込み条件としてそのまま渡される。したがって未登録 series を指定した `query` はエラーではなく該当 0 件の成功応答を返す（FNC-003 の安定契約。Issue #8）
 - **cross-series の自己修復猶予は保証されない**: SYN-04 の「API 課金ゼロ自己修復」は、当該 orphan が回収される前に同一 series の再 sync が行われた場合の保証である。`DeleteOrphanRecords` は series を見ずに同一 key+path の orphan を全回収し、既存の `CleanOtherSeries` / `AppendAndCleanSeries` も同一 key+path の空 record を掃除するため、別 series が同じ key+path を upsert / sync すると他 series の自己修復用に残していた orphan も回収される。その後の再 sync は通常の新規登録として Embedding を再計算する（動作は常に正しく、失われるのは課金ゼロの猶予のみ）。既存掃除機構と整合した挙動である
 
@@ -438,31 +441,34 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     participant C as MCP クライアント
-    participant H as QueryHandler
-    participant SP as SearchPipeline
+    participant H as query ハンドラ
     participant S as Store
+    participant SP as 検索パイプライン
     participant E as Embedder
     participant R as Reranker
 
-    C->>H: query(key, series?, query, mode, top_n)
-    H->>S: TouchKey(key)
-    H->>SP: Run(ctx, key, series, query, mode, top_n)
-    SP->>E: Embed(ctx, [query])
-    E-->>SP: queryVector
-    SP->>S: GetChunks(key, series)
-    S-->>SP: []Chunk + []Vector
-    SP->>SP: CosineSimilarity(queryVector, chunkVectors) → embScores
-    alt mode == lex or hybrid or rerank
-        SP->>SP: BM25Score(query, chunks) → lexScores
+    C->>H: query(key, series?, query, literals?, mode, top_n)
+    H->>S: TouchKey(key)（最終アクセス日時の更新）
+    H->>S: KEY の存在・ゴミ箱状態の判定と、チャンクの取得（単一の読み取り。KEY ロックは取らない）
+    S-->>H: []Chunk（文書パス・見出し階層パス・本文・ベクトル）
+    H->>SP: Run(chunks, query, literals, mode, top_n)
+    par CPU（語彙一致・GREP）
+        SP->>SP: BM25(query) → lex、特殊な語の検出と GREP → grep
+    and API（Embedding）
+        SP->>E: Embed([query])
+        E-->>SP: queryVector（失敗時: all / rerank は lex・grep のみに縮退し warnings、emb / hybrid はエラー）
     end
-    SP->>SP: FuseScores(embScores, lexScores, mode) → topK
+    SP->>SP: cosine(queryVector, chunkVectors) → emb
+    SP->>SP: mode ごとに候補を選ぶ（all / rerank は §6.5 の合算）
     alt mode == rerank
-        SP->>R: Rerank(ctx, query, topK)
-        R-->>SP: rerankedResults (失敗時: topK をそのまま返す)
+        SP->>R: Rerank(query, 候補)
+        R-->>SP: 点（失敗時: 合算した順序のまま、warnings に記録）
     end
-    SP-->>H: []SearchResult
-    H-->>C: results{path, heading_path, text, score, score_breakdown, series_keys, stage_stats}
+    SP-->>H: results・stage_stats・warnings
+    H-->>C: results{path, heading_path, text, score, origin_signals, score_breakdown, series_keys}, stage_stats, warnings
 ```
+
+**実装状況（2026-12-01）**: 縮退（QRY-DEG-01）・特殊な語の検出（SPC-01）・KEY ロックを取らない単一の読み取り（QRY-LCK-01）は、Rust 版では未対応である。現状は、Embedding の失敗で `all` / `rerank` もエラーになり、grep は `literals` に指定された語だけを探し、`query` は KEY ロックを取る。テスト（`#[ignore]`）で追跡する。
 
 ### 5.4 sync_documents シーケンス（FNC-006 SYN-01〜08）
 
@@ -627,7 +633,7 @@ sequenceDiagram
 
 **設計判断**: 書き込み系の対象は種類を問わずすべて（`upsert_documents` / `delete_documents` / `delete_series` / `schedule_delete_series` / `sync_documents`）。`delete_series`・`schedule_delete_series` も series_keys が空になった record を即時物理削除し得るため、他 3 ツールと同じ理由で拒否対象に含める。既存の `UpsertRecord` の `ON CONFLICT(key) DO UPDATE SET` は `trashed_at` を更新対象に含めないため、対策なしにゴミ箱 KEY へ upsert すると、データは書き込まれるのに `trashed_at` が残ったまま＝`query` から検索できない状態になり得る。書き込み自体を拒否することで、この不整合を構造的に防ぐ。
 
-**`query` は上記 `WithKeyLock` 再確認フローの対象外（設計判断・レビュー反映）**: `query` は `IsTrashed` の事前チェックのみを行い、`空結果ではなく明示エラーを返す`（空結果では「データが無い」のか「ゴミ箱に入っている」のかをユーザーが区別できないため）。ただし `query` は §4.2/§4.3 の方針どおり読み取り専用パスであり `WithKeyLock` を取得しない（KEY 単位ロックは書き込み系操作の排他のみに用いる設計）。そのため事前チェック通過後、`TouchKey`・実際の検索実行までの間に `trash_index` が完了すると、ゴミ箱投入された直後の KEY に対する検索結果が返り得る（TOCTOU の競合ウィンドウ）。これは書き込み系のように永続的なデータ不整合（`trashed_at` は立っているのに新規データが書き込まれる等）を生まない一時的な表示ラグに過ぎず、次回以降の `query` 呼び出しでは事前チェックが正しく拒否するため自己修復する。読み取り性能を優先し `query` を `WithKeyLock` で直列化しない設計上のトレードオフとして許容する。より厳密な線形化可視性が必要になった場合は、検索対象取得の SQL に `keys.trashed_at IS NULL` 条件を含める等、読み取りロックを追加せずに競合窓を縮小する対応を別途検討する。
+**`query` は `WithKeyLock` を取らない（QRY-LCK-01、設計判断）**: `query` は、空結果ではなく明示エラーを返す（空結果では「データが無い」のか「ゴミ箱に入っている」のかをユーザーが区別できないため）。`query` は読み取り専用パスであり、KEY 単位ロックは書き込み系操作の排他にだけ用いる（§4.2 / §4.3）。KEY ロックで直列化すると、長い `sync_documents`（Embedding API の待機を含む）の間、同じ KEY への `query` が待たされ、NFR-01（同時クエリ）を損なう。ゴミ箱状態の判定と検索対象チャンクの取得は、**単一の読み取り**（検索対象取得の SQL が `keys.trashed_at IS NULL` を条件に含める、または同一の読み取りトランザクション内で判定する）で行う。これにより、判定とチャンク取得の間に `trash_index` が割り込む競合ウィンドウは生じず、読み取りロックも要らない（旧設計は、この競合を一時的な表示ラグとして許容していた。今回、ウィンドウを塞ぐ方式に確定した）。**実装状況（2026-12-01）**: Rust 版の `query` は KEY ロックを取っており（`rust/server.rs`）、この設計に未対応である。テスト（`#[ignore]`）で追跡する。
 
 ## 6. 検索パイプライン詳細
 
@@ -636,7 +642,7 @@ sequenceDiagram
 - クエリテキストを Embedding API でベクトル化
 - 対象 KEY（series 指定時はフィルタ）の全チャンクベクトルをメモリに展開
 - コサイン類似度を `math` パッケージで計算（`f32` スライス）
-- 上位 `top_n * rerank_factor` 件を候補として返す
+- 上位 `top_n` 件を候補として返す（`all` / `rerank` は類似度が 0 より大きいものだけ。単独 `emb` は、類似度が 0 以下のチャンクも `top_n` 件に達するまで返す）
 
 **Embedding モデルと次元数の確定値（EMB-02）**:
 
@@ -651,24 +657,24 @@ sequenceDiagram
 
 **スケール上限**: システム全体のチャンク総数を強制する自動削除（旧 LRU、`expiry.max_chunks`）は FNC-007 により廃止済みで、上限を超えた場合に自動でデータを消す仕組みは持たない。key 単位では通常 1,000〜5,000 チャンク程度を想定する（1,000 チャンク × 1536 dim × 4 byte ≈ 6 MB）。10,000 チャンクでも 60 MB / クエリであり、内部ツール用途では許容範囲。100,000 チャンクを超える場合はベクトルキャッシュ（起動時 mmap またはプロセス内メモリキャッシュ）の導入を検討する。データ量の実態はユーザーが `list_indexes` の chunk_count で確認し、必要に応じて `trash_index` で削除する（§8.1）。
 
-**設計判断**: ベクトルをすべてメモリに展開する方式を採用。`modernc.org/sqlite` は pure-Go のため `sqlite-vec` 等の C 拡張をロードできない。内部開発ツールであり大規模データを前提としないため（NFR-07）、in-process 計算で十分。
+**設計判断**: ベクトルをすべてメモリに展開する方式を採用。SQLite に `sqlite-vec` 等のベクトル拡張を載せず、in-process で計算する。内部開発ツールであり大規模データを前提としないため（NFR-07）、これで十分。
 
 ### 6.2 BM25 語彙検索（lex）
 
 - 事前集計テーブル（`bm25_stats` / `bm25_df`）は持たない（v0.1.2 で廃止）。クエリ時に対象 key のチャンク本文へ substring match を都度実行して TF/DF を計算する（reference doc-db SKILL と同方式）
 - パラメータ（k1, b）はサーバー設定ファイルで指定（デフォルト: k1=1.5, b=0.75。Okapi BM25 の経験則デフォルト値（Robertson et al.）。k1 はワード頻度のサチュレーション、b は文書長正規化を制御する）
 
-**トークナイザ仕様（LEX-01）**:
+**トークナイザ仕様（LEX-01 / LEX-02）**:
 
-Unicode 正規化 + 正規表現ベースのトークン分割を採用する（形態素解析器は使用しない）。
-
-1. NFKC 正規化 + 小文字化（`norm.NFKC.String(text)` 後 `strings.ToLower()` を適用。`golang.org/x/text/unicode/norm` + 標準 `strings` パッケージ）
-2. 以下のパターンで順に優先マッチ:
-   - `[A-Za-z]+-\d+` → ID パターン全体をひとつのトークンとして扱う（例: `FNC-001`）
-   - `[A-Za-z0-9_]+` → ASCII 英数字・アンダースコア
-   - `[^\W\d_A-Za-z]+` → 連続する CJK 等非 ASCII Unicode 文字をひとつのトークンとして扱う（日本語は単語境界で区切れないため近傍文字をグルーピング）
-   - `\d+` → 数字列
+1. NFKC 正規化 + 小文字化（クエリ・本文・文書パスのすべてに同じ正規化を適用する）
+2. 分割は、次の 2 つで行う。
+   - **英数字の語**（確定。実装済み）: `[a-z]+-[0-9]+`（ID。例: `fnc-001`）→ `[a-z0-9_]+`（ASCII 英数字・アンダースコア）の順に、優先してマッチさせる
+   - **日本語の連続**（LEX-02。方式は暫定）: スペースや ASCII 文字で区切られない、非 ASCII の連続を、サーバーが自動で語に分ける。方式は、**文字 bi-gram を第一候補**とする（辞書が不要で、単一バイナリ配布を保てる）。評価セット（QLT-02）で再現率が足りなければ、形態素解析器（Lindera 等。辞書の同梱によるバイナリの増加を評価して決める）を検討する。方式を確定するまでの暫定は、下記の現行方式（非 ASCII の連続を 1 語とする）である
 3. 空文字列トークンは除外する
+
+**現行の実装（v0.5.0）と LEX-02 の未達**: 非 ASCII の連続を `[^\x00-\x7F]+` で 1 語にする。この方式では、スペースで区切られない日本語の文章（例: `名刺の登録方法について教えて`）が、文全体で 1 語になり、本文にその文全体が含まれない限り、BM25 が当たらない（LEX-02 を満たさない）。非 ASCII の記号・句読点（`、` `。` など）も語に含まれる（旧設計の `[^\W\d_A-Za-z]+`（文字のみ）とも異なる）。日本語の単語だけの質問、スペースで区切った質問、ASCII の ID・ファイル名・識別子は、この方式でも当たる。**実装状況（2026-12-01）: 未対応**。LEX-02 のテストを `#[ignore]` で記録し、評価セットで測定する。
+
+**検索の対象テキスト（LEX-03）**: 語彙一致（BM25）と全文 GREP は、チャンクの本文に加えて、**文書パス（ファイル名を含む）と見出し階層パス**も対象とする。たとえば、質問に `design_token.md` と書けば、本文にその名前が書かれていなくても、そのファイルのチャンクが候補になる。ID・クエリ全文一致のボーナス（下記）も、この対象テキストで判定する。Embedding の入力（見出し階層パス + 本文。§6.1）は変えない（保存済みのベクトルの再計算と、API 課金を避けるため）。**実装状況（2026-12-01）: 未対応**（現状は本文だけが対象）。
 
 **ID 完全一致ボーナス（LEX-01）**:
 
@@ -723,21 +729,27 @@ Embedding は固有 ID・特殊用語・低頻度トークンを意味空間で�
 ```
 1. 探す語の集合 T を決める
    - mode=grep: T = { query 全体 }
-   - mode=all / rerank: T = literals（呼び出し側が指定した語。省略時は空 = GREP しない）
+   - mode=all / rerank: T = SPC-01 で検出した特殊な語 ∪ literals（呼び出し側が追加指定した語）
 2. 各語 t ∈ T を NFKC.lower で正規化（BM25 と同じ正規化）する
-3. 全 chunk の正規化済み body について、各 t の出現回数を数えて合計 cnt とする
+3. 全 chunk の正規化済み対象テキスト（本文 + 文書パス + 見出し階層パス。LEX-03）について、
+   各 t の出現回数を数えて合計 cnt とする
 4. cnt > 0 のチャンクのみを結果に含める
 5. grep_score = cnt（単純な出現回数。スコア融合では使わず、ヒット有無の signal として扱う）
 ```
 
-語の分割は行わない（`literals` の各要素、または query 全体を 1 文字列として substring 検索）。
+**特殊な語の検出（SPC-01。規則は暫定で、評価セットで見逃しと取りすぎを測って確定する）**: 質問の文章から、次の形の語を取り出し、T に加える。大文字小文字の区別は、検出の段階だけ保つ（照合は正規化して行う）。
 
-**サーバーは query を自動で GREP しない（`all` / `rerank`）**。一般語（例: `コンテナ`、`CSV`）は
-ほぼ全チャンクに一致し、候補が膨らむだけで関連の手がかりにならない（実測: 一般語 1 語の質問で
-応答が約 9 倍になった）。一般語の関連は Embedding が文脈で拾う役目である。語が固有 ID・関数名・
-特殊用語かの判断は、本文を読める Layer 2（上位 AI agent）が行い、そうした語だけを `literals` に
-指定する。固有 ID は BM25 の ID 加点（§6.2）でも拾えるため、`literals` を省略しても取りこぼしは
-大きく増えない（実測: 特殊語 20 件で文書再現率 0.97。`literals` 指定で 1.00）。
+- ID: 英字 + ハイフン + 数字（`FNC-001`、`DES-024`）
+- ファイル名・パス: 拡張子つきの語（`.` の後に、英字で始まる 1〜8 文字の英数字）（`design_token.md`、`docdb_client.py`、`rust/search.rs`）
+- snake_case: 英数字をアンダースコアで 2 語以上つないだ語（`max_chunk_size`）
+- ハイフンでつないだ ASCII の複合語（`doc-db`、`sync-documents`）
+- CamelCase と lowerCamelCase（`StreamManager`、`BaseViewModel`、`ContactRepository`）
+
+一般語（名詞・動詞・助詞など）は、検出の対象にしない。語の分割は行わない（検出した語、`literals` の各要素、または query 全体を 1 文字列として substring 検索）。
+
+**一般語を自動で GREP しない理由（SPC-02）**: 一般語（例: `コンテナ`、`CSV`）はほぼ全チャンクに一致し、候補が膨らむだけで関連の手がかりにならない（実測: 一般語 1 語の質問で応答が約 9 倍になった）。一般語の関連は、Embedding と BM25（出現が少ない語ほど高い点を付ける）が拾う役目である。特殊な語は、語の形で機械的に見分けられるため、サーバーが自動で GREP する。形では見分けられない固有の語（日本語の固有名詞など）は、本文を読める Layer 2（上位 AI agent）が `literals` に追加する（SPC-03）。実測（v0.5.0。`literals` を指定した場合）: 特殊語 20 件で文書再現率 1.00。`literals` を省略した場合は 0.97（ASCII の ID は、BM25 の ID 加点でも拾えるため）。
+
+**実装状況（2026-12-01）**: 特殊な語の自動検出と、文書パス・見出し階層パスを対象に含めることは、Rust 版では未対応である（現状の `all` / `rerank` の GREP は、`literals` に指定された語を、本文だけで探す）。SPC-01 のテストを `#[ignore]` で記録する。
 
 #### 出力
 
@@ -750,7 +762,7 @@ GREP signal も他 signal と同様に candidate pool に合流し、`origin_sig
 
 ```
 1. emb 上位 top_n 件（類似度 > 0 のもの）、lex 上位 top_n 件、grep ヒット全件を集める
-   （GREP は順位なし。`literals` に一致したチャンクの全件）
+   （GREP は順位なし。特殊な語（SPC-01）と `literals` に一致したチャンクの全件）
 2. chunk_id 単位で重複を排除し、各 chunk に origin_signals を記録
    例: chunk X が emb と grep で見つかれば origin_signals = ["emb", "grep"]
 3. 合算結果を以下の優先順でソート:
@@ -784,6 +796,8 @@ GREP signal も他 signal と同様に candidate pool に合流し、`origin_sig
 
 `fused_candidates` と `rrf` は `hybrid` だけが埋める（`all` / `rerank` では 0）。
 
+**Embedding 失敗時の縮退（QRY-DEG-01）**: `mode=all` / `rerank` で、質問の Embedding の取得に失敗した（再試行 3 回を尽くした。§7.1）場合は、エラーにせず、emb の候補を空（`emb_candidates` は 0）として、lex と grep だけで合算する。`warnings` に `embedding failed, results are lex and grep only: <原因>` を記録する（呼び出し側が品質の低下を観測できるようにする）。`mode=emb` / `hybrid` は、`EMBEDDING_FAILED`（§10.2）のエラーを返す。**実装状況（2026-12-01）: 未対応**（現状は `all` / `rerank` もエラーになる）。テストを `#[ignore]` で記録する。
+
 Layer 1 の責務は「**取りこぼしの無い候補プール**」を提供することなので、ranking の
 fine-tuning は最小限とする（PHIL-01）。
 
@@ -792,13 +806,21 @@ fine-tuning は最小限とする（PHIL-01）。
 - OpenAI Chat Completions API（`gpt-4o-mini` 等、設定で変更可）を使用
 - `mode=rerank` のときのみ実行
 - §6.5 の merge 結果上位を LLM に渡し、関連度順に並び替える
-- 候補チャンクとクエリを JSON で渡し、`{"ranking":[{"id","score":0..1}]}` を返させる
-- プロンプトテンプレートは設定ファイルで上書き可
+- 候補チャンクとクエリを JSON で渡し、`{"ranking":[{"id","score":0..1}]}` を返させる。プロンプトは固定で、設定では上書きできない
+- 渡す候補は、merge 順の先頭 `top_n × rerank.factor` 件まで（RR-03。`factor` の既定は 3）。それ以降の候補は merge 順のまま後ろに続く
+- 候補ごとに渡す本文は、「見出し階層パス + 本文」の先頭から、**文字数**で切り詰める（日本語でも効くこと。暫定: 1,000 文字。評価セットで調整する）
 - タイムアウト（デフォルト 30s）超過または API エラー時は merge 順でフォールバック（RR-02）。このとき `score` は `max(emb, lex, grep)`（`mode=all` と同じ）で、警告は `rerank failed, kept merged order: <原因>`
-- LLM に渡すのは merge 順の先頭 `max(top_n, 30)` 件まで。それ以降の候補は merge 順のまま後ろに続く
-- silent failure 禁止: 範囲外 id を返した場合は skip + `dropped_ids` を warnings に記録（detection memory）
+- silent failure 禁止（RR-04）: LLM が点を返さなかった候補・範囲外の `id`・不正な点（0〜1 の範囲外）は、黙って捨てず、`warnings` に `rerank dropped_ids=[…]` として件数と内容を記録する。点を得られなかった候補は、merge 順を保ち、点を得た候補の後ろに置く
+- `score`: rerank が成功した候補の `score` は、rerank の点（0 を含む）とする
 - PHIL-02: Rerank は ranking 最適化であり、recall を広げる手段ではない。`mode=all` でも
   merge 結果は同等の signal recall を持ち、Rerank の有無で候補プールは変わらない
+
+**実装状況（2026-12-01）**: 次は Rust 版では未対応である。テストで追跡する。
+
+- `rerank.factor` は設定の検証にしか使われず、渡す件数は `max(top_n, 30)` 件である（`rust/search.rs`）
+- 本文の切り詰めは、ASCII の空白で 200 語に切る方式で、日本語では効かず、チャンクの本文全体が渡る（`rust/network.rs`）
+- 点を得られなかった候補は、`score_breakdown.rerank` に -1.0 が出て、警告も出ない。`dropped_ids` はない
+- rerank の点が 0 の候補は、`score` が `max(emb, lex, grep)` になる
 
 ## 7. 外部 API 連携
 
@@ -813,10 +835,12 @@ fine-tuning は最小限とする（PHIL-01）。
 
 ### 7.2 URL コンテンツ取得（Fetcher）
 
-- `net/http.Client` にタイムアウト 30s を設定
-- リダイレクト最大 5 回
-- `Content-Type` が `text/` 系以外はエラーとしてスキップ
+- 取得のタイムアウトは 30s（`fetcher.timeout_seconds`）
+- リダイレクトは最大 5 回まで許可する（超えたら失敗。リダイレクト先も、プライベート IP 宛の検証を行う）。**実装状況（2026-12-01）**: 実装は、4 回までのリダイレクトで成功し、5 回目で失敗する（`rust/network.rs` が最初の URL も数えるため）。設計の 5 回に合わせて直す対象である
+- `Content-Type` が `text/` 系以外はエラーとしてスキップ（`Content-Type` ヘッダが無い応答の扱いは未決。現状は検査せず通す）
 - 取得後に SHA-256 を算出し、hash フィールドとして扱う（クライアント提供 hash は `content` 指定時のみ）
+- 本文の上限は 10 MiB（超えたら失敗。DOC-02）
+- 本文は UTF-8 のみとし、charset 指定は参照しない。不正な UTF-8 は、置換せず、失敗として報告する（DOC-01）。**実装状況（2026-12-01）: 未対応**（現状は `from_utf8_lossy` で、不正なバイトを黙って置換する。`rust/network.rs`）
 
 **SSRF 対策**: 本サーバーは内部ネットワークへの配備を前提とするため、プライベート IP へのリクエストをブロックする。
 
@@ -827,11 +851,11 @@ fine-tuning は最小限とする（PHIL-01）。
   - `::1`、`fc00::/7`（IPv6 ループバック / ユニークローカル）
 - ホワイトリストが必要な場合は設定ファイルの `fetcher.allow_private: true` で無効化できる（デプロイ管理者が責任を持つ）。
 
-## 8. ゴミ箱管理と自動最終処分（internal/trash.Worker）
+## 8. ゴミ箱管理と自動最終処分（自動最終処分ワーカー）
 
-`internal/trash.Worker` はバックグラウンドゴルーチンとして起動し、定期的（`trash.interval_seconds`。デフォルト 3600 秒）に実行する。旧 `internal/expiry.Worker`（TTL/LRU による自動判定廃棄）を FNC-007（ADR-003）で廃止し、削除は必ずユーザー主導のゴミ箱投入（`trash_index`）を経由するモデルへ置き換えた。KEY のゴミ箱状態は `trashed_at`（§4.1）で表現し、削除の実行（`DeleteKey`）は KEY 単位排他の対象であり、対象 KEY ごとに `WithKeyLock` で囲んで呼び出す（FNC-006 SYN-08、§4.3。`sync_documents` 処理中の KEY を自動最終処分が同時に消す競合を防ぐ）。
+自動最終処分ワーカー（Go 参照実装の `internal/trash.Worker`。Rust 版は `rust/main.rs` の定期処理と `rust/server.rs` の最終処分）は、バックグラウンドで起動し、定期的（`trash.interval_seconds`。デフォルト 3600 秒）に実行する。旧 `internal/expiry.Worker`（TTL/LRU による自動判定廃棄）を FNC-007（ADR-003）で廃止し、削除は必ずユーザー主導のゴミ箱投入（`trash_index`）を経由するモデルへ置き換えた。KEY のゴミ箱状態は `trashed_at`（§4.1）で表現し、削除の実行（`DeleteKey`）は KEY 単位排他の対象であり、対象 KEY ごとに `WithKeyLock` で囲んで呼び出す（FNC-006 SYN-08、§4.3。`sync_documents` 処理中の KEY を自動最終処分が同時に消す競合を防ぐ）。
 
-**シャットダウン時の Store クローズ順序（レビュー反映）**: `Worker.Start(ctx)` は `ctx` キャンセルを検知して終了するが、`runOnce` 実行中は次の `select` 評価まで終了を待たされる。呼び出し元（`cmd/docdb`）が `Worker` の終了を待たずに `Store.Close()` を呼ぶと、実行中の DB 操作とクローズが競合しうる。これを防ぐため `Worker` は `Done() <-chan struct{}`（`Start` の goroutine 終了時に close される）を公開し、`cmd/docdb` は `defer` の登録順序を利用して `Store.Close()` より先に `<-trashWorker.Done()` を待つ。
+**シャットダウン時の扱い**: Rust 版は、ワーカーを中断（abort）して終了を待ってから終了する（`rust/main.rs`）。Go 参照実装は、`Done()` で終了を待ってから `Store.Close()` を呼んでいた。最終処分と削除予約の回収は冪等であり、中断された分は、次回の起動時スイープ・定期実行が再試行する。中断が SQLite のトランザクションに与える影響（途中の書き込みが破損しないこと）は**未検証**であり、テストで確認する。
 
 **設計判断（旧 TTL/LRU からの転換理由）**: `last_accessed_at`（TTL）や `total_chunks`（LRU）という推測的な指標に基づく自動判定廃棄は、実運用で投入直後の唯一の KEY を無警告のまま削除する事故を起こした。doc-db は「削除すべきかどうか」の判定を一切行わない設計へ転換し、KEY ごとの正確なメタデータ（chunk 数・doc 数・最終アクセス日時等）をユーザーの近辺まで届けることに徹し、削除の要否判断と実行はその情報を見た人間・AI エージェントに委ねる（詳細は ADR-003 参照）。
 
@@ -848,9 +872,9 @@ fine-tuning は最小限とする（PHIL-01）。
 SELECT key, trashed_at FROM keys WHERE trashed_at IS NOT NULL ORDER BY trashed_at
 ```
 
-上記で取得した KEY のうち `trashed_at` が `trash.retention_days`（デフォルト 3 日）を超過したものを、KEY ごとに `WithKeyLock` + `IsTrashed` 再確認（§4.6 TOCTOU 対策）+ `DeleteKey` で物理削除する。対象 KEY のすべての records・chunks・embeddings・series_keys を削除後、`keys` レコードも削除する。シーケンスは §5.6 参照。
+上記で取得した KEY のうち、`trashed_at` から `trash.retention_days`（デフォルト 3 日）以上経過したもの（`trashed_at` ≦ 現在時刻 − 保持期間）を、KEY ごとに `WithKeyLock` + `IsTrashed` 再確認（§4.6 TOCTOU 対策）+ `DeleteKey` で物理削除する。対象 KEY のすべての records・chunks・embeddings・series_keys を削除後、`keys` レコードも削除する。シーケンスは §5.6 参照。
 
-**監査記録**: 自動最終処分の記録は `slog.Info` によるログ出力のみとし、DB への監査テーブルは設けない（§5.6 設計判断）。
+**監査記録**: 自動最終処分の記録は、運用ログ（INFO レベル。Go 参照実装は `slog.Info`）のみとし、DB への監査テーブルは設けない（§5.6 設計判断）。**実装状況（2026-12-01）**: Rust 版は、INFO ログを 1 件も出しておらず、TRS-07 と NFR-06 に未対応である。テストで追跡する。
 
 ### 8.3 series 廃棄ポリシー（解決済み — 削除予約 + 起動時スイープ）
 
@@ -870,7 +894,7 @@ feature ブランチ運用ではブランチ削除後も series が残存し続�
 
 `pending_deletions`（§4.5）に記録された削除予約は、以下の 2 メソッドに分割された API で処理する（旧 `SweepPendingDeletions` は KEY をまたいで無条件一括処理する 1 メソッドであり、§4.3 の「呼び出し元が対象 KEY への Store 呼び出し一式を 1 回の `WithKeyLock` で囲む」規約と両立しなかったため分割した）:
 
-- `ListPendingDeletionsOlderThan(ctx, cutoff)`: `marked_at < cutoff` の予約一覧を返す読み取り専用メソッド（ロック不要）
+- `ListPendingDeletionsOlderThan(ctx, cutoff)`: `marked_at <= cutoff`（保持期間以上経過）の予約一覧を返す読み取り専用メソッド（ロック不要）
 - `SweepOnePendingDeletion(ctx, entry)`: 1 件（1 KEY 分）の予約を物理削除し、予約を解除する。呼び出し元がエントリごとに `WithKeyLock(entry.Key, ...)` で囲んで呼ぶ
 
 **起動時スイープ**: `cmd/docdb` の起動シーケンスは `store.New()` 直後・**起動時 DB 統計表示（keyCount / totalChunkCount 算出）より前**に、上記 2 メソッドを使って同期的にスイープする（GC-03。統計が削除済みデータを含んだ値にならないようにする）。
@@ -901,10 +925,14 @@ feature ブランチ運用ではブランチ削除後も series が残存し続�
 
 **検証（CFG-03）**: パース後にバリデーションを行う。未知のキー、型不一致、必須項目欠落、値域外（ポート範囲・正の整数等）は fail-fast で起動を中止する。
 
-> **CFG-03 の例外（v0.1.12+）**: `log` セクションは省略可とする。既存の `doc-db.yaml`
-> に破壊的変更を強いないための後方互換措置。省略時は `path: ~/.doc-db/doc-db.log` /
-> `level: info` がロード時に補完される。他の全セクションは引き続き必須項目欠落を
-> fail-fast で拒否する（この例外は `log` セクションのみに限定する）。
+> **CFG-03 の例外**: 次は省略可とする。他の項目は、必須項目欠落を fail-fast で拒否する。
+>
+> - `log` セクション（v0.1.12+。既存の `doc-db.yaml` に破壊的変更を強いないための後方互換措置）。省略時は `path: ~/.doc-db/doc-db.log` / `level: info` がロード時に補完される
+> - `trash` セクションの各項目（TRS-06）。省略時は `retention_days: 3` / `interval_seconds: 3600`
+> - `bm25.b`（省略時 0.75。0 は有効な値として扱う）
+> - `fetcher.allow_private`（省略時 false）
+>
+> **実装状況（2026-12-01）**: 現状の Rust 版は、`bm25.b` と `fetcher.allow_private` を省略できるが、`bm25.b` に 0 を指定すると 0.75 になる。`trash` セクションは必須で、省略すると起動に失敗する（`retention_days` に既定値がない）。上記の設計に合わせて直す対象である。
 
 ### 9.2 設定ファイルスキーマ
 
@@ -912,7 +940,7 @@ feature ブランチ運用ではブランチ削除後も series が残存し続�
 # ~/.doc-db/doc-db.yaml
 server:
   port: 58080 # HTTP ポート（dynamic range から選定）
-  db_path: "./docdb.sqlite" # SQLite ファイルパス
+  db_path: "~/.doc-db/docdb.sqlite" # SQLite ファイルパス（`~/` は `$HOME` に展開される）
 
 embedding:
   model: "text-embedding-3-large" # Embedding モデル（変更時は DB 再構築必須）
@@ -929,15 +957,15 @@ chunker:
 
 bm25:
   k1: 1.5 # サチュレーション係数（Robertson 経験則）
-  b: 0.75 # 文書長正規化係数
+  b: 0.75 # 文書長正規化係数（0〜1。0 も有効。省略時 0.75）
 
 fetcher:
   timeout_seconds: 30 # URL フェッチタイムアウト
-  allow_private: false # プライベート IP へのフェッチを許可（SSRF 対策無効化）
+  allow_private: false # プライベート IP へのフェッチを許可（SSRF 対策無効化。省略時 false）
 
 trash:
-  retention_days: 3 # ゴミ箱投入から自動最終処分までの保持日数（FNC-007 TRS-06）
-  interval_seconds: 3600 # internal/trash.Worker のチェック間隔
+  retention_days: 3 # ゴミ箱投入から自動最終処分までの保持日数（FNC-007 TRS-06。省略時 3）
+  interval_seconds: 3600 # 自動最終処分ワーカーのチェック間隔（省略時 3600）
 
 log:
   path: "~/.doc-db/doc-db.log" # ログ出力先（省略可。"stdout"/"stderr" も指定可）
@@ -957,15 +985,16 @@ log:
 
 外部要因エラーのみキャッチし、内部バグはサイレントフォールバックせず伝播させる（APP-001 エラーケース節）。
 
-| レイヤー                       | 方針                                                                                                                                                                                                                                   |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 起動時                         | `OPENAI_API_DOCDB_KEY` と `OPENAI_API_KEY` の両方が未設定の場合、サーバーを即座に終了する（PRE-01 fail-fast）。実際の API 疎通確認はしない（遅延検出コストが不要）。起動後に無効キーだと判明した場合は Embedder レイヤーでエラーを返す |
-| Fetcher                        | タイムアウト・HTTP エラーをキャッチし、該当 document をスキップして error 情報を返す                                                                                                                                                   |
-| Embedder                       | API エラーをキャッチし、複数バッチ失敗は `errors.Join` で全件保持し caller に返す。指数バックオフで最大 3 回リトライ                                                                                                                   |
-| Reranker                       | エラー時は merge 順結果にフォールバック（RR-02）。フォールバック発生は `QueryResult.warnings` に記録し caller が観測可能にする（silent failure 禁止方針）                                                                              |
-| Store                          | DB エラーは内部バグとして伝播させる（panic または error return で MCP エラーレスポンス）。tx.Rollback 失敗は `errors.Join` で caller に伝達                                                                                            |
-| TrashWorker                    | 個別 KEY・record 削除失敗はログ + `Worker.Stats().LastKeyErrors` に記録し observability を担保。サーバー停止はしない（旧 ExpiryWorker から継承）                                                                                       |
-| MCP 書き込み系ハンドラ / query | ゴミ箱状態の KEY への操作はエラーとして拒否する（黙って復活・スキップしない。FNC-007 TRS-02/03、§4.6）                                                                                                                                 |
+| レイヤー                       | 方針                                                                                                                                                                                                                                        |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 起動時                         | `OPENAI_API_DOCDB_KEY` と `OPENAI_API_KEY` の両方が未設定の場合、サーバーを即座に終了する（PRE-01 fail-fast）。実際の API 疎通確認はしない（遅延検出コストが不要）。起動後に無効キーだと判明した場合は Embedder レイヤーでエラーを返す      |
+| Fetcher                        | タイムアウト・HTTP エラーをキャッチし、該当 document をスキップして error 情報を返す                                                                                                                                                        |
+| Embedder                       | API エラーをキャッチし、失敗したチャンクの位置は全件保持して caller に返す（`document_errors`）。エラーの文言は、複数バッチが失敗した場合、最後のバッチの分だけが残る（Rust 版の現状。全件保持は未対応）。指数バックオフで最大 3 回リトライ |
+| Reranker                       | エラー時は merge 順結果にフォールバック（RR-02）。フォールバック発生は `QueryResult.warnings` に記録し caller が観測可能にする（silent failure 禁止方針）                                                                                   |
+| 検索（Embedding 失敗）         | `mode=all` / `rerank` は、lex と grep に縮退し、`warnings` に記録する（QRY-DEG-01、§6.5）。`mode=emb` / `hybrid` は、`EMBEDDING_FAILED` のエラーを返す                                                                                      |
+| Store                          | DB エラーは内部バグとして伝播させる（panic または error return で MCP エラーレスポンス）。tx.Rollback 失敗は `errors.Join` で caller に伝達                                                                                                 |
+| TrashWorker                    | 個別 KEY・record 削除失敗はログに記録し、サーバー停止はしない（Go 参照実装は加えて `Worker.Stats().LastKeyErrors` に記録していた。Rust 版はログのみ）                                                                                       |
+| MCP 書き込み系ハンドラ / query | ゴミ箱状態の KEY への操作はエラーとして拒否する（黙って復活・スキップしない。FNC-007 TRS-02/03、§4.6）                                                                                                                                      |
 
 **silent failure 禁止方針**: 全エラー経路で「ログのみ」で終わらせず caller / observable state
 に必ず伝達する。詳細は memory `feedback_no_silent_failure.md` 参照。
@@ -973,6 +1002,8 @@ log:
 ### 10.1 エラー種別の機械判別（APP-001 ERR-01）
 
 `internal/mcp/errcode.go` に識別子と組み立て関数を集約する。
+
+識別子は、本節の 2 種と §10.2 の 2 種（`EMBEDDING_FAILED`・`INTERNAL_ERROR`）の計 4 種が公開契約である（ERR-01）。
 
 **識別子（公開契約。値を変更しない）**:
 
@@ -1026,6 +1057,24 @@ doc-link など、OpenAI の失敗を機械で判別する client のための�
 
 ## 11. テスト設計
 
+以下の観点の関数名・テスト名・インターフェース名には、Go 参照実装のものが含まれる。**Rust 版のテスト**は、`rust/tests.rs`・`rust/tests/`・各モジュールの `#[cfg(test)]` にある。Rust 版は、OpenAI を mock の HTTP サーバーに向け、SQLite は一時ファイルを使う（インメモリは使わない）。KEY 単位排他・ワーカーの `Done()` 待機などの Go 固有の記述は、§4.3・§8 の読み替えに従う。
+
+### 11.1 要件・設計とテストの対応表（VER-01 / VER-02）
+
+- **置き場所**: `docs/specs/base/design/test_traceability.md`（表の本体。本節から参照する）
+- **書式**: 1 行に 1 つの要件 ID または設計の節。列は次のとおり。
+
+| 列                     | 内容                                                                                 |
+| ---------------------- | ------------------------------------------------------------------------------------ |
+| 要件 ID または設計の節 | 例: `DIF-03`、`DES §6.4`                                                             |
+| 層                     | 要件（受け入れ: 利用者から見た振る舞い）／設計（細部: 不変条件・境界値・エラー経路） |
+| 確かめること           | 1〜2 文                                                                              |
+| テスト名               | `rust/tests/spec.rs::関数名` のように、ファイルと関数名。複数可                      |
+| 状態                   | 有（十分）／有（不十分: 足りない点）／なし／未達／判断待ち                           |
+
+- **テストの書き方**: 各テスト関数の直前に、検証する要件 ID を `// DIF-03` のコメントで書く。要件を満たしていない（未達の）挙動は、`#[ignore = "未達: <理由>"]` を付けたテストとして残し、`cargo test -- --ignored` で未達の一覧を確認できるようにする。実装で満たしたら `#[ignore]` を外す（外すことが達成の証明になる）。
+- **更新の義務**: 要件・設計を変更したら、同じ変更で、対応表とテストを更新する（VER-03）。「なし」「有（不十分）」は、「未検証」として一覧に残す。
+
 - **単体テスト対象**: `store`（SQL クエリ正確性）、`chunker`（Markdown 分割境界）、`search`（コサイン類似度・BM25・RRF の計算結果）、`embedder`（リトライロジック）
 - **統合テスト対象**: `upsert_documents` の series_keys 共有フロー（同一ハッシュで Embedding スキップされること）、`query` の mode 別結果差異、ゴミ箱投入・自動最終処分の削除動作
 - **モック方針**: `Embedder` と `Fetcher` はインターフェース経由でモック可能にする。SQLite は通常の単体テストではインメモリ（`file::memory:`）を使用する
@@ -1036,11 +1085,11 @@ doc-link など、OpenAI の失敗を機械で判別する client のための�
 - **DIF-02 不変条件**: 同一 `key + path + content_hash` で Embedding を再計算しないことを Store 層・ハンドラ層・Embedder spy の 3 テストで常時保証する（これらのテストを壊す変更は不変条件の破壊を意味する）
 - **KEY ゴミ箱状態と TOCTOU 対策（§4.6 / §5.5〜§5.7、FNC-007）**: `TrashKey` / `RestoreKey` / `ListTrashedKeys` / `IsTrashed` の正常系・多重投入エラー・存在しない KEY のエラー、`trash_index` 実行後に `query` が当該 KEY へ明示エラーを返すこと（空結果ではないこと）、ゴミ箱状態の KEY に対する書き込み系 5 ツールが拒否され `trashed_at` が変化しないこと、`WithKeyLock` 内での `IsTrashed` 再確認により事前チェック後の割り込み投入・復活が正しく反映されること（TOCTOU 回帰テスト）、`TrashWorker.runOnce` が保持期間超過分のみを処理し未超過分に触れないこと、`ListPendingDeletionsOlderThan` の cutoff 絞り込み・`SweepOnePendingDeletion` の単発処理、起動時マイグレーション（`trashed_at` カラムが存在しない DB に対して `ALTER TABLE` が実行されること）を検証する
 - **ゴミ箱状態 KEY への削除予約先送り（§8.5 [MANDATORY]、レビュー回帰テスト）**: `sweepPendingDeletions`/`startupSweep` が、`marked_at` 超過済みでも対象 KEY が現在ゴミ箱状態なら `SweepOnePendingDeletion` を呼ばずスキップすること、`IsTrashed` 自体のエラーは silent failure にせず記録して継続すること、KEY を `trash_index` → 保持期間内の `restore_index` で復活させた場合に series データ（chunk）が失われていないことを検証する
-- **シャットダウン時の Worker 待機**: `internal/trash.Worker.Done()` が `Start` の goroutine 終了後に close されること（`ctx` キャンセル前は close されないこと・キャンセル後は妥当な時間内に close されること）を検証する
+- **シャットダウン時の Worker 待機（Go 参照実装。Rust 版に `Done()` はない。§8）**: `internal/trash.Worker.Done()` が `Start` の goroutine 終了後に close されること（`ctx` キャンセル前は close されないこと・キャンセル後は妥当な時間内に close されること）を検証する
 
 ## 12. 使用する既存コンポーネント
 
-初版は新規プロジェクトのため再利用対象なし。FNC-006（desired-state 同期 + 削除予約 GC）は以下の既存コンポーネントを再利用して実装されている:
+初版は新規プロジェクトのため再利用対象なし。以下の表の名称は Go 参照実装のものであり、Rust 版に同名の型・メソッドはない（対応は README のレイヤー構成）。FNC-006（desired-state 同期 + 削除予約 GC）は以下の既存コンポーネントを再利用して実装されている:
 
 | コンポーネント                                                                     | 場所              | 利用方法                                                                                                                                                                         |
 | ---------------------------------------------------------------------------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1053,26 +1102,29 @@ doc-link など、OpenAI の失敗を機械で判別する client のための�
 
 ## 13. マイグレーション（FNC-007: TTL/LRU → ゴミ箱への移行）
 
+（本節は Go 参照実装での記述である。Rust 版でも、`trashed_at` 列の追加（起動時のマイグレーション）と、`expiry:` から `trash:` への置き換えは同じである。）
+
 **DB スキーマ**: 既存の `initSchema` は `CREATE TABLE IF NOT EXISTS` のみで、既存テーブルへのカラム追加を行わない。起動時に `PRAGMA table_info(keys)` で `trashed_at` 列の有無を確認し、無ければ `ALTER TABLE keys ADD COLUMN trashed_at TEXT` を実行してから起動を継続する（旧 `expiry_policy` カラムは残置してよい。読み書きしないため実害はない）。
 
 **設定ファイル（`doc-db.yaml`）**: `expiry:` セクションの削除に伴う既存設定ファイルとの後方互換性は考慮しない（本プロジェクトは単一ユーザー運用のため、利用者自身が `doc-db.yaml` から `expiry:` セクションを手動で削除し `trash:` セクション（§9.2）に置き換える前提とする）。`KnownFields(true)`（CFG-03）により、`expiry:` セクションが残ったままの設定ファイルは起動時にエラーになる。この点は CHANGELOG に明記する。`internal/config.Config` の `ExpiryConfig` は `TrashConfig{RetentionDays int, IntervalSeconds int}` に置き換える。
 
 ## 改定履歴
 
-| 日付       | バージョン | 内容                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| ---------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 2026-06-20 | 0.1        | 初版作成                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| 2026-06-20 | 0.2        | レビュー対応: C2(DIF-02 series 剥がし漏れ修正)・C3(WAL+接続プール方針に改訂)・H1(トークナイザ仕様追加)・H2(ID boost/EMB guarantee追加)・H3(スケール上限明記)・H5(LRU SQL修正)・H6(SSRF対策追加)・H7(起動時 fail-fast)・Chunker依存修正・WALテスト注記・series廃棄TBD追加                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| 2026-06-20 | 0.3        | レビュー対応(追補): M1(ハッシュ正規化規則追加)・M2(部分 Embed 失敗方針を部分保存に確定)・§4.1(dim 検査の動作主体を明示)・§3.1(internal/mcp の embedder 依存を追記)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| 2026-06-24 | 0.4        | §9 を YAML 設定ファイル方式に変更（`~/.doc-db/doc-db.yaml` 固定パス・環境変数オーバーライド不採用・API キーのみ環境変数）。本文中の `DOCDB_*` 環境変数参照を設定ファイルキー参照に更新                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| 2026-06-28 | 0.5        | APP-001 PHIL-01/02 (二層検索アーキ) に対応: §2.1 アーキテクチャ概要に Layer 1/2 説明と更新 mermaid 図を追加。§6.4 全文 GREP signal の設計を新規追加 (substring 一致・origin_signals 記録)。§6.5 Candidate Merge を新規追加 (3 signal 合算ロジック)。§6.6 LLM Rerank を従来の §6.4 から番号変更 + PHIL-02 (Rerank は optional) を明記。§10 エラーハンドリングを silent failure 禁止方針 (memory: no-silent-failure) に整合させ Embedder の `errors.Join` / Reranker の warnings / Expiry の Stats() 公開を反映                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| 2026-07-01 | 0.6        | §5.2 upsert_documents シーケンス冒頭に content 取得 3 経路 (content / url / **local_path**) の表を追加。local_path はローカル運用時の payload 削減用途で、doc-db が絶対パスから直接ディスク読み込みする。安全性制約 (絶対パス必須・`..` 禁止・symlink 解決後再検証・10MB 上限・regular file 限定) を明記                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| 2026-07-03 | 0.7        | §4.1 の `bm25_stats`/`bm25_df` スキーマ定義・§6.2 の関連更新手順を、v0.1.2 で廃止済み (実装は substring match による都度計算方式) の実態に合わせて修正                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| 2026-07-04 | 0.8        | §5.1 ユースケース一覧に未掲載だった `delete_series` / `manage_index` を追加し、既存ツール一覧として完全化                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| 2026-07-06 | 0.9        | FNC-006（desired-state 同期ジョブ + 削除予約の起動時 GC、追加設計書 v1.12 相当）を統合: §4.3 KEY 単位排他制御（WithKeyLock）・§4.5 削除予約と orphan 回収（pending_deletions、[MANDATORY] 2 件含む）を新設、§4.1 に pending_deletions スキーマ、§4.4 に sync 切り離しの意図的例外注記、§5.1 を 10 ツール化 + §5.4 sync_documents シーケンス新設、§8.3 の series 廃棄 TBD を解決（削除予約 + 起動時スイープ方式、TTL/LRU series 拡張は不採用）、§8.5 起動時スイープ新設、§11 に排他・削除予約・sync・DIF-02 不変条件の検証観点を追加、§12 に再利用コンポーネント表を追加                                                                                                                                                                                                                                                                                                                                                             |
-| 2026-07-09 | 1.0        | FNC-007（KEY のゴミ箱管理、追加設計書 DES-003 相当）を統合し `docs/specs/expiry-visibility/` を削除（`/forge:merge-specs` 実行）。TTL/LRU 自動廃棄（旧 EXP-01/02、`internal/expiry`）・`manage_index`・`delete_index` を廃止し、`trash_index` / `list_trashed_indexes` / `restore_index` + `internal/trash.Worker`（定期実行）による user-driven ゴミ箱モデルに置き換え。§2.1/§3.1/§3.2 の図・型・パッケージ一覧を更新、§4.1 に `keys.trashed_at` カラム追加、§4.6 KEY 単位ゴミ箱状態と TOCTOU 対策（`WithKeyLock` 内での `IsTrashed` 再確認）を新設、§5.1 ユースケース一覧更新、§5.5〜§5.7 にゴミ箱投入・自動最終処分・操作拒否のシーケンスを新設、§8 を「ゴミ箱管理と自動最終処分」に全面改訂（TTL/LRU 判定ロジック削除）、§9.2 設定スキーマを `expiry:` → `trash:` に変更、§10 エラーハンドリング表更新、§11/§12 に検証観点・再利用コンポーネントを追加、§13 マイグレーション（DB スキーマ ALTER・設定ファイル非後方互換）を新設 |
-| 2026-07-10 | 1.1        | レビュー指摘 3 件に対応。(1) §5.6/§8.5: `sweepPendingDeletions`/`startupSweep` が KEY のゴミ箱猶予期間と無関係に古い series 全体予約を sweep してしまい、`restore_index` 後も series データが戻らない事故を防ぐため、KEY がゴミ箱状態の間は当該 KEY の削除予約処理を先送りする仕様を明記（`internal/trash/trash.go`・`cmd/docdb/main.go` を対応する実装に修正）。(2) §5.7: `query` は `WithKeyLock` 再確認の対象外（読み取り専用パスのため）である点と、それに伴う TOCTOU 競合ウィンドウの許容理由を明記（診断のみで実装は変更せず）。(3) §8: シャットダウン時に `internal/trash.Worker` の実行完了を待たず `Store.Close()` する問題を修正するため `Worker.Done()` を新設し、`cmd/docdb/main.go` がこれを待ってから Store を閉じるよう変更した旨を記録                                                                                                                                                                              |
-| 2026-07-10 | 1.2        | 追加レビュー指摘 2 件に対応。(1) §8: 1.1 で導入した `Worker.Done()` 待ちが、`run()` の親 ctx（`signal.NotifyContext` で SIGINT/SIGTERM のみに連動）を worker にそのまま渡していたため、HTTP サーバー起動の即時失敗（ポート使用中等）経路では親 ctx が一切キャンセルされず `run()` が永久にハングする欠陥を修正。worker 専用の子 context（`context.WithCancel(ctx)`）を用意し、`run()` のどの終了経路でも必ず子 context 自身をキャンセルしてから `Done()` を待つ設計に変更した旨を追記。(2) `trash_index` MCP ツールの Description（`internal/mcp/mcp.go`）が「query も同様に拒否され、誤って検索・参照することはできない」と断定していた箇所を、§5.7 で既に文書化した TOCTOU 競合ウィンドウの許容方針と整合するよう表現を修正した旨を記録                                                                                                                                                                                           |
-| 2026-07-30 | 1.3        | §4.5 orphan record の既知の制約に「`list_indexes` の series 一覧からは消える」を追加。`fetchSeriesForKey` が `series_keys JOIN records` の `DISTINCT` であるため、desired-state が空だった series は一覧に現れず、**`list_indexes` では「未同期」と「同期済みだが空」を区別できない**（FNC-004 MNG-01）。クライアントは送信対象ドキュメント数 0 件との併用で切り分ける必要がある旨と、`pending_deletions` の予約行がスイープまで内部の痕跡として残る一方でそれを API へ公開せず、恒久的に区別可能な状態も新設しない設計判断（後者でも検索結果は必然的に 0 件であり、区別が必要なのは利用者への案内文に限られる）を明記。§3.2 の `KeyInfo` 説明にも series の集計元を追記。実装変更は無く、既存実装の観測可能な性質の文書化のみ                                                                                                                                                                                                      |
-| 2026-08-01 | 1.4        | §10.1「エラー種別の機械判別」を新設（APP-001 ERR-01 / Issue #7）。識別子 `KEY_NOT_FOUND` / `KEY_TRASHED` を公開契約として定義し、`*jsonrpc.Error` で返す設計を明記（go-sdk はそれ以外の error を text だけの `CallToolResult` に包むため構造化情報を載せられない）。識別子は `Data`（判別の正本）と `Message` 先頭（`data` が届かない経路のフォールバック）の両方に載せる。生成箇所を `internal/mcp/errcode.go` に集約し、回帰テスト `errcode_test.go` で不変条件を保証する                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| 2026-11-29 | 1.5        | Issue #13 に対応。§6.4 GREP を「呼び出し側が `literals` に指定した語だけを探す」に変更（`all` / `rerank` は query を自動で GREP しない。一般語を GREP すると候補が膨らむだけのため）。§6.5 は emb・lex を各 top_n 件、grep を全件で合算し、**合算後に top_n で切らない**に変更（切ると 1 文書が他の文書を押し出して取りこぼすため）。`score` の意味（`all` では signal 間で比較不可）と mode ごとに埋まるフィールドの表を追記。§6.6 に Rerank 失敗時の `score` と警告文を明記                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| 日付       | バージョン | 内容                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ---------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-06-20 | 0.1        | 初版作成                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 2026-06-20 | 0.2        | レビュー対応: C2(DIF-02 series 剥がし漏れ修正)・C3(WAL+接続プール方針に改訂)・H1(トークナイザ仕様追加)・H2(ID boost/EMB guarantee追加)・H3(スケール上限明記)・H5(LRU SQL修正)・H6(SSRF対策追加)・H7(起動時 fail-fast)・Chunker依存修正・WALテスト注記・series廃棄TBD追加                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 2026-06-20 | 0.3        | レビュー対応(追補): M1(ハッシュ正規化規則追加)・M2(部分 Embed 失敗方針を部分保存に確定)・§4.1(dim 検査の動作主体を明示)・§3.1(internal/mcp の embedder 依存を追記)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| 2026-06-24 | 0.4        | §9 を YAML 設定ファイル方式に変更（`~/.doc-db/doc-db.yaml` 固定パス・環境変数オーバーライド不採用・API キーのみ環境変数）。本文中の `DOCDB_*` 環境変数参照を設定ファイルキー参照に更新                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| 2026-06-28 | 0.5        | APP-001 PHIL-01/02 (二層検索アーキ) に対応: §2.1 アーキテクチャ概要に Layer 1/2 説明と更新 mermaid 図を追加。§6.4 全文 GREP signal の設計を新規追加 (substring 一致・origin_signals 記録)。§6.5 Candidate Merge を新規追加 (3 signal 合算ロジック)。§6.6 LLM Rerank を従来の §6.4 から番号変更 + PHIL-02 (Rerank は optional) を明記。§10 エラーハンドリングを silent failure 禁止方針 (memory: no-silent-failure) に整合させ Embedder の `errors.Join` / Reranker の warnings / Expiry の Stats() 公開を反映                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| 2026-07-01 | 0.6        | §5.2 upsert_documents シーケンス冒頭に content 取得 3 経路 (content / url / **local_path**) の表を追加。local_path はローカル運用時の payload 削減用途で、doc-db が絶対パスから直接ディスク読み込みする。安全性制約 (絶対パス必須・`..` 禁止・symlink 解決後再検証・10MB 上限・regular file 限定) を明記                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 2026-07-03 | 0.7        | §4.1 の `bm25_stats`/`bm25_df` スキーマ定義・§6.2 の関連更新手順を、v0.1.2 で廃止済み (実装は substring match による都度計算方式) の実態に合わせて修正                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| 2026-07-04 | 0.8        | §5.1 ユースケース一覧に未掲載だった `delete_series` / `manage_index` を追加し、既存ツール一覧として完全化                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| 2026-07-06 | 0.9        | FNC-006（desired-state 同期ジョブ + 削除予約の起動時 GC、追加設計書 v1.12 相当）を統合: §4.3 KEY 単位排他制御（WithKeyLock）・§4.5 削除予約と orphan 回収（pending_deletions、[MANDATORY] 2 件含む）を新設、§4.1 に pending_deletions スキーマ、§4.4 に sync 切り離しの意図的例外注記、§5.1 を 10 ツール化 + §5.4 sync_documents シーケンス新設、§8.3 の series 廃棄 TBD を解決（削除予約 + 起動時スイープ方式、TTL/LRU series 拡張は不採用）、§8.5 起動時スイープ新設、§11 に排他・削除予約・sync・DIF-02 不変条件の検証観点を追加、§12 に再利用コンポーネント表を追加                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| 2026-07-09 | 1.0        | FNC-007（KEY のゴミ箱管理、追加設計書 DES-003 相当）を統合し `docs/specs/expiry-visibility/` を削除（`/forge:merge-specs` 実行）。TTL/LRU 自動廃棄（旧 EXP-01/02、`internal/expiry`）・`manage_index`・`delete_index` を廃止し、`trash_index` / `list_trashed_indexes` / `restore_index` + `internal/trash.Worker`（定期実行）による user-driven ゴミ箱モデルに置き換え。§2.1/§3.1/§3.2 の図・型・パッケージ一覧を更新、§4.1 に `keys.trashed_at` カラム追加、§4.6 KEY 単位ゴミ箱状態と TOCTOU 対策（`WithKeyLock` 内での `IsTrashed` 再確認）を新設、§5.1 ユースケース一覧更新、§5.5〜§5.7 にゴミ箱投入・自動最終処分・操作拒否のシーケンスを新設、§8 を「ゴミ箱管理と自動最終処分」に全面改訂（TTL/LRU 判定ロジック削除）、§9.2 設定スキーマを `expiry:` → `trash:` に変更、§10 エラーハンドリング表更新、§11/§12 に検証観点・再利用コンポーネントを追加、§13 マイグレーション（DB スキーマ ALTER・設定ファイル非後方互換）を新設                                                                                          |
+| 2026-07-10 | 1.1        | レビュー指摘 3 件に対応。(1) §5.6/§8.5: `sweepPendingDeletions`/`startupSweep` が KEY のゴミ箱猶予期間と無関係に古い series 全体予約を sweep してしまい、`restore_index` 後も series データが戻らない事故を防ぐため、KEY がゴミ箱状態の間は当該 KEY の削除予約処理を先送りする仕様を明記（`internal/trash/trash.go`・`cmd/docdb/main.go` を対応する実装に修正）。(2) §5.7: `query` は `WithKeyLock` 再確認の対象外（読み取り専用パスのため）である点と、それに伴う TOCTOU 競合ウィンドウの許容理由を明記（診断のみで実装は変更せず）。(3) §8: シャットダウン時に `internal/trash.Worker` の実行完了を待たず `Store.Close()` する問題を修正するため `Worker.Done()` を新設し、`cmd/docdb/main.go` がこれを待ってから Store を閉じるよう変更した旨を記録                                                                                                                                                                                                                                                                       |
+| 2026-07-10 | 1.2        | 追加レビュー指摘 2 件に対応。(1) §8: 1.1 で導入した `Worker.Done()` 待ちが、`run()` の親 ctx（`signal.NotifyContext` で SIGINT/SIGTERM のみに連動）を worker にそのまま渡していたため、HTTP サーバー起動の即時失敗（ポート使用中等）経路では親 ctx が一切キャンセルされず `run()` が永久にハングする欠陥を修正。worker 専用の子 context（`context.WithCancel(ctx)`）を用意し、`run()` のどの終了経路でも必ず子 context 自身をキャンセルしてから `Done()` を待つ設計に変更した旨を追記。(2) `trash_index` MCP ツールの Description（`internal/mcp/mcp.go`）が「query も同様に拒否され、誤って検索・参照することはできない」と断定していた箇所を、§5.7 で既に文書化した TOCTOU 競合ウィンドウの許容方針と整合するよう表現を修正した旨を記録                                                                                                                                                                                                                                                                                    |
+| 2026-07-30 | 1.3        | §4.5 orphan record の既知の制約に「`list_indexes` の series 一覧からは消える」を追加。`fetchSeriesForKey` が `series_keys JOIN records` の `DISTINCT` であるため、desired-state が空だった series は一覧に現れず、**`list_indexes` では「未同期」と「同期済みだが空」を区別できない**（FNC-004 MNG-01）。クライアントは送信対象ドキュメント数 0 件との併用で切り分ける必要がある旨と、`pending_deletions` の予約行がスイープまで内部の痕跡として残る一方でそれを API へ公開せず、恒久的に区別可能な状態も新設しない設計判断（後者でも検索結果は必然的に 0 件であり、区別が必要なのは利用者への案内文に限られる）を明記。§3.2 の `KeyInfo` 説明にも series の集計元を追記。実装変更は無く、既存実装の観測可能な性質の文書化のみ                                                                                                                                                                                                                                                                                               |
+| 2026-08-01 | 1.4        | §10.1「エラー種別の機械判別」を新設（APP-001 ERR-01 / Issue #7）。識別子 `KEY_NOT_FOUND` / `KEY_TRASHED` を公開契約として定義し、`*jsonrpc.Error` で返す設計を明記（go-sdk はそれ以外の error を text だけの `CallToolResult` に包むため構造化情報を載せられない）。識別子は `Data`（判別の正本）と `Message` 先頭（`data` が届かない経路のフォールバック）の両方に載せる。生成箇所を `internal/mcp/errcode.go` に集約し、回帰テスト `errcode_test.go` で不変条件を保証する                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| 2026-11-29 | 1.5        | Issue #13 に対応。§6.4 GREP を「呼び出し側が `literals` に指定した語だけを探す」に変更（`all` / `rerank` は query を自動で GREP しない。一般語を GREP すると候補が膨らむだけのため）。§6.5 は emb・lex を各 top_n 件、grep を全件で合算し、**合算後に top_n で切らない**に変更（切ると 1 文書が他の文書を押し出して取りこぼすため）。`score` の意味（`all` では signal 間で比較不可）と mode ごとに埋まるフィールドの表を追記。§6.6 に Rerank 失敗時の `score` と警告文を明記                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| 2026-12-01 | 1.6        | 目的（APP-001 PUR）と検索品質（QLT）・特殊な語（SPC）・設計と実装の一致（VER）に対応。§1 に、製品が Rust 版で Go は凍結された参照実装であることを明記。§4.3・§5.3・§5.7 で、`query` は KEY ロックを取らず、ゴミ箱判定とチャンク取得を単一の読み取りで行う方針に確定（QRY-LCK-01）。§6.1 の件数、§6.2 のトークナイザ（日本語の自動分割。文字 bi-gram を第一候補、形態素解析器は評価セットで足りなければ検討。LEX-02）と検索の対象テキスト（文書パス・見出し階層パスを含める。LEX-03）、§6.4 の特殊な語の自動検出（SPC-01。規則は暫定）、§6.5 の Embedding 失敗時の縮退（QRY-DEG-01）、§6.6 の Rerank（候補数 `top_n × factor`・プロンプトの設定上書きの削除・`warnings`・文字数での切り詰め。RR-03/04）を改訂。§7.2 のリダイレクト回数・上限・文字コード（DOC-01/02）、§8 のシャットダウン・最終処分の記録・期限判定（`<=`）、§9 の省略可の項目と既定値、§10 の Embedder・TrashWorker・縮退、§11.1 の対応表の書式（VER-02）、§12・§13 の Go 参照実装の注記を追記・修正。未対応の項目には、`実装状況（2026-12-01）` を明記した |
