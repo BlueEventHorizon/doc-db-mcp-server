@@ -22,23 +22,25 @@ mod ops;
 
 /// テスト用のサーバー。OpenAI は mock（Embedding は常に [1,0,0]、呼び出し回数を数える）。
 /// 本文に "SLOW" を含む入力の Embedding は、`gate` に許可を足すまで待たせる（同期ジョブを実行中のまま止める）。
-struct Env {
+pub(super) struct Env {
     _workspace: Workspace,
-    db: PathBuf,
-    server: Server,
-    mcp: Mcp,
-    mcp_url: Url,
-    embed_calls: Arc<AtomicUsize>,
-    gate: Arc<tokio::sync::Semaphore>,
+    pub(super) db: PathBuf,
+    pub(super) server: Server,
+    pub(super) mcp: Mcp,
+    pub(super) mcp_url: Url,
+    pub(super) embed_calls: Arc<AtomicUsize>,
+    pub(super) gate: Arc<tokio::sync::Semaphore>,
+    /// 入力のどれかにこの文字列を含む Embedding の要求を、HTTP 500 で失敗させる（None なら失敗させない）。
+    pub(super) fail_on: Arc<std::sync::Mutex<Option<String>>>,
     tasks: Vec<JoinHandle<()>>,
 }
 
 impl Env {
-    async fn new() -> Self {
+    pub(super) async fn new() -> Self {
         Self::with(|_| {}).await
     }
 
-    async fn with(tweak: impl FnOnce(&mut Config)) -> Self {
+    pub(super) async fn with(tweak: impl FnOnce(&mut Config)) -> Self {
         let workspace = Workspace::new();
         let db = workspace.0.join("spec.sqlite");
         let mut cfg =
@@ -49,15 +51,24 @@ impl Env {
         tweak(&mut cfg);
         let embed_calls = Arc::new(AtomicUsize::new(0));
         let gate = Arc::new(tokio::sync::Semaphore::new(0));
-        let (calls, held) = (embed_calls.clone(), gate.clone());
+        let fail_on: Arc<std::sync::Mutex<Option<String>>> = Arc::default();
+        let (calls, held, failing) = (embed_calls.clone(), gate.clone(), fail_on.clone());
         let mock = Router::new().route(
             "/embeddings",
             post(move |body: Bytes| {
-                let (calls, held) = (calls.clone(), held.clone());
+                let (calls, held, failing) = (calls.clone(), held.clone(), failing.clone());
                 async move {
                     calls.fetch_add(1, Ordering::SeqCst);
                     let body: Value = serde_json::from_slice(&body).unwrap();
                     let inputs = body["input"].as_array().unwrap();
+                    let marker = failing.lock().unwrap().clone();
+                    if let Some(marker) = marker
+                        && inputs
+                            .iter()
+                            .any(|text| text.as_str().is_some_and(|text| text.contains(&marker)))
+                    {
+                        return (StatusCode::INTERNAL_SERVER_ERROR, "{}".to_owned());
+                    }
                     if inputs
                         .iter()
                         .any(|text| text.as_str().is_some_and(|text| text.contains("SLOW")))
@@ -67,7 +78,7 @@ impl Env {
                     let data: Vec<_> = (0..inputs.len())
                         .map(|index| json!({"index":index,"embedding":[1,0,0]}))
                         .collect();
-                    json!({"data":data}).to_string()
+                    (StatusCode::OK, json!({"data":data}).to_string())
                 }
             }),
         );
@@ -86,18 +97,19 @@ impl Env {
             mcp_url,
             embed_calls,
             gate,
+            fail_on,
             tasks: vec![task, api_task],
         }
     }
 
-    async fn finish(self) {
+    pub(super) async fn finish(self) {
         self.server.stop_jobs().await;
         for task in self.tasks {
             task.abort();
         }
     }
 
-    async fn upsert(&mut self, key: &str, series: &str, documents: Value) -> Value {
+    pub(super) async fn upsert(&mut self, key: &str, series: &str, documents: Value) -> Value {
         self.mcp
             .tool(
                 "upsert_documents",
@@ -107,7 +119,7 @@ impl Env {
     }
 
     /// 全文一致（grep）で本文を探し、ヒットした path（重複なし・昇順）を返す。
-    async fn grep(&mut self, series: Option<&str>, query: &str) -> Vec<String> {
+    pub(super) async fn grep(&mut self, series: Option<&str>, query: &str) -> Vec<String> {
         let mut input = json!({"key":"test","query":query,"mode":"grep"});
         if let Some(series) = series {
             input["series"] = json!(series);
@@ -124,14 +136,14 @@ impl Env {
         paths
     }
 
-    fn count(&self, sql: &str) -> i64 {
+    pub(super) fn count(&self, sql: &str) -> i64 {
         Connection::open(&self.db)
             .unwrap()
             .query_row(sql, [], |row| row.get(0))
             .unwrap()
     }
 
-    fn exec(&self, sql: &str) {
+    pub(super) fn exec(&self, sql: &str) {
         Connection::open(&self.db)
             .unwrap()
             .execute(sql, [])
@@ -139,7 +151,7 @@ impl Env {
     }
 
     /// 本文に `body` を含む chunk を持つ record に紐づく series（昇順・重複なし）。
-    fn series_of(&self, body: &str) -> Vec<String> {
+    pub(super) fn series_of(&self, body: &str) -> Vec<String> {
         let db = Connection::open(&self.db).unwrap();
         let mut stmt = db
             .prepare(
@@ -154,7 +166,7 @@ impl Env {
     }
 
     /// 本文に `body` を含む chunk を持つ record の数。
-    fn records_with(&self, body: &str) -> i64 {
+    pub(super) fn records_with(&self, body: &str) -> i64 {
         Connection::open(&self.db)
             .unwrap()
             .query_row(
@@ -166,7 +178,7 @@ impl Env {
     }
 
     /// chunk・embedding・record の総数。
-    fn totals(&self) -> (i64, i64, i64) {
+    pub(super) fn totals(&self) -> (i64, i64, i64) {
         (
             self.count("SELECT COUNT(*) FROM records"),
             self.count("SELECT COUNT(*) FROM chunks"),
@@ -175,12 +187,12 @@ impl Env {
     }
 
     /// 削除予約の `marked_at` を、保持期間を過ぎた時刻へ進める。
-    fn expire_reservations(&self) {
+    pub(super) fn expire_reservations(&self) {
         self.exec("UPDATE pending_deletions SET marked_at='2000-01-01T00:00:00Z'");
     }
 }
 
-fn doc(path: &str, body: &str) -> Value {
+pub(super) fn doc(path: &str, body: &str) -> Value {
     json!({"path":path,"content":format!("# T\n{body}")})
 }
 
@@ -1518,7 +1530,7 @@ fn missing_config_file_fails_startup_and_present_one_loads() {
 // ---- 同時実行（SYN-08）とシャットダウン（GC-05） ----
 
 /// 条件が成り立つまで待つ（最大 5 秒）。
-async fn wait_until(what: &str, mut ready: impl FnMut() -> bool) {
+pub(super) async fn wait_until(what: &str, mut ready: impl FnMut() -> bool) {
     for _ in 0..500 {
         if ready() {
             return;
@@ -1529,7 +1541,7 @@ async fn wait_until(what: &str, mut ready: impl FnMut() -> bool) {
 }
 
 /// 同期ジョブが running でなくなるまで待ち、最後の状態を返す（最大 5 秒）。
-async fn wait_job(mcp: &mut Mcp, job_id: &str) -> Value {
+pub(super) async fn wait_job(mcp: &mut Mcp, job_id: &str) -> Value {
     for _ in 0..500 {
         let status = mcp.tool("get_sync_status", json!({"job_id":job_id})).await;
         if status["status"] != "running" {
@@ -1541,7 +1553,7 @@ async fn wait_job(mcp: &mut Mcp, job_id: &str) -> Value {
 }
 
 /// 本文に SLOW を含む文書の同期を始め、Embedding の待ちで止まった（KEY のロックを保持している）状態にして、job_id を返す。
-async fn start_stalled_sync(env: &mut Env) -> String {
+pub(super) async fn start_stalled_sync(env: &mut Env) -> String {
     let job = env
         .mcp
         .tool(

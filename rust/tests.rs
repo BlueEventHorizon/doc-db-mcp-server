@@ -22,6 +22,8 @@ use super::{
 
 // 要件・設計の記述を 1 つずつ確かめるテスト（rust/tests/spec.rs）。
 mod spec;
+// 必須テストの補強（rust/tests/coverage.rs）。
+mod coverage;
 
 struct Workspace(PathBuf);
 
