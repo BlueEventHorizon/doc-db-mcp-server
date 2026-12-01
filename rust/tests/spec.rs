@@ -18,6 +18,8 @@ use axum::{
     routing::get,
 };
 
+mod ops;
+
 /// テスト用のサーバー。OpenAI は mock（Embedding は常に [1,0,0]、呼び出し回数を数える）。
 /// 本文に "SLOW" を含む入力の Embedding は、`gate` に許可を足すまで待たせる（同期ジョブを実行中のまま止める）。
 struct Env {
@@ -1083,8 +1085,8 @@ async fn fetch_times_out_on_a_slow_server() {
 }
 
 /// DES §7.2: リダイレクトは辿るが、回数に上限がある（設計書は「最大 5 回」）。
-/// 3 回までは辿れ、6 回以上は失敗する。ちょうど上限の回数は、設計書と実装で数え方が違う
-/// （設計書は 5 回まで、実装は 4 回まで成功し 5 回目で失敗する）ため、ここでは固定しない。
+/// 3 回までは辿れ、6 回以上は失敗する。ちょうど上限の回数（5 回は成功、6 回は失敗）は、
+/// ops の `redirects_are_followed_up_to_five_times` が確かめる。
 #[tokio::test]
 async fn fetch_follows_redirects_but_stops_beyond_the_limit() {
     let server = doc_server().await;
@@ -1253,9 +1255,10 @@ fn without_section(yaml: &str, name: &str) -> String {
     kept.join("\n")
 }
 
-/// CFG-03 / DES §9.1: 必須の節が欠けた設定は起動を中止する。例外は log だけで、省略すると既定値になる。
+/// CFG-03 / DES §9.1: 必須の節が欠けた設定は起動を中止する。例外は log と trash で、省略すると既定値になる
+/// （trash の既定値は、ops の `trash_section_is_optional_with_documented_defaults` が確かめる）。
 #[test]
-fn config_requires_every_section_except_log() {
+fn config_requires_every_section_except_log_and_trash() {
     let yaml = example_yaml();
     assert!(parse_yaml(&yaml).is_ok());
     for section in [
@@ -1265,7 +1268,6 @@ fn config_requires_every_section_except_log() {
         "chunker",
         "bm25",
         "fetcher",
-        "trash",
     ] {
         let cut = without_section(&yaml, section);
         assert_ne!(cut, yaml, "{section} の節を取り除けていない");

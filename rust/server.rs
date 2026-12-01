@@ -57,7 +57,7 @@ struct Job {
     skipped: usize,
     failed: usize,
     deleted_paths_marked: usize,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    /// 失敗の文言。エラーがないときも、省略せず空の配列で返す（SYN-06）。
     errors: Vec<String>,
     /// 失敗した文書ごとの識別子。`done` でも Embedding に失敗した文書があれば含まれる。
     document_errors: Vec<JobDocumentError>,
@@ -295,6 +295,22 @@ fn require_key(key: &str) -> Result<(), ErrorData> {
     }
 }
 
+/// KEY の状態が操作を拒否するものなら、その識別子つきのエラーを返す（ERR-01）。
+fn state_error(key: &str, state: &KeyState, must_exist: bool) -> Option<ErrorData> {
+    match state {
+        KeyState::Missing if must_exist => {
+            Some(key_error(key, "KEY_NOT_FOUND", -31001, "が存在しません"))
+        }
+        KeyState::Trashed => Some(key_error(
+            key,
+            "KEY_TRASHED",
+            -31002,
+            "はゴミ箱にあります。restore_index で復活してください",
+        )),
+        _ => None,
+    }
+}
+
 fn require_series(key: &str, series: &str) -> Result<(), ErrorData> {
     require_key(key)?;
     if series.is_empty() {
@@ -313,6 +329,13 @@ impl Server {
     pub(crate) fn with_openai(config: config::Config, openai: OpenAi) -> Result<Self> {
         let fetcher = Fetcher::new(&config.fetcher)?;
         let store = Store::open(&config.server.db_path, config.embedding.dim)?;
+        tracing::info!(
+            db_path = %config.server.db_path,
+            embedding_model = %config.embedding.model,
+            embedding_dim = config.embedding.dim,
+            retention_days = config.trash.retention_days,
+            "サーバーを初期化しました"
+        );
         let (shutdown, _) = watch::channel(false);
         Ok(Self(Arc::new(State {
             config,
@@ -347,24 +370,13 @@ impl Server {
 
     async fn check_key(&self, key: &str, must_exist: bool) -> Result<(), ErrorData> {
         let owned = key.to_owned();
-        match self
+        let state = self
             .0
             .store
             .read(move |db| store::state(db, &owned))
             .await
-            .map_err(internal)?
-        {
-            KeyState::Missing if must_exist => {
-                Err(key_error(key, "KEY_NOT_FOUND", -31001, "が存在しません"))
-            }
-            KeyState::Trashed => Err(key_error(
-                key,
-                "KEY_TRASHED",
-                -31002,
-                "はゴミ箱にあります。restore_index で復活してください",
-            )),
-            _ => Ok(()),
-        }
+            .map_err(internal)?;
+        state_error(key, &state, must_exist).map_or(Ok(()), Err)
     }
 
     async fn mutation(&self, key: &str) -> Result<OwnedMutexGuard<()>, ErrorData> {
@@ -521,6 +533,14 @@ impl Server {
             self.upsert_into(&input.key, &input.series, doc, &mut result)
                 .await;
         }
+        tracing::info!(
+            key = %input.key,
+            series = %input.series,
+            processed = result.processed,
+            skipped = result.skipped,
+            failed = result.failed,
+            "文書を登録しました"
+        );
         to_value(result)
     }
 
@@ -554,6 +574,7 @@ impl Server {
             );
         let server = self.clone();
         let id = job_id.clone();
+        let (log_key, log_series) = (input.key.clone(), input.series.clone());
         let mut shutdown = self.0.shutdown.subscribe();
         tokio::spawn(async move {
             let _permit = permit;
@@ -564,6 +585,7 @@ impl Server {
             if let Err(error) = &result {
                 tracing::warn!(job_id = id, %error, "同期ジョブが失敗しました");
             }
+            let mut summary = None;
             match server.0.jobs.lock() {
                 Ok(mut jobs) => {
                     if let Some(job) = jobs.states.get_mut(&id) {
@@ -572,8 +594,9 @@ impl Server {
                             job.code = Some(error_code(&error));
                             job.errors.push(error.to_string());
                         }
+                        summary = Some((job.status, job.processed, job.skipped, job.failed));
                     }
-                    jobs.completed.push_back(id);
+                    jobs.completed.push_back(id.clone());
                     if jobs.completed.len() > 100
                         && let Some(old) = jobs.completed.pop_front()
                     {
@@ -581,6 +604,18 @@ impl Server {
                     }
                 }
                 Err(error) => tracing::error!(%error, "同期ジョブの結果を記録できません"),
+            }
+            if let Some((status, processed, skipped, failed)) = summary {
+                tracing::info!(
+                    job_id = %id,
+                    key = %log_key,
+                    series = %log_series,
+                    status,
+                    processed,
+                    skipped,
+                    failed,
+                    "同期ジョブが終了しました"
+                );
             }
         });
         Ok(json!({"job_id": job_id}))
@@ -659,8 +694,27 @@ impl Server {
         } else {
             input.top_n as usize
         };
-        let guard = self.key_lock(&input.key).await.map_err(internal)?;
-        self.check_key(&input.key, true).await?;
+        // QRY-LCK-01: KEY ロックは取らない。同じ KEY の長い同期を待たず、
+        // ゴミ箱の判定とチャンクの取得は、単一の読み取りで行う（設計 §5.3 / §5.7）。
+        let key = input.key.clone();
+        let series = input.series.clone();
+        let read = self
+            .0
+            .store
+            .read(move |db| store::query_chunks(db, &key, &series, mode.needs_embedding()))
+            .await
+            .map_err(internal)?;
+        let chunks = match read {
+            store::QueryChunks::Missing => {
+                return Err(state_error(&input.key, &KeyState::Missing, true)
+                    .unwrap_or_else(|| internal_text("KEY の状態を判定できません")));
+            }
+            store::QueryChunks::Trashed => {
+                return Err(state_error(&input.key, &KeyState::Trashed, true)
+                    .unwrap_or_else(|| internal_text("KEY の状態を判定できません")));
+            }
+            store::QueryChunks::Active(chunks) => chunks,
+        };
         let key = input.key.clone();
         let touch_error = self
             .0
@@ -668,13 +722,6 @@ impl Server {
             .run(move |db| store::touch(db, &key))
             .await
             .err();
-        let chunks = self
-            .0
-            .store
-            .read(move |db| store::chunks(db, &input.key, &input.series, mode.needs_embedding()))
-            .await
-            .map_err(internal)?;
-        drop(guard);
         let mut result = search::run(
             chunks,
             input.query,
@@ -839,20 +886,47 @@ impl Server {
         }
     }
 
+    /// 保持期間を過ぎたゴミ箱の KEY を物理削除し、対象 KEY と実行日時を INFO ログに残す（TRS-07）。
     async fn sweep_key(&self, key: String, at: String) -> Result<()> {
         let _guard = self.key_lock(&key).await?;
-        self.0
+        let target = key.clone();
+        let trashed_at = at.clone();
+        let deleted = self
+            .0
             .store
-            .run(move |db| store::delete_trashed(db, &key, &at))
-            .await
+            .run(move |db| store::delete_trashed(db, &target, &trashed_at))
+            .await?;
+        if deleted {
+            tracing::info!(
+                key = %key,
+                trashed_at = %at,
+                executed_at = %executed_at(),
+                "ゴミ箱の KEY を最終処分しました（物理削除）"
+            );
+        }
+        Ok(())
     }
 
+    /// 削除予約を回収し（どの series からも参照されない orphan record を物理削除する）、
+    /// 対象 KEY・series・path と実行日時を INFO ログに残す（TRS-07）。
     async fn sweep_entry(&self, entry: store::Pending) -> Result<()> {
         let _guard = self.key_lock(&entry.key).await?;
-        self.0
+        let (key, series, path) = (entry.key.clone(), entry.series.clone(), entry.path.clone());
+        let swept = self
+            .0
             .store
             .run(move |db| store::sweep_pending(db, entry))
-            .await
+            .await?;
+        if swept {
+            tracing::info!(
+                key = %key,
+                series = %series,
+                path = %path,
+                executed_at = %executed_at(),
+                "削除予約を回収しました（orphan record を物理削除）"
+            );
+        }
+        Ok(())
     }
 
     pub fn begin_shutdown(&self) {
@@ -873,6 +947,13 @@ impl Server {
             tracing::warn!("同期ジョブの終了待機がタイムアウトしました");
         }
     }
+}
+
+/// 運用ログに残す、処理を実行した日時（RFC 3339、UTC）。
+fn executed_at() -> String {
+    OffsetDateTime::now_utc()
+        .format(&Rfc3339)
+        .unwrap_or_else(|_| "unknown".to_owned())
 }
 
 fn is_expired(timestamp: &str, cutoff: i64) -> bool {
@@ -978,5 +1059,32 @@ impl ServerHandler for Server {
             _ => Err(invalid("指定のツールが見つかりません")),
         }?;
         Ok(CallToolResult::structured(value).into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 期限の判定は「`<=`（保持期間以上経過）」（設計 §8.5、TRS-06）。境界の秒は、期限切れとして回収する。
+    #[test]
+    fn expiry_includes_the_boundary_second() {
+        let at = "2026-01-01T00:00:00Z";
+        let boundary = OffsetDateTime::parse(at, &Rfc3339)
+            .unwrap()
+            .unix_timestamp();
+        assert!(
+            is_expired(at, boundary),
+            "ちょうど保持期間が経った秒は期限切れ"
+        );
+        assert!(is_expired(at, boundary + 1));
+        assert!(
+            !is_expired(at, boundary - 1),
+            "保持期間内は期限切れではない"
+        );
+        assert!(
+            !is_expired("not a time", boundary),
+            "不正な時刻は回収しない"
+        );
     }
 }
