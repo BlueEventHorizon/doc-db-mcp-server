@@ -8,7 +8,7 @@ SHELL := /bin/bash
 VERSION := $(shell tr -d '\n' < VERSION)
 BIN     := doc-db
 
-.PHONY: build version test test-go clean verify verify-version verify-tag help show-config show-log server-status server-stop server-start server-restart test-scripts
+.PHONY: build version test test-go clean verify verify-version verify-tag help show-config show-log server-status server-stop server-start server-restart test-scripts eval
 
 help:
 	@echo "doc-db build targets:"
@@ -17,6 +17,7 @@ help:
 	@echo "  make test             - cargo test --locked"
 	@echo "  make test-go          - 移植前の Go 版の比較用テスト"
 	@echo "  make test-scripts     - scripts/doc_db_server.sh の回帰テスト（実機の doc-db には触れない）"
+	@echo "  make eval             - 検索品質の評価（要 make build と OPENAI_API_DOCDB_KEY。QLT-02/03。scripts/eval/）"
 	@echo "  make verify           - verify-version + verify-tag を順に実行"
 	@echo "  make verify-version   - CHANGELOG / .version-config.yaml / Formula tag の整合性検証"
 	@echo "  make verify-tag       - main の第1親履歴とタグ時点のバージョン、Formula の固定 SHA を検証"
@@ -44,6 +45,11 @@ test-go:
 
 test-scripts:
 	@bash scripts/doc_db_server_test.sh
+
+# 検索品質の評価。このリポジトリの文書をコーパスにして、質問ごとの文書再現率を測る（scripts/eval/）。
+# 追加のオプション（--min-recall 0.95 --max-avg-chunks 40 など）は EVAL_ARGS で渡す。
+eval:
+	@python3 scripts/eval/run_eval.py --binary ./$(BIN) $(EVAL_ARGS)
 
 verify: verify-version verify-tag
 
