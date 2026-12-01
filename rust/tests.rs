@@ -20,6 +20,9 @@ use super::{
     Router, StreamableHttpServerConfig, config::Config, network::OpenAi, router, server::Server,
 };
 
+// 要件・設計の記述を 1 つずつ確かめるテスト（rust/tests/spec.rs）。
+mod spec;
+
 struct Workspace(PathBuf);
 
 impl Workspace {
