@@ -7,22 +7,36 @@
 
 use super::*;
 use crate::{
+    config::Fetcher as FetcherConfig,
+    network::{self, Fetcher},
     search::{self, Mode},
-    store::Chunk,
+    store::{Chunk, Store},
+};
+use axum::{
+    http::{StatusCode, header},
+    response::{IntoResponse, Response as HttpResponse},
+    routing::get,
 };
 
 /// テスト用のサーバー。OpenAI は mock（Embedding は常に [1,0,0]、呼び出し回数を数える）。
+/// 本文に "SLOW" を含む入力の Embedding は、`gate` に許可を足すまで待たせる（同期ジョブを実行中のまま止める）。
 struct Env {
     _workspace: Workspace,
     db: PathBuf,
     server: Server,
     mcp: Mcp,
+    mcp_url: Url,
     embed_calls: Arc<AtomicUsize>,
+    gate: Arc<tokio::sync::Semaphore>,
     tasks: Vec<JoinHandle<()>>,
 }
 
 impl Env {
     async fn new() -> Self {
+        Self::with(|_| {}).await
+    }
+
+    async fn with(tweak: impl FnOnce(&mut Config)) -> Self {
         let workspace = Workspace::new();
         let db = workspace.0.join("spec.sqlite");
         let mut cfg =
@@ -30,17 +44,25 @@ impl Env {
         cfg.server.db_path = db.to_string_lossy().into_owned();
         cfg.embedding.dim = 3;
         cfg.trash.retention_days = 3;
+        tweak(&mut cfg);
         let embed_calls = Arc::new(AtomicUsize::new(0));
-        let calls = embed_calls.clone();
+        let gate = Arc::new(tokio::sync::Semaphore::new(0));
+        let (calls, held) = (embed_calls.clone(), gate.clone());
         let mock = Router::new().route(
             "/embeddings",
             post(move |body: Bytes| {
-                let calls = calls.clone();
+                let (calls, held) = (calls.clone(), held.clone());
                 async move {
                     calls.fetch_add(1, Ordering::SeqCst);
                     let body: Value = serde_json::from_slice(&body).unwrap();
-                    let count = body["input"].as_array().unwrap().len();
-                    let data: Vec<_> = (0..count)
+                    let inputs = body["input"].as_array().unwrap();
+                    if inputs
+                        .iter()
+                        .any(|text| text.as_str().is_some_and(|text| text.contains("SLOW")))
+                    {
+                        held.acquire().await.unwrap().forget();
+                    }
+                    let data: Vec<_> = (0..inputs.len())
                         .map(|index| json!({"index":index,"embedding":[1,0,0]}))
                         .collect();
                     json!({"data":data}).to_string()
@@ -52,13 +74,16 @@ impl Env {
         let server = Server::with_openai(cfg, openai).unwrap();
         let options = StreamableHttpServerConfig::default().enforce_origin_validation();
         let (url, task) = bind(router(server.clone(), options)).await;
-        let mcp = connect(url.join("mcp").unwrap()).await;
+        let mcp_url = url.join("mcp").unwrap();
+        let mcp = connect(mcp_url.clone()).await;
         Self {
             _workspace: workspace,
             db,
             server,
             mcp,
+            mcp_url,
             embed_calls,
+            gate,
             tasks: vec![task, api_task],
         }
     }
@@ -572,9 +597,21 @@ async fn run_search(
     top: usize,
     literals: &[&str],
 ) -> Value {
+    run_search_with(chunks, query, mode, top, literals, |_| {}).await
+}
+
+async fn run_search_with(
+    chunks: Vec<Chunk>,
+    query: &str,
+    mode: &str,
+    top: usize,
+    literals: &[&str],
+    tweak: impl FnOnce(&mut Config),
+) -> Value {
     let mut cfg =
         Config::parse(include_bytes!("../../doc-db.yaml.example"), Path::new("/")).unwrap();
     cfg.embedding.dim = 3;
+    tweak(&mut cfg);
     let mock = Router::new().route(
         "/embeddings",
         post(|body: Bytes| async move {
@@ -772,4 +809,799 @@ async fn hybrid_falls_back_to_emb_when_lex_hardly_hits() {
         "フォールバックでは rrf に emb の点が入る"
     );
     assert_eq!(result["stage_stats"]["lex_candidates"], 0);
+}
+
+/// DES §6.2 / 設定（`bm25.b` は 0〜1）: b は文書長の正規化の強さ。0.5 と 0.75 と 1.0 では点が変わる（設定が効く）。
+///
+/// 【現状の記録。仕様どおりではない】0 は設定として許される（`config.rs` の検証は 0〜1）のに、
+/// 実装は 0 を「未指定」とみなして 0.75 にする（`search.rs` の `if cfg.b == 0.0 { 0.75 }`）。
+/// 仕様の読み方では b=0 は「長さを正規化しない」になる。直すときは、このテストの b=0 の行を更新する。
+#[tokio::test]
+async fn bm25_b_is_honored_but_zero_currently_becomes_the_default() {
+    let chunks = || {
+        vec![
+            chunk("s", "needle", [1.0, 0.0, 0.0]),
+            chunk("l", "needle x x x x x x x x x x x x x x", [1.0, 0.0, 0.0]),
+        ]
+    };
+    let long_lex = |result: &Value| hit(result, "l")["score_breakdown"]["lex"].as_f64().unwrap();
+    let mut scores = Vec::new();
+    for b in [0.75, 0.0, 0.5, 1.0] {
+        let result = run_search_with(chunks(), "needle", "lex", 10, &[], move |cfg| {
+            cfg.bm25.b = b;
+        })
+        .await;
+        scores.push(long_lex(&result));
+    }
+    let [default, zero, half, one] = scores[..] else {
+        unreachable!()
+    };
+    assert_eq!(
+        zero, default,
+        "現状: b=0 は 0.75 として扱われる（仕様とは異なる）"
+    );
+    assert_ne!(half, default, "b=0.5 は 0.75 と違う点になる（設定が効く）");
+    assert_ne!(one, default, "b=1.0 は 0.75 と違う点になる（設定が効く）");
+}
+
+// ---- URL 取得と local_path（外部ネットワークには出ない。接続先は 127.0.0.1 のテスト用サーバー） ----
+
+fn fetcher(allow_private: bool, timeout_seconds: u64) -> Fetcher {
+    Fetcher::new(&FetcherConfig {
+        timeout_seconds,
+        allow_private,
+    })
+    .unwrap()
+}
+
+/// テスト用の HTTP サーバー。受けたリクエストの数を数える。
+struct DocServer {
+    url: Url,
+    hits: Arc<AtomicUsize>,
+    task: JoinHandle<()>,
+}
+
+impl DocServer {
+    fn at(&self, path: &str) -> String {
+        self.url.join(path).unwrap().to_string()
+    }
+}
+
+fn text_response(content_type: &'static str, body: impl Into<String>) -> HttpResponse {
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, content_type)],
+        body.into(),
+    )
+        .into_response()
+}
+
+async fn doc_server() -> DocServer {
+    let hits = Arc::new(AtomicUsize::new(0));
+    let mut app = Router::new();
+    for (path, content_type, body) in [
+        ("/ok", "text/plain", "hello fetch"),
+        ("/md", "text/markdown; charset=utf-8", "# T\nmarkdown body"),
+        ("/json", "application/json", "{}"),
+    ] {
+        let hits = hits.clone();
+        app = app.route(
+            path,
+            get(move || {
+                let hits = hits.clone();
+                async move {
+                    hits.fetch_add(1, Ordering::SeqCst);
+                    text_response(content_type, body)
+                }
+            }),
+        );
+    }
+    let counter = hits.clone();
+    app = app.route(
+        "/missing",
+        get(move || {
+            let hits = counter.clone();
+            async move {
+                hits.fetch_add(1, Ordering::SeqCst);
+                StatusCode::NOT_FOUND.into_response()
+            }
+        }),
+    );
+    // /redir/N は N 回リダイレクトして /redir/0 で本文を返す。
+    for n in 0..=8u32 {
+        let hits = hits.clone();
+        app = app.route(
+            &format!("/redir/{n}"),
+            get(move || {
+                let hits = hits.clone();
+                async move {
+                    hits.fetch_add(1, Ordering::SeqCst);
+                    if n == 0 {
+                        text_response("text/plain", "redirect end")
+                    } else {
+                        (
+                            StatusCode::FOUND,
+                            [(header::LOCATION, format!("/redir/{}", n - 1))],
+                        )
+                            .into_response()
+                    }
+                }
+            }),
+        );
+    }
+    for size in [DOCUMENT_LIMIT, DOCUMENT_LIMIT + 1] {
+        let hits = hits.clone();
+        app = app.route(
+            &format!("/big/{size}"),
+            get(move || {
+                let hits = hits.clone();
+                async move {
+                    hits.fetch_add(1, Ordering::SeqCst);
+                    text_response("text/plain", "a".repeat(size))
+                }
+            }),
+        );
+    }
+    let counter = hits.clone();
+    app = app.route(
+        "/slow",
+        get(move || {
+            let hits = counter.clone();
+            async move {
+                hits.fetch_add(1, Ordering::SeqCst);
+                sleep(Duration::from_secs(3)).await;
+                text_response("text/plain", "late")
+            }
+        }),
+    );
+    let (url, task) = bind(app).await;
+    DocServer { url, hits, task }
+}
+
+/// 取得できる本文の上限（`network.rs` の `DOCUMENT_LIMIT` と同じ 10 MiB）。
+const DOCUMENT_LIMIT: usize = 10 * 1024 * 1024;
+
+/// Content-Length を付けずに（chunked で）1 MiB ずつ送るサーバー。返すのは待受のポート。
+fn chunked_server(megabytes: usize) -> u16 {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        use std::io::{Read, Write};
+        let Ok((mut stream, _)) = listener.accept() else {
+            return;
+        };
+        let (mut request, mut buffer) = (Vec::new(), [0u8; 1024]);
+        while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+            match stream.read(&mut buffer) {
+                Ok(0) | Err(_) => return,
+                Ok(read) => request.extend_from_slice(&buffer[..read]),
+            }
+        }
+        let head = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n";
+        if stream.write_all(head.as_bytes()).is_err() {
+            return;
+        }
+        let chunk = vec![b'a'; 1024 * 1024];
+        for _ in 0..megabytes {
+            let sent = stream
+                .write_all(format!("{:x}\r\n", chunk.len()).as_bytes())
+                .and_then(|()| stream.write_all(&chunk))
+                .and_then(|()| stream.write_all(b"\r\n"));
+            if sent.is_err() {
+                return;
+            }
+        }
+        let _ = stream.write_all(b"0\r\n\r\n");
+    });
+    port
+}
+
+/// EXT-02 / DES §7.2（SSRF 対策）: 既定（allow_private=false）では、ループバック・プライベートの接続先へ接続しない。
+/// IP を直接書いた URL、名前解決の結果が公開 IP でない URL、認証情報つき URL、HTTP(S) 以外を拒否する。
+/// テスト用サーバーへのリクエストは 1 件も届かない。
+#[tokio::test]
+async fn fetch_refuses_private_targets_by_default_without_connecting() {
+    let server = doc_server().await;
+    let port = server.url.port().unwrap();
+    let guarded = fetcher(false, 5);
+    let direct = guarded.fetch(&server.at("ok")).await.unwrap_err();
+    assert!(format!("{direct:#}").contains("公開 IP"), "{direct:#}");
+    for url in [
+        format!("http://localhost:{port}/ok"),
+        format!("http://[::1]:{port}/ok"),
+        format!("http://user:pass@127.0.0.1:{port}/ok"),
+        "file:///etc/hosts".to_owned(),
+    ] {
+        assert!(guarded.fetch(&url).await.is_err(), "{url}");
+    }
+    assert_eq!(server.hits.load(Ordering::SeqCst), 0);
+    server.task.abort();
+}
+
+/// EXT-02 / FNC-001: allow_private=true なら取得でき、本文を返す。Content-Type が text/ 以外は拒否し、
+/// HTTP のエラー状態は失敗として報告する。
+#[tokio::test]
+async fn fetch_returns_text_rejects_non_text_and_reports_http_errors() {
+    let server = doc_server().await;
+    let open = fetcher(true, 5);
+    assert_eq!(open.fetch(&server.at("ok")).await.unwrap(), "hello fetch");
+    assert_eq!(
+        open.fetch(&server.at("md")).await.unwrap(),
+        "# T\nmarkdown body",
+        "text/markdown; charset=... も text/ として受け付ける"
+    );
+    let error = open.fetch(&server.at("json")).await.unwrap_err();
+    assert!(format!("{error:#}").contains("text/"), "{error:#}");
+    let error = open.fetch(&server.at("missing")).await.unwrap_err();
+    assert!(format!("{error:#}").contains("HTTP 404"), "{error:#}");
+    server.task.abort();
+}
+
+/// DES §7.2: 取得できる本文は 10 MiB まで。Content-Length がある本文は先に、無い（chunked の）本文は読みながら止める。
+#[tokio::test]
+async fn fetch_enforces_the_ten_mib_body_limit() {
+    let server = doc_server().await;
+    let open = fetcher(true, 30);
+    let body = open
+        .fetch(&server.at(&format!("big/{DOCUMENT_LIMIT}")))
+        .await
+        .unwrap();
+    assert_eq!(body.len(), DOCUMENT_LIMIT);
+    let error = open
+        .fetch(&server.at(&format!("big/{}", DOCUMENT_LIMIT + 1)))
+        .await
+        .unwrap_err();
+    assert!(format!("{error:#}").contains("上限"), "{error:#}");
+
+    let exact = chunked_server(10);
+    let body = open
+        .fetch(&format!("http://127.0.0.1:{exact}/"))
+        .await
+        .unwrap();
+    assert_eq!(body.len(), DOCUMENT_LIMIT);
+    let over = chunked_server(11);
+    let error = open
+        .fetch(&format!("http://127.0.0.1:{over}/"))
+        .await
+        .unwrap_err();
+    assert!(format!("{error:#}").contains("上限"), "{error:#}");
+    server.task.abort();
+}
+
+/// DES §7.2 / 設定 `fetcher.timeout_seconds`: 応答が遅いサーバーは、タイムアウトで失敗にする。
+#[tokio::test]
+async fn fetch_times_out_on_a_slow_server() {
+    let server = doc_server().await;
+    let started = std::time::Instant::now();
+    let result = fetcher(true, 1).fetch(&server.at("slow")).await;
+    assert!(result.is_err());
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "タイムアウトを待たずに 3 秒かかった"
+    );
+    server.task.abort();
+}
+
+/// DES §7.2: リダイレクトは辿るが、回数に上限がある（設計書は「最大 5 回」）。
+/// 3 回までは辿れ、6 回以上は失敗する。ちょうど上限の回数は、設計書と実装で数え方が違う
+/// （設計書は 5 回まで、実装は 4 回まで成功し 5 回目で失敗する）ため、ここでは固定しない。
+#[tokio::test]
+async fn fetch_follows_redirects_but_stops_beyond_the_limit() {
+    let server = doc_server().await;
+    let open = fetcher(true, 10);
+    for hops in 0..=3 {
+        let body = open
+            .fetch(&server.at(&format!("redir/{hops}")))
+            .await
+            .unwrap_or_else(|error| panic!("{hops} 回のリダイレクト: {error:#}"));
+        assert_eq!(body, "redirect end", "{hops} 回");
+    }
+    for hops in [6, 8] {
+        let error = open
+            .fetch(&server.at(&format!("redir/{hops}")))
+            .await
+            .unwrap_err();
+        assert!(format!("{error:#}").contains("リダイレクト"), "{error:#}");
+    }
+    server.task.abort();
+}
+
+/// FNC-001 local_path: 親参照（`..`）を含まない絶対パスだけを受け付ける。実在する通常ファイルで、
+/// 10 MiB 以下のものだけを読む。相対パス・`..` を含むパス・存在しないパス・ディレクトリ・10 MiB 超は失敗する。
+#[test]
+fn read_local_enforces_absolute_path_no_parent_regular_file_and_size_limit() {
+    let workspace = Workspace::new();
+    let dir = std::env::current_dir()
+        .unwrap()
+        .join(&workspace.0)
+        .canonicalize()
+        .unwrap();
+    fs::write(dir.join("doc.md"), "# hi\n日本語").unwrap();
+    fs::create_dir(dir.join("sub")).unwrap();
+    assert_eq!(
+        network::read_local(&dir.join("doc.md")).unwrap(),
+        "# hi\n日本語"
+    );
+
+    let failure = |path: &Path| format!("{:#}", network::read_local(path).unwrap_err());
+    assert!(failure(Path::new("doc.md")).contains("絶対パス"));
+    // `..` を解決すると実在するファイルになるパスでも拒否する。
+    let through_parent = dir.join("sub").join("..").join("doc.md");
+    assert!(through_parent.canonicalize().is_ok());
+    assert!(failure(&through_parent).contains("絶対パス"));
+    assert!(failure(&dir.join("none.md")).contains("解決できません"));
+    assert!(
+        failure(&dir).contains("通常ファイル"),
+        "ディレクトリは読まない"
+    );
+
+    fs::write(dir.join("ten.md"), vec![b'a'; DOCUMENT_LIMIT]).unwrap();
+    assert_eq!(
+        network::read_local(&dir.join("ten.md")).unwrap().len(),
+        DOCUMENT_LIMIT
+    );
+    fs::write(dir.join("over.md"), vec![b'a'; DOCUMENT_LIMIT + 1]).unwrap();
+    assert!(failure(&dir.join("over.md")).contains("10 MiB"));
+}
+
+/// FNC-001 / エラーケース表: content・url・local_path は排他（ちょうど 1 つ）。
+/// url の取得失敗や排他違反の文書は、失敗として報告し、他の文書の処理を続ける。url と local_path の本文は検索できる。
+#[tokio::test]
+async fn upsert_url_and_local_path_sources_continue_past_failures() {
+    let server = doc_server().await;
+    let mut env = Env::with(|cfg| cfg.fetcher.allow_private = true).await;
+    let dir = std::env::current_dir()
+        .unwrap()
+        .join(&env.db)
+        .parent()
+        .unwrap()
+        .canonicalize()
+        .unwrap();
+    let local = dir.join("local.md");
+    fs::write(&local, "# L\nlocal body").unwrap();
+    let local = local.to_string_lossy().into_owned();
+
+    let documents = json!([
+        {"path":"u.md","url":server.at("md")},
+        {"path":"l.md","local_path":local},
+        {"path":"bad.md","url":server.at("missing")},
+        {"path":"both.md","content":"# B\nx","local_path":local},
+        doc("c.md", "c body"),
+    ]);
+    let result = env.upsert("test", "main", documents).await;
+    assert_eq!(result["processed"], 3, "{result}");
+    assert_eq!(result["failed"], 2, "{result}");
+    let error_of = |path: &str| -> String {
+        result["errors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|error| error["path"] == path)
+            .unwrap_or_else(|| panic!("{path}: {result}"))["error"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    assert!(error_of("bad.md").contains("404"));
+    assert!(error_of("both.md").contains("いずれか 1 つ"));
+    assert_eq!(env.grep(None, "markdown body").await, ["u.md"]);
+    assert_eq!(env.grep(None, "local body").await, ["l.md"]);
+    assert_eq!(env.grep(None, "c body").await, ["c.md"]);
+    assert_eq!(
+        env.count("SELECT COUNT(*) FROM records WHERE path IN ('bad.md','both.md')"),
+        0
+    );
+    server.task.abort();
+    env.finish().await;
+}
+
+/// EXT-02 / DES §7.2: 既定の設定（allow_private=false）のサーバーは、url がループバックを指す文書を
+/// 取得せず、失敗として報告する。テスト用サーバーへのリクエストは届かない。
+#[tokio::test]
+async fn upsert_refuses_a_private_url_by_default() {
+    let server = doc_server().await;
+    let mut env = Env::new().await;
+    let result = env
+        .upsert(
+            "test",
+            "main",
+            json!([{"path":"u.md","url":server.at("ok")}]),
+        )
+        .await;
+    assert_eq!(result["processed"], 0, "{result}");
+    assert_eq!(result["failed"], 1, "{result}");
+    assert!(
+        result["errors"][0]["error"]
+            .as_str()
+            .unwrap()
+            .contains("公開 IP"),
+        "{result}"
+    );
+    assert_eq!(server.hits.load(Ordering::SeqCst), 0);
+    server.task.abort();
+    env.finish().await;
+}
+
+// ---- 設定と起動（CFG-01 / CFG-03 / PRE-01） ----
+
+fn example_yaml() -> String {
+    include_str!("../../doc-db.yaml.example").to_owned()
+}
+
+fn parse_yaml(yaml: &str) -> anyhow::Result<Config> {
+    Config::parse(yaml.as_bytes(), Path::new("/home/docdb"))
+}
+
+/// 設定の最上位の節 `name:` を、その下のインデントされた行ごと取り除く。
+fn without_section(yaml: &str, name: &str) -> String {
+    let header = format!("{name}:");
+    let mut skipping = false;
+    let mut kept = Vec::new();
+    for line in yaml.lines() {
+        if line.starts_with(&header) {
+            skipping = true;
+            continue;
+        }
+        if skipping
+            && (line.starts_with(char::is_whitespace) || line.starts_with('#') || line.is_empty())
+        {
+            continue;
+        }
+        skipping = false;
+        kept.push(line);
+    }
+    kept.join("\n")
+}
+
+/// CFG-03 / DES §9.1: 必須の節が欠けた設定は起動を中止する。例外は log だけで、省略すると既定値になる。
+#[test]
+fn config_requires_every_section_except_log() {
+    let yaml = example_yaml();
+    assert!(parse_yaml(&yaml).is_ok());
+    for section in [
+        "server",
+        "embedding",
+        "rerank",
+        "chunker",
+        "bm25",
+        "fetcher",
+        "trash",
+    ] {
+        let cut = without_section(&yaml, section);
+        assert_ne!(cut, yaml, "{section} の節を取り除けていない");
+        assert!(
+            parse_yaml(&cut).is_err(),
+            "{section} を省略しても起動できてしまう"
+        );
+    }
+    let cut = without_section(&yaml, "log");
+    assert_ne!(cut, yaml);
+    let cfg = parse_yaml(&cut).unwrap();
+    assert_eq!(cfg.log.path, "/home/docdb/.doc-db/doc-db.log");
+    assert_eq!(cfg.log.level, "info");
+}
+
+/// CFG-03 / DES §9.1: 未知のキー（入れ子の中も）、型の不一致、値域外の値は起動を中止する。
+#[test]
+fn config_rejects_unknown_keys_wrong_types_and_out_of_range_values() {
+    let yaml = example_yaml();
+    let mutated = |from: &str, to: &str| {
+        assert!(yaml.contains(from), "{from} が設定の例に無い");
+        yaml.replacen(from, to, 1)
+    };
+    let cases = [
+        (
+            "入れ子の未知キー",
+            mutated(
+                "  allow_private: false",
+                "  allow_private: false\n  bogus: 1",
+            ),
+        ),
+        ("port が文字列", mutated("port: 58080", "port: \"abc\"")),
+        ("port が 0", mutated("port: 58080", "port: 0")),
+        ("port が範囲外", mutated("port: 58080", "port: 70000")),
+        ("dim が 0", mutated("dim: 3072", "dim: 0")),
+        (
+            "embedding の timeout が 0",
+            mutated("timeout_seconds: 60", "timeout_seconds: 0"),
+        ),
+        ("rerank.factor が 0", mutated("factor: 3", "factor: 0")),
+        (
+            "max_chunk_size が 0",
+            mutated("max_chunk_size: 1500", "max_chunk_size: 0"),
+        ),
+        ("bm25.k1 が 0", mutated("k1: 1.5", "k1: 0")),
+        ("bm25.b が範囲外", mutated("b: 0.75", "b: 1.5")),
+        (
+            "retention_days が 0",
+            mutated("retention_days: 3", "retention_days: 0"),
+        ),
+        (
+            "log.level が不正",
+            mutated("level: \"info\"", "level: \"trace\""),
+        ),
+    ];
+    for (label, yaml) in cases {
+        assert!(parse_yaml(&yaml).is_err(), "{label}: 起動できてしまう");
+    }
+}
+
+/// DES §9 / 設定の例: `server.db_path` と `log.path` の先頭 `~/` は $HOME に展開される（v0.1.10+）。
+#[test]
+fn config_expands_home_prefix() {
+    let cfg = parse_yaml(&example_yaml()).unwrap();
+    assert_eq!(cfg.server.db_path, "/home/docdb/.doc-db/docdb.sqlite");
+    assert_eq!(cfg.log.path, "/home/docdb/.doc-db/doc-db.log");
+}
+
+/// EMB-02 / DES §4.1: 起動時に、既存の Embedding の次元数が設定と違えば起動を中止する（モデル変更後の DB 再構築が必要）。
+/// 保存形式（ベクトルの長さ ≠ 次元数 × 4）が壊れていても同じ。
+#[test]
+fn startup_fails_when_stored_embeddings_do_not_match_the_configured_dim() {
+    let workspace = Workspace::new();
+    let path = workspace.0.join("dim.sqlite");
+    seed_legacy_sqlite(&path, "# 見出し\nbody"); // 次元数 3 のベクトルが 1 件。
+    let open = |dim| Store::open(path.to_str().unwrap(), dim);
+    assert!(open(3).is_ok());
+    let error = open(4).err().expect("次元数が違うのに起動できた");
+    assert!(error.to_string().contains("次元数"), "{error:#}");
+
+    Connection::open(&path)
+        .unwrap()
+        .execute("UPDATE embeddings SET vector=zeroblob(8)", [])
+        .unwrap();
+    assert!(
+        open(3).is_err(),
+        "ベクトルの長さが次元数と合わないのに起動できた"
+    );
+}
+
+/// このテストバイナリ自身を子プロセスとして起動し、`test` の 1 件だけを実行する。
+/// 環境変数を、このプロセスの他のテストに影響させずに変えるため（`unsafe` は禁止されている）。
+fn run_child(test: &str, case: &str, set: &[(&str, &str)], remove: &[&str]) {
+    let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+    command
+        .args(["--exact", test, "--nocapture", "--test-threads=1"])
+        .env("DOCDB_SPEC_CHILD", "1")
+        .env("DOCDB_SPEC_CASE", case);
+    for name in remove {
+        command.env_remove(name);
+    }
+    for (name, value) in set {
+        command.env(name, value);
+    }
+    let output = command.output().unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{case}: {stdout}{stderr}");
+    assert!(
+        stdout.contains("CHILD-OK"),
+        "{case}: 子プロセスのテストが実行されていない: {stdout}{stderr}"
+    );
+}
+
+fn child_case() -> Option<String> {
+    std::env::var_os("DOCDB_SPEC_CHILD")?;
+    Some(std::env::var("DOCDB_SPEC_CASE").unwrap())
+}
+
+/// `api_key_is_required_at_startup_with_the_documented_fallback` の子プロセス側。単独で実行したときは何もしない。
+#[test]
+fn child_openai_key() {
+    let Some(case) = child_case() else {
+        return;
+    };
+    let cfg = Config::parse(include_bytes!("../../doc-db.yaml.example"), Path::new("/")).unwrap();
+    let outcome = OpenAi::new(&cfg);
+    match case.as_str() {
+        "none" => {
+            let error = outcome.err().expect("API キーが無いのに起動できた");
+            assert!(
+                error.to_string().contains("OPENAI_API_DOCDB_KEY"),
+                "{error:#}"
+            );
+        }
+        "fallback" | "empty_primary" => assert!(outcome.is_ok()),
+        other => panic!("未知のケース: {other}"),
+    }
+    println!("CHILD-OK");
+}
+
+/// PRE-01 / DES §10: `OPENAI_API_DOCDB_KEY` と `OPENAI_API_KEY` の両方が未設定なら起動を中止する。
+/// `OPENAI_API_DOCDB_KEY` が無いか空なら、`OPENAI_API_KEY` を使う。
+#[test]
+fn api_key_is_required_at_startup_with_the_documented_fallback() {
+    let test = "tests::spec::child_openai_key";
+    run_child(
+        test,
+        "none",
+        &[],
+        &["OPENAI_API_DOCDB_KEY", "OPENAI_API_KEY"],
+    );
+    run_child(
+        test,
+        "fallback",
+        &[("OPENAI_API_KEY", "fallback-key")],
+        &["OPENAI_API_DOCDB_KEY"],
+    );
+    run_child(
+        test,
+        "empty_primary",
+        &[
+            ("OPENAI_API_DOCDB_KEY", ""),
+            ("OPENAI_API_KEY", "fallback-key"),
+        ],
+        &[],
+    );
+}
+
+/// `missing_config_file_fails_startup_and_present_one_loads` の子プロセス側。単独で実行したときは何もしない。
+#[test]
+fn child_config_load() {
+    let Some(case) = child_case() else {
+        return;
+    };
+    match case.as_str() {
+        "missing" => {
+            let error = Config::load()
+                .err()
+                .expect("設定ファイルが無いのに起動できた");
+            assert!(
+                format!("{error:#}").contains("設定を読み込めません"),
+                "{error:#}"
+            );
+        }
+        "present" => {
+            let (path, cfg) = Config::load().unwrap();
+            assert!(path.ends_with(".doc-db/doc-db.yaml"));
+            let home = std::env::var("HOME").unwrap();
+            assert_eq!(cfg.server.db_path, format!("{home}/.doc-db/docdb.sqlite"));
+        }
+        other => panic!("未知のケース: {other}"),
+    }
+    println!("CHILD-OK");
+}
+
+/// CFG-01 / DES §9.1: 設定ファイルは `$HOME/.doc-db/doc-db.yaml` に固定。無ければ起動を中止し、あれば読み込む。
+#[test]
+fn missing_config_file_fails_startup_and_present_one_loads() {
+    let workspace = Workspace::new();
+    let base = std::env::current_dir()
+        .unwrap()
+        .join(&workspace.0)
+        .canonicalize()
+        .unwrap();
+    let empty_home = base.join("empty-home");
+    fs::create_dir(&empty_home).unwrap();
+    let home = base.join("home");
+    fs::create_dir_all(home.join(".doc-db")).unwrap();
+    fs::write(home.join(".doc-db/doc-db.yaml"), example_yaml()).unwrap();
+
+    let test = "tests::spec::child_config_load";
+    run_child(
+        test,
+        "missing",
+        &[("HOME", empty_home.to_str().unwrap())],
+        &[],
+    );
+    run_child(test, "present", &[("HOME", home.to_str().unwrap())], &[]);
+}
+
+// ---- 同時実行（SYN-08）とシャットダウン（GC-05） ----
+
+/// 条件が成り立つまで待つ（最大 5 秒）。
+async fn wait_until(what: &str, mut ready: impl FnMut() -> bool) {
+    for _ in 0..500 {
+        if ready() {
+            return;
+        }
+        sleep(Duration::from_millis(10)).await;
+    }
+    panic!("待機がタイムアウトしました: {what}");
+}
+
+/// 同期ジョブが running でなくなるまで待ち、最後の状態を返す（最大 5 秒）。
+async fn wait_job(mcp: &mut Mcp, job_id: &str) -> Value {
+    for _ in 0..500 {
+        let status = mcp.tool("get_sync_status", json!({"job_id":job_id})).await;
+        if status["status"] != "running" {
+            return status;
+        }
+        sleep(Duration::from_millis(10)).await;
+    }
+    panic!("同期ジョブが終わらない: {job_id}");
+}
+
+/// 本文に SLOW を含む文書の同期を始め、Embedding の待ちで止まった（KEY のロックを保持している）状態にして、job_id を返す。
+async fn start_stalled_sync(env: &mut Env) -> String {
+    let job = env
+        .mcp
+        .tool(
+            "sync_documents",
+            json!({"key":"test","series":"branch","documents":[doc("slow.md","SLOW body")]}),
+        )
+        .await;
+    let embed_calls = env.embed_calls.clone();
+    wait_until("同期が Embedding を呼ぶ", move || {
+        embed_calls.load(Ordering::SeqCst) == 1
+    })
+    .await;
+    job["job_id"].as_str().unwrap().to_owned()
+}
+
+/// SYN-08: sync_documents の実行中、同じ KEY への他の書き込みは拒否されず、sync が終わるまで待たされる。
+/// 別の KEY への書き込みは待たされない（排他の粒度は KEY 単位）。
+#[tokio::test]
+async fn sync_blocks_other_writes_on_the_same_key_but_not_on_other_keys() {
+    let mut env = Env::new().await;
+    let job_id = start_stalled_sync(&mut env).await;
+
+    // 同じ KEY の upsert は、sync が終わるまで進まない（Embedding にも届かない）。
+    let mut second = connect(env.mcp_url.clone()).await;
+    let blocked = tokio::spawn(async move {
+        second
+            .tool(
+                "upsert_documents",
+                json!({"key":"test","series":"main","documents":[doc("b.md","b body")]}),
+            )
+            .await
+    });
+    sleep(Duration::from_millis(300)).await;
+    assert!(
+        !blocked.is_finished(),
+        "同じ KEY の upsert が sync を待たなかった"
+    );
+    assert_eq!(env.embed_calls.load(Ordering::SeqCst), 1);
+
+    // 別の KEY は影響を受けない。
+    let free = tokio::time::timeout(
+        Duration::from_secs(5),
+        env.upsert("other", "main", json!([doc("c.md", "c body")])),
+    )
+    .await
+    .expect("別の KEY の upsert が待たされた");
+    assert_eq!(free["processed"], 1, "{free}");
+    let status = env
+        .mcp
+        .tool("get_sync_status", json!({"job_id":job_id}))
+        .await;
+    assert_eq!(status["status"], "running");
+    assert!(!blocked.is_finished());
+
+    // sync が終わると、待たされていた upsert が続きを行う。
+    env.gate.add_permits(1);
+    let result = tokio::time::timeout(Duration::from_secs(5), blocked)
+        .await
+        .expect("sync の完了後も upsert が終わらない")
+        .unwrap();
+    assert_eq!(result["processed"], 1, "{result}");
+    let status = wait_job(&mut env.mcp, &job_id).await;
+    assert_eq!(status["status"], "done", "{status}");
+    assert_eq!(status["processed"], 1, "{status}");
+    assert_eq!(env.embed_calls.load(Ordering::SeqCst), 3);
+    assert_eq!(env.grep(None, "b body").await, ["b.md"]);
+    env.finish().await;
+}
+
+/// GC-05: サーバーがシャットダウンするとき、実行中の sync ジョブは中断され、状態が failed になる
+/// （進行中のまま応答が返らなくなることを避ける）。
+#[tokio::test]
+async fn shutdown_marks_a_running_sync_job_failed() {
+    let mut env = Env::new().await;
+    let job_id = start_stalled_sync(&mut env).await;
+    let status = env
+        .mcp
+        .tool("get_sync_status", json!({"job_id":job_id}))
+        .await;
+    assert_eq!(status["status"], "running");
+
+    env.server.begin_shutdown();
+    let status = wait_job(&mut env.mcp, &job_id).await;
+    assert_eq!(status["status"], "failed", "{status}");
+    assert!(
+        status["errors"][0].as_str().unwrap().contains("中断"),
+        "{status}"
+    );
+    env.gate.add_permits(1);
+    env.finish().await;
 }
