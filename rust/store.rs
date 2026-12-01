@@ -396,13 +396,36 @@ pub fn touch(db: &Connection, key: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn chunks(
+/// `query` が 1 回の読み取りで得る、KEY の状態と検索対象のチャンク（QRY-LCK-01、設計 §4.6）。
+pub enum QueryChunks {
+    Missing,
+    Trashed,
+    Active(Vec<Chunk>),
+}
+
+/// KEY の状態の判定と、検索対象のチャンクの取得を、同じ読み取りトランザクション（WAL のスナップショット）で行う。
+/// 判定から取得までの間に、KEY のゴミ箱投入や最終処分が割り込んでも、判定とチャンクが食い違わない。
+/// KEY ロックを取らずに済ませるための前提である。ゴミ箱の KEY のチャンクは読まない。
+pub fn query_chunks(
     db: &mut Connection,
     key: &str,
     series: &str,
     with_vectors: bool,
-) -> Result<Vec<Chunk>> {
+) -> Result<QueryChunks> {
     let tx = db.transaction()?;
+    Ok(match state(&tx, key)? {
+        KeyState::Missing => QueryChunks::Missing,
+        KeyState::Trashed => QueryChunks::Trashed,
+        KeyState::Active => QueryChunks::Active(read_chunks(&tx, key, series, with_vectors)?),
+    })
+}
+
+fn read_chunks(
+    tx: &rusqlite::Transaction,
+    key: &str,
+    series: &str,
+    with_vectors: bool,
+) -> Result<Vec<Chunk>> {
     let mut series_by_record: HashMap<i64, Vec<String>> = HashMap::new();
     {
         let mut stmt = tx.prepare_cached(
@@ -605,7 +628,8 @@ pub fn set_trash(db: &Connection, key: &str, timestamp: Option<&str>) -> Result<
     )? == 1)
 }
 
-pub fn delete_trashed(db: &mut Connection, key: &str, trashed_at: &str) -> Result<()> {
+/// ゴミ箱の KEY を物理削除する。削除したら true（投入時刻が変わっていて対象外なら false）。
+pub fn delete_trashed(db: &mut Connection, key: &str, trashed_at: &str) -> Result<bool> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let deleted = tx.execute(
         "DELETE FROM keys WHERE key=?1 AND trashed_at=?2",
@@ -616,7 +640,7 @@ pub fn delete_trashed(db: &mut Connection, key: &str, trashed_at: &str) -> Resul
         tx.execute("DELETE FROM pending_deletions WHERE key=?1", [key])?;
     }
     tx.commit()?;
-    Ok(())
+    Ok(deleted != 0)
 }
 
 pub fn pending(db: &Connection) -> Result<Vec<Pending>> {
@@ -635,7 +659,8 @@ pub fn pending(db: &Connection) -> Result<Vec<Pending>> {
         .collect::<rusqlite::Result<_>>()?)
 }
 
-pub fn sweep_pending(db: &mut Connection, entry: Pending) -> Result<()> {
+/// 削除予約を回収する。回収したら true（予約が解除済み・ゴミ箱の KEY の予約で、対象外なら false）。
+pub fn sweep_pending(db: &mut Connection, entry: Pending) -> Result<bool> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let params = params![entry.key, entry.series, entry.path, entry.marked_at];
     let active: bool = tx.query_row(
@@ -656,5 +681,5 @@ pub fn sweep_pending(db: &mut Connection, entry: Pending) -> Result<()> {
         )?;
     }
     tx.commit()?;
-    Ok(())
+    Ok(active)
 }

@@ -14,6 +14,7 @@ pub struct Config {
     pub chunker: Chunker,
     pub bm25: Bm25,
     pub fetcher: Fetcher,
+    #[serde(default)]
     pub trash: Trash,
     #[serde(default)]
     pub log: Log,
@@ -69,11 +70,21 @@ pub struct Fetcher {
     pub allow_private: bool,
 }
 
+/// ゴミ箱の自動最終処分（TRS-06）。節も各項目も省略でき、省略した項目は既定値になる。
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(default, deny_unknown_fields)]
 pub struct Trash {
     pub retention_days: u32,
     pub interval_seconds: u64,
+}
+
+impl Default for Trash {
+    fn default() -> Self {
+        Self {
+            retention_days: 3,
+            interval_seconds: 3600,
+        }
+    }
 }
 
 #[derive(Default, Deserialize)]

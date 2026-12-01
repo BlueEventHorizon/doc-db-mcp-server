@@ -85,6 +85,7 @@ async fn run() -> Result<()> {
         }
     });
     println!("doc-db v{VERSION} 起動 ({})", listener.local_addr()?);
+    tracing::info!(version = VERSION, addr = %listener.local_addr()?, "MCP サーバーを起動しました");
     let signal_cancel = cancellation.clone();
     let stopping_server = server.clone();
     let result = axum::serve(listener, app)
@@ -105,6 +106,7 @@ async fn run() -> Result<()> {
         tracing::warn!(%error, "回収ワーカーが異常終了しました");
     }
     server.stop_jobs().await;
+    tracing::info!("MCP サーバーを停止しました");
     result.context("MCP サーバーが終了しました")
 }
 

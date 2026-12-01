@@ -18,6 +18,8 @@ use std::{
 use crate::{config, store};
 
 const DOCUMENT_LIMIT: usize = 10 * 1024 * 1024;
+/// url 取得で許可するリダイレクトの回数（DOC-02）。
+const MAX_REDIRECTS: usize = 5;
 const API_RESPONSE_LIMIT: usize = 32 * 1024 * 1024;
 
 pub struct Fetcher {
@@ -32,7 +34,8 @@ impl Fetcher {
             .no_proxy()
             .timeout(Duration::from_secs(config.timeout_seconds))
             .redirect(Policy::custom(move |attempt| {
-                if attempt.previous().len() >= 5 {
+                // previous() は最初の URL を含む。N 回目のリダイレクトの判定時は N 件ある（DOC-02: 最大 5 回）。
+                if attempt.previous().len() > MAX_REDIRECTS {
                     attempt.error("リダイレクト上限を超えました")
                 } else if let Err(error) = validate_target(attempt.url(), allow_private) {
                     attempt.error(error.to_string())
@@ -73,8 +76,14 @@ impl Fetcher {
             );
         }
         let bytes = limited_body(response, DOCUMENT_LIMIT).await?;
-        Ok(String::from_utf8_lossy(&bytes).into_owned())
+        utf8_body(bytes)
     }
+}
+
+/// 本文は UTF-8 のみ。不正なバイトは、置換せず、失敗として返す（DOC-01）。
+fn utf8_body(bytes: Vec<u8>) -> Result<String> {
+    String::from_utf8(bytes)
+        .map_err(|error| anyhow::anyhow!("文書が UTF-8 ではありません（{error}）"))
 }
 
 struct PublicDns;
@@ -210,7 +219,7 @@ pub fn read_local(path: &Path) -> Result<String> {
         bytes.len() <= DOCUMENT_LIMIT,
         "local_path のサイズ上限を超えました"
     );
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
+    utf8_body(bytes)
 }
 
 /// OpenAI API が成功以外の HTTP 状態を返した。
