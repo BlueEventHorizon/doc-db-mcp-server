@@ -186,14 +186,16 @@ fetcher:
   allow_private: false
 trash:
   retention_days: 3 # ゴミ箱投入から自動最終処分までの保持日数
-  interval_seconds: 3600 # internal/trash.Worker のチェック間隔
+  interval_seconds: 3600 # 自動最終処分ワーカーのチェック間隔
 log:
   path: "~/.doc-db/doc-db.log" # 省略可（省略時デフォルト値と同じ）。"stdout"/"stderr" も指定可
   level: "info" # debug/info/warn/error
 ```
 
-全項目必須・未知キー禁止・値域外で fail-fast（CFG-03）。**例外**: `log` セクションは省略可
-（省略時は `path: ~/.doc-db/doc-db.log` / `level: info` が適用される。v0.1.12+）。
+原則として全項目必須・未知キー禁止・値域外で fail-fast（CFG-03）。**例外（省略可）**:
+`log` セクション（省略時は `path: ~/.doc-db/doc-db.log` / `level: info` が適用される。v0.1.12+）、
+`bm25.b`（省略時 0.75）、`fetcher.allow_private`（省略時 false）。`trash` セクションは必須で、
+省略すると起動に失敗する。
 
 ### 2. API キー設定と起動
 
@@ -366,8 +368,8 @@ branch cleanup は `delete_series` (v0.1.9+) または SKILL `/delete-db-series 
 `upsert_documents` は追加専用のため、クライアント側で削除されたファイルには追従できない。
 `sync_documents` に **完全な現在のファイル一覧** を渡すと、一覧に無い既存 path が series
 から即時に切り離され、当該 series 指定の検索から直ちに消える。切り離しで orphan になった
-record は物理削除予約として記録され、保持期間（`trash.retention_days`、デフォルト 3 日）
-経過後に起動時スイープまたは `internal/trash.Worker` の定期実行で物理削除される（それまでは
+record は物理削除予約として記録され、保持期間（`trash.retention_days`。設定例は 3 日）
+経過後に起動時スイープまたは自動最終処分ワーカーの定期実行で物理削除される（それまでは
 同一内容の再 sync で Embedding 再計算なしに復元できる = 自己修復）。branch 削除の検知時は
 `schedule_delete_series` で series 全体を予約できる（即時削除しない・再 sync で取り消し可能）。
 
