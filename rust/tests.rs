@@ -262,7 +262,7 @@ async fn streamable_http_preserves_go_database_and_sync_contract() {
     assert_eq!(embed_calls.load(Ordering::SeqCst), 0);
 
     let query = |mode| json!({"key":"test","series":"branch","query":"APP-001","mode":mode});
-    // all は literals に指定した語だけを grep する。指定しなければ grep しない。
+    // all は、質問から検出した特殊な語（ID。SPC-01）と literals に指定した語を grep する。
     let with_literals =
         json!({"key":"test","series":"branch","query":"APP-001","literals":["APP-001"]});
     let result = mcp.tool("query", with_literals).await;
@@ -270,10 +270,11 @@ async fn streamable_http_preserves_go_database_and_sync_contract() {
         result["results"][0]["origin_signals"],
         json!(["emb", "lex", "grep"])
     );
+    // literals を指定しなくても、質問中の ID（APP-001）は自動で grep される。
     let result = mcp.tool("query", query("all")).await;
     assert_eq!(
         result["results"][0]["origin_signals"],
-        json!(["emb", "lex"])
+        json!(["emb", "lex", "grep"])
     );
     assert_eq!(
         result["results"][0]["series_keys"],

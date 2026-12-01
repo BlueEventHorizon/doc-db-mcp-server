@@ -1656,3 +1656,49 @@ async fn all_includes_best_chunk_of_each_top_document() {
     assert!(!paths.contains(&"d".to_owned()), "{result}");
     assert_eq!(hit(&result, "b")["origin_signals"], json!(["emb"]));
 }
+
+/// LEX-03・SPC-01: 質問にファイル名を書けば、本文にその名前が無くても、そのファイルのチャンクが候補になる。
+/// 質問の中のファイル名は、呼び出し側が literals に指定しなくても、サーバーが検出して grep する。
+#[tokio::test]
+async fn file_name_in_question_finds_the_file_even_when_body_lacks_the_name() {
+    let chunks = vec![
+        chunk(
+            "rules/layer/ui/design_token.md",
+            "色の命名規則",
+            [0.0, 1.0, 0.0],
+        ),
+        chunk("rules/other.md", "別の内容", [0.0, 1.0, 0.0]),
+    ];
+    let result = run_search(
+        chunks,
+        "design_token.md に定義されている色を知りたい",
+        "all",
+        10,
+        &[],
+    )
+    .await;
+    let paths = paths_of(&result);
+    assert_eq!(paths, ["rules/layer/ui/design_token.md"], "{result}");
+    assert_eq!(
+        hit(&result, "rules/layer/ui/design_token.md")["origin_signals"],
+        json!(["grep"])
+    );
+}
+
+/// LEX-03: 見出し階層パスも BM25 の対象になる（本文に無い語でも、見出しにあれば当たる）。
+#[tokio::test]
+async fn heading_path_is_searched_by_lex() {
+    let mut with_heading = chunk("a.md", "説明のみの本文", [0.0, 1.0, 0.0]);
+    with_heading.heading_path = "ダイヤルパッド > 長押し".to_owned();
+    let chunks = vec![with_heading, chunk("b.md", "別の本文", [0.0, 1.0, 0.0])];
+    let result = run_search(chunks, "ダイヤルパッドの長押し", "lex", 10, &[]).await;
+    assert_eq!(paths_of(&result), ["a.md"], "{result}");
+}
+
+/// SPC-02: 一般語は、literals に指定しない限り、自動では grep されない。
+#[tokio::test]
+async fn general_words_are_not_grepped_automatically() {
+    let chunks = vec![chunk("a.md", "CSV の取り込み", [0.0, 1.0, 0.0])];
+    let result = run_search(chunks, "CSV について", "all", 10, &[]).await;
+    assert_eq!(hit(&result, "a.md")["origin_signals"], json!(["lex"]));
+}

@@ -95,7 +95,7 @@ pub async fn run(
     let lexical_query = query.clone();
     let (k1, b) = (cfg.k1, if cfg.b == 0.0 { 0.75 } else { cfg.b });
     let lexical = tokio::task::spawn_blocking(move || {
-        lexical_scores(&lexical_chunks, &lexical_query, mode, k1, b, &literals)
+        lexical_scores(&lexical_chunks, &lexical_query, mode, k1, b, &literals, top)
     });
     let embedding = async {
         if mode.needs_embedding() {
@@ -376,6 +376,48 @@ fn lex_terms(query: &str) -> Vec<String> {
     terms
 }
 
+/// 自動で検出した特殊な語を grep の対象にする、一致チャンク数の上限（`top_n` の何倍か、最小いくつか）。
+const AUTO_GREP_CHUNKS_PER_TOP: usize = 3;
+const AUTO_GREP_MIN_CHUNKS: usize = 30;
+
+static WORD: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[A-Za-z0-9][A-Za-z0-9_./-]*[A-Za-z0-9]").expect("固定語式"));
+static HYPHEN_COMPOUND: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[A-Za-z]+-[A-Za-z0-9]+").expect("固定ハイフン複合語式"));
+static SNAKE_CASE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[A-Za-z0-9]_[A-Za-z0-9]").expect("固定 snake_case 式"));
+static CAMEL_CASE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[a-z0-9][A-Z]").expect("固定 CamelCase 式"));
+
+/// 質問の文章から、特殊な語（SPC-01）を取り出す。一般語は取り出さない（SPC-02）。
+/// 特殊な語は、語の形で見分ける: ID（`FNC-001`）、拡張子つきのファイル名・パス
+/// （`design_token.md`、`rust/search.rs`）、snake_case、ハイフンでつないだ ASCII の複合語、CamelCase。
+/// 大文字小文字の区別は、この検出の段階だけで使い、返す語は正規化済み。重複は 1 つにまとめる。
+fn special_terms(query: &str) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    for word in WORD.find_iter(query).map(|item| item.as_str()) {
+        let is_file = word.rsplit_once('.').is_some_and(|(base, extension)| {
+            base.chars().count() >= 2
+                && extension
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c.is_ascii_alphabetic())
+                && extension.len() <= 8
+        });
+        if is_file
+            || HYPHEN_COMPOUND.is_match(word)
+            || SNAKE_CASE.is_match(word)
+            || CAMEL_CASE.is_match(word)
+        {
+            let word = normalize(word);
+            if !found.contains(&word) {
+                found.push(word);
+            }
+        }
+    }
+    found
+}
+
 fn normalize(value: &str) -> String {
     value
         .nfkc()
@@ -390,6 +432,7 @@ fn lexical_scores(
     k1: f64,
     b: f64,
     literals: &[String],
+    top: usize,
 ) -> (Vec<f64>, Vec<f64>) {
     let need_lex = matches!(mode, Mode::Lex | Mode::Hybrid | Mode::All | Mode::Rerank);
     let need_grep = matches!(mode, Mode::Grep | Mode::All | Mode::Rerank);
@@ -398,24 +441,55 @@ fn lexical_scores(
     if !need_lex && !need_grep {
         return (lex, grep);
     }
+    let specials = special_terms(query);
     let query = normalize(query);
     let literal = query.trim();
-    let bodies: Vec<_> = chunks.iter().map(|chunk| normalize(&chunk.text)).collect();
+    // 検索の対象（LEX-03）: BM25 は「見出し階層パス + 本文」。grep は、これに文書パス（ファイル名を含む）を加える。
+    // パスを BM25 の対象にしないのは、ディレクトリ名や拡張子（`md`、`design` など）が
+    // ほぼ全チャンクに一致して、BM25 に雑音が入るため。
+    let bodies: Vec<_> = chunks
+        .iter()
+        .map(|chunk| normalize(&format!("{}\n{}", chunk.heading_path, chunk.text)))
+        .collect();
+    let paths: Vec<_> = chunks.iter().map(|chunk| normalize(&chunk.path)).collect();
     // mode=grep は質問文全体を探す（呼び出し側が grep を選んだ場合）。
-    // all / rerank は、呼び出し側（AI）が literals に指定した語だけを探す。
-    // 一般語を自動で grep すると、ほぼ全チャンクが一致して候補が膨らむだけだからである。
+    // all / rerank は、質問から検出した特殊な語（SPC-01）と、呼び出し側（AI）が literals に
+    // 追加指定した語だけを探す。一般語を自動で grep すると、ほぼ全チャンクが一致して
+    // 候補が膨らむだけだからである（SPC-02）。
     if need_grep {
         let targets: Vec<String> = if mode == Mode::Grep {
             vec![literal.to_owned()]
         } else {
-            literals
-                .iter()
-                .map(|item| normalize(item).trim().to_owned())
-                .collect()
+            // 自動で検出した語は、一致するチャンクが多すぎれば、grep の対象から外す。
+            // その語は、このコーパスでは一般語と同じで、grep するとほぼ全チャンクが
+            // 候補になるだけである（SPC-02）。BM25 は、よく出る語に低い点を付けて扱う。
+            // 呼び出し側が literals に指定した語は、この制限を受けず、必ず探す。
+            let cap = (top * AUTO_GREP_CHUNKS_PER_TOP).max(AUTO_GREP_MIN_CHUNKS);
+            let mut targets: Vec<String> = specials
+                .into_iter()
+                .filter(|word| {
+                    bodies
+                        .iter()
+                        .zip(&paths)
+                        .filter(|(body, path)| {
+                            body.contains(word.as_str()) || path.contains(word.as_str())
+                        })
+                        .count()
+                        <= cap
+                })
+                .collect();
+            for item in literals {
+                let item = normalize(item).trim().to_owned();
+                if !targets.contains(&item) {
+                    targets.push(item);
+                }
+            }
+            targets
         };
         for target in targets.iter().filter(|target| !target.is_empty()) {
-            for (score, body) in grep.iter_mut().zip(&bodies) {
-                *score += body.matches(target.as_str()).count() as f64;
+            for ((score, body), path) in grep.iter_mut().zip(&bodies).zip(&paths) {
+                *score += (body.matches(target.as_str()).count()
+                    + path.matches(target.as_str()).count()) as f64;
             }
         }
     }
@@ -538,5 +612,37 @@ mod tests {
         let chunks = vec![chunk("a", "1"), chunk("a", "2")];
         assert_eq!(pool(&[0, 1], &chunks, 10), vec![0, 1]);
         assert!(pool(&[], &chunks, 10).is_empty());
+    }
+
+    // SPC-01 / SPC-02: 特殊な語（ID・ファイル名・snake_case・ハイフン複合語・CamelCase）だけを取り出す。
+    #[test]
+    fn special_terms_detect_special_words_but_not_general_ones() {
+        let found = special_terms(
+            "BL-017 の仕様と design_token.md と StreamManager と rust/search.rs と doc-db と max_chunk_size と iPhone を CSV コンテナ e.g. v0.5.0 について",
+        );
+        for expected in [
+            "bl-017",
+            "design_token.md",
+            "streammanager",
+            "rust/search.rs",
+            "doc-db",
+            "max_chunk_size",
+            "iphone",
+        ] {
+            assert!(
+                found.contains(&expected.to_owned()),
+                "{expected} がない: {found:?}"
+            );
+        }
+        for general in ["csv", "コンテナ", "e.g", "v0.5.0", "について"] {
+            assert!(
+                !found.contains(&general.to_owned()),
+                "{general} は一般語: {found:?}"
+            );
+        }
+        assert_eq!(
+            special_terms("名刺の登録方法について教えて"),
+            Vec::<String>::new()
+        );
     }
 }
