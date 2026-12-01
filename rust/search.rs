@@ -212,20 +212,54 @@ pub async fn run(
         }
     };
     let mut rerank = vec![0.0; chunks.len()];
+    let mut reranked = vec![false; chunks.len()];
     if mode == Mode::Rerank && !order.is_empty() {
-        let count = order.len().min(top.max(30));
+        // RR-03: 渡す候補は、merge 順の先頭 top_n × rerank.factor 件まで。それ以降は merge 順のまま後ろに続く。
+        let count = order
+            .len()
+            .min(top.saturating_mul(api.rerank_factor()).max(1));
         match api.rerank(&query, &chunks, &order[..count]).await {
-            Ok(scores) => {
-                for (&index, score) in order[..count].iter().zip(scores) {
-                    rerank[index] = score;
+            Ok(outcome) => {
+                for (&index, score) in order[..count].iter().zip(&outcome.scores) {
+                    if let Some(score) = score {
+                        rerank[index] = *score;
+                        reranked[index] = true;
+                    }
                 }
-                order[..count].sort_unstable_by(|&a, &b| {
+                // 点を得た候補を、点の高い順（同点は emb の高い順、チャンクの順）に先に置く。
+                // 点を得られなかった候補は、merge 順のまま、その後ろに置く（RR-04）。
+                let mut scored: Vec<usize> = order[..count]
+                    .iter()
+                    .copied()
+                    .filter(|&index| reranked[index])
+                    .collect();
+                let unscored: Vec<usize> = order[..count]
+                    .iter()
+                    .copied()
+                    .filter(|&index| !reranked[index])
+                    .collect();
+                scored.sort_unstable_by(|&a, &b| {
                     rerank[b]
                         .total_cmp(&rerank[a])
                         .then_with(|| emb[b].total_cmp(&emb[a]))
                         .then_with(|| a.cmp(&b))
                 });
+                let reordered: Vec<usize> = scored.into_iter().chain(unscored).collect();
+                order[..count].copy_from_slice(&reordered);
                 stats.rerank_candidates = count;
+                if !outcome.dropped.is_empty() {
+                    // RR-04: 点を得られなかった候補や不正な行は、黙って捨てず、warnings に記録する。
+                    warnings.push(format!(
+                        "rerank dropped_ids=[{}] ({} of {} candidates had no valid score)",
+                        outcome.dropped.join(","),
+                        outcome
+                            .scores
+                            .iter()
+                            .filter(|score| score.is_none())
+                            .count(),
+                        count
+                    ));
+                }
             }
             Err(error) => {
                 tracing::warn!(%error, "Rerank に失敗したため合算した順序を保持します");
@@ -252,7 +286,7 @@ pub async fn run(
                 rrf: rrf[index],
                 rerank: rerank[index],
             };
-            let score = if scores.rerank > 0.0 {
+            let score = if reranked[index] {
                 scores.rerank
             } else {
                 match mode {

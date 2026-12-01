@@ -258,6 +258,17 @@ pub struct OpenAi {
     embed_timeout: Duration,
     rerank_model: String,
     rerank_timeout: Duration,
+    rerank_factor: usize,
+}
+
+/// Rerank に渡す候補ごとの本文の最大文字数（日本語でも効くよう、語数ではなく文字数で切る）。
+const RERANK_PREVIEW_CHARS: usize = 1000;
+
+/// Rerank の結果。`scores` は候補の順に、点を得た候補は `Some`、得られなかった候補は `None`。
+/// `dropped` は、点を得られなかった候補の識別子と、不正な識別子・点を返した行の識別子。
+pub struct RerankOutcome {
+    pub scores: Vec<Option<f64>>,
+    pub dropped: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -295,7 +306,13 @@ impl OpenAi {
             embed_timeout: Duration::from_secs(cfg.embedding.timeout_seconds),
             rerank_model: cfg.rerank.model.clone(),
             rerank_timeout: Duration::from_secs(cfg.rerank.timeout_seconds),
+            rerank_factor: cfg.rerank.factor,
         })
+    }
+
+    /// Rerank に渡す候補数の倍率（`top_n × factor` 件。RR-03）。
+    pub fn rerank_factor(&self) -> usize {
+        self.rerank_factor
     }
 
     #[cfg(test)]
@@ -372,9 +389,12 @@ impl OpenAi {
         query: &str,
         chunks: &[store::Chunk],
         order: &[usize],
-    ) -> Result<Vec<f64>> {
+    ) -> Result<RerankOutcome> {
         if order.is_empty() {
-            return Ok(Vec::new());
+            return Ok(RerankOutcome {
+                scores: Vec::new(),
+                dropped: Vec::new(),
+            });
         }
         let candidates: Vec<_> = order
             .iter()
@@ -383,12 +403,7 @@ impl OpenAi {
                 let chunk = &chunks[index];
                 let preview = format!("{}\n{}", chunk.heading_path, chunk.text);
                 let preview = preview.trim();
-                let tokens: Vec<_> = preview.split_ascii_whitespace().take(201).collect();
-                let preview = if tokens.len() > 200 {
-                    tokens[..200].join(" ")
-                } else {
-                    preview.to_owned()
-                };
+                let preview: String = preview.chars().take(RERANK_PREVIEW_CHARS).collect();
                 json!({"id": id.to_string(), "preview": preview})
             })
             .collect();
@@ -417,21 +432,36 @@ impl OpenAi {
             .get("ranking")
             .and_then(Value::as_array)
             .context("Rerank の応答に ranking がありません")?;
-        let mut scores = vec![-1.0; order.len()];
+        let mut scores: Vec<Option<f64>> = vec![None; order.len()];
+        let mut dropped: Vec<String> = Vec::new();
         for row in rows {
+            let raw_id = row["id"]
+                .as_str()
+                .map(str::to_owned)
+                .unwrap_or_else(|| row["id"].to_string());
             let id = row["id"]
                 .as_str()
-                .and_then(|id| id.parse().ok())
+                .and_then(|id| id.parse::<usize>().ok())
                 .or_else(|| row["id"].as_u64().and_then(|id| usize::try_from(id).ok()));
             let score = row["score"]
                 .as_f64()
                 .filter(|score| (0.0..=1.0).contains(score));
             match (id.and_then(|id| scores.get_mut(id)), score) {
-                (Some(target), Some(score)) => *target = score,
-                _ => tracing::warn!("Rerank が不正な候補識別子またはスコアを返しました"),
+                (Some(target @ None), Some(score)) => *target = Some(score),
+                _ => {
+                    tracing::warn!("Rerank が不正な候補識別子またはスコアを返しました");
+                    dropped.push(raw_id);
+                }
             }
         }
-        Ok(scores)
+        for (id, score) in scores.iter().enumerate() {
+            if score.is_none() {
+                dropped.push(id.to_string());
+            }
+        }
+        dropped.sort();
+        dropped.dedup();
+        Ok(RerankOutcome { scores, dropped })
     }
 }
 

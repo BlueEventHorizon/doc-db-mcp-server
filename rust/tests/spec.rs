@@ -1816,3 +1816,132 @@ async fn emb_and_hybrid_still_fail_when_embedding_fails() {
         assert!(result.get("warnings").is_none(), "{result}");
     }
 }
+
+// ---- LLM Rerank（RR-03 / RR-04） ----
+
+/// Embedding（常に [1,0,0]）と Chat（`ranking` を返す）を mock して、mode=rerank を実行する。
+/// 戻り値は（検索結果, Rerank に送った要求の本文）。
+async fn run_rerank(
+    chunks: Vec<Chunk>,
+    query: &str,
+    top: usize,
+    factor: usize,
+    literals: &[&str],
+    ranking: Value,
+) -> (Value, Value) {
+    let mut cfg =
+        Config::parse(include_bytes!("../../doc-db.yaml.example"), Path::new("/")).unwrap();
+    cfg.embedding.dim = 3;
+    cfg.rerank.factor = factor;
+    let captured: std::sync::Arc<std::sync::Mutex<Option<Value>>> = Default::default();
+    let sink = captured.clone();
+    let reply = json!({"choices":[{"message":{"content": ranking.to_string()}}]}).to_string();
+    let mock = Router::new()
+        .route(
+            "/embeddings",
+            post(|body: Bytes| async move {
+                let body: Value = serde_json::from_slice(&body).unwrap();
+                let count = body["input"].as_array().unwrap().len();
+                let data: Vec<_> = (0..count)
+                    .map(|index| json!({"index":index,"embedding":[1,0,0]}))
+                    .collect();
+                json!({"data":data}).to_string()
+            }),
+        )
+        .route(
+            "/chat/completions",
+            post(move |body: Bytes| {
+                let sink = sink.clone();
+                let reply = reply.clone();
+                async move {
+                    *sink.lock().unwrap() = Some(serde_json::from_slice(&body).unwrap());
+                    reply
+                }
+            }),
+        );
+    let (url, task) = bind(mock).await;
+    let api = OpenAi::mock(&cfg, url).unwrap();
+    let result = search::run(
+        chunks,
+        query.to_owned(),
+        Mode::Rerank,
+        top,
+        literals.iter().map(|item| (*item).to_owned()).collect(),
+        &cfg.bm25,
+        &api,
+    )
+    .await
+    .unwrap();
+    task.abort();
+    let request = captured
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("Rerank が呼ばれていない");
+    (serde_json::to_value(&result).unwrap(), request)
+}
+
+/// 質問 "needle" に対して、p0〜p3 が merge 順（emb の高い順）に並ぶ 4 チャンク。
+/// literals ["needle"] で、4 つとも候補プールに入る（p0 は 3 signal、残りは grep だけ）。
+fn rerank_pool() -> Vec<Chunk> {
+    vec![
+        chunk("p0", "needle", [1.0, 0.0, 0.0]),
+        chunk("p1", "needle", [1.0, 1.0, 0.0]),
+        chunk("p2", "needle", [1.0, 2.0, 0.0]),
+        chunk("p3", "needle", [1.0, 3.0, 0.0]),
+    ]
+}
+
+/// RR-03: Rerank に渡す候補は、merge 順の先頭 `top_n × rerank.factor` 件まで。
+/// それ以降の候補は、merge 順のまま、Rerank された候補の後ろに続く（候補プールは減らない）。
+#[tokio::test]
+async fn rerank_sends_top_n_times_factor_candidates_and_keeps_the_rest_after_them() {
+    let ranking = json!({"ranking":[{"id":"0","score":0.2},{"id":"1","score":0.9}]});
+    let (result, request) = run_rerank(rerank_pool(), "needle", 1, 2, &["needle"], ranking).await;
+    let sent: Value =
+        serde_json::from_str(request["messages"][1]["content"].as_str().unwrap()).unwrap();
+    assert_eq!(sent["candidates"].as_array().unwrap().len(), 2, "{request}");
+    assert_eq!(paths_of(&result), ["p1", "p0", "p2", "p3"], "{result}");
+    assert_eq!(result["stage_stats"]["rerank_candidates"], 2);
+    assert_eq!(hit(&result, "p1")["score"], 0.9);
+}
+
+/// RR-03: Rerank に渡す本文は、文字数で切り詰める（日本語は ASCII の空白が無いので、語数では切れない）。
+#[tokio::test]
+async fn rerank_truncates_preview_by_characters_for_japanese() {
+    let body = "あ".repeat(3000);
+    let chunks = vec![chunk("j", &body, [1.0, 0.0, 0.0])];
+    let ranking = json!({"ranking":[{"id":"0","score":0.5}]});
+    let (_, request) = run_rerank(chunks, "needle", 10, 3, &[], ranking).await;
+    let sent: Value =
+        serde_json::from_str(request["messages"][1]["content"].as_str().unwrap()).unwrap();
+    let preview = sent["candidates"][0]["preview"].as_str().unwrap();
+    assert_eq!(preview.chars().count(), 1000, "文字数で 1000 文字に切る");
+}
+
+/// RR-04: 点を得られなかった候補・範囲外の id・範囲外の点は、黙って捨てず、warnings に記録する。
+/// 点を得られなかった候補は merge 順のまま、点を得た候補の後ろに置く。点が 0 の候補も、点を得た候補として扱う。
+#[tokio::test]
+async fn rerank_reports_dropped_ids_and_orders_unscored_candidates_last() {
+    let ranking = json!({"ranking":[
+        {"id":"0","score":0.0},
+        {"id":"1","score":7},
+        {"id":"99","score":0.5}
+    ]});
+    let (result, _) = run_rerank(rerank_pool(), "needle", 2, 2, &["needle"], ranking).await;
+    assert_eq!(paths_of(&result), ["p0", "p1", "p2", "p3"], "{result}");
+    let warnings = result["warnings"].as_array().unwrap();
+    assert!(
+        warnings.iter().any(|warning| warning.as_str().unwrap()
+            == "rerank dropped_ids=[1,2,3,99] (3 of 4 candidates had no valid score)"),
+        "{result}"
+    );
+    // 点が 0 の候補は、Rerank の点（0）を score にする（max(emb, lex, grep) にしない）。
+    assert_eq!(hit(&result, "p0")["score"], 0.0, "{result}");
+    assert_eq!(hit(&result, "p0")["score_breakdown"]["rerank"], 0.0);
+    // 点を得られなかった候補は、Rerank の点を持たず、score は max(emb, lex, grep)。
+    assert!(
+        hit(&result, "p1")["score"].as_f64().unwrap() > 0.0,
+        "{result}"
+    );
+}
