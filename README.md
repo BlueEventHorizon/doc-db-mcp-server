@@ -36,20 +36,37 @@ LLM Rerank は **ranking 最適化のためのオプション**であり、recal
 
 詳細: [`docs/AI_INTEGRATION_GUIDE.md`](docs/AI_INTEGRATION_GUIDE.md)
 
+## 検索の仕組み（どの技術が何を担当するか）
+
+1 回の `query` で、次の方法を**並行して**使い、見つかった候補を 1 つにまとめて返す。どの方法で見つけたかは、各チャンクの `origin_signals` に入る。
+
+| 方法                              | 何をするか                                                               | 得意                                     | 苦手                                   | 使う入力                              |
+| --------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------- | -------------------------------------- | ------------------------------------- |
+| Embedding（`emb`）                | 質問とチャンクを、意味を表すベクトルにして、近さで探す                   | 言い換え・自然な文章・英語と日本語の違い | ID・ファイル名・低頻度の語             | 質問の文章全体                        |
+| BM25（`lex`）                     | 質問の語が本文に出る回数で点を付ける（よく出る語は低く、珍しい語は高く） | 用語・名詞                               | 意味の言い換え                         | 質問の文章（サーバーが語に分ける）    |
+| 全文 GREP（`grep`）               | 指定した文字列が、本文・見出し・文書パスに、そのまま入っているかを探す   | ID・ファイル名・識別子                   | 意味の近さ（一般語を探すと、あふれる） | 質問から検出した特殊な語 + `literals` |
+| LLM Rerank（`mode=rerank`、任意） | 集まった候補を、LLM が質問との関連度で並べ替える                         | 順位の精度                               | 候補を増やすこと（できない）           | 候補の先頭 `top_n × rerank.factor` 件 |
+
+- **日本語**: 日本語は語の区切りがないので、BM25 は、文字・数字の連続を 2 文字ずつに分けて数える。質問は、日本語・英語のどんな文章でもよい。
+- **ID・ファイル名・識別子**: 質問の中に、`FNC-001`、`design_token.md`、`max_chunk_size`、`StreamManager` のような語があれば、サーバーが形で見分けて GREP する。多数のチャンクに出る語（一致が `max(top_n × 3, 30)` 件を超える語）は、GREP の対象から外し、BM25 に任せる。形では見分けられない固有名（日本語の固有名詞など）は、呼び出し側が `literals` に追加する。
+- **候補の集め方**: emb と lex は、チャンクの上位 `top_n` 件に加えて、上位 `top_n` 件の文書それぞれの最良のチャンクを候補にする。チャンクを多数持つ文書が上位を占めても、ほかの文書が押し出されない。
+- **失敗したとき**: Embedding に失敗しても、`all` / `rerank` は、BM25 と GREP の結果を返し、`warnings` に知らせる。Rerank に失敗したら、並べ替えずに合算した順序で返し、`warnings` に知らせる。
+- **最終判定**: 本サーバーは、取りこぼしのない候補を返すことに責任を持つ。必要な文書かどうかの判定は、呼び出し側の AI が、`origin_signals`・見出し・本文を見て行う。
+
 ## 主な特徴
 
-| 特徴                    | 説明                                                                                                                |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| **3 signal 並列検索**   | Embedding / BM25 / 全文 GREP を並列実行し `origin_signals` を各 chunk に付与（GREP は `literals` に指定した語のみ） |
-| **ID パターン対応**     | `FNC-001` / `DES-028` のような規格 ID は BM25 の ID 加点で拾い、`literals` に渡せば GREP でも確実にマッチ           |
-| **LLM Rerank（任意）**  | 3 signal で集めた候補を gpt-4o-mini 等で再ランク（`mode=rerank`）                                                   |
-| **local_path 経路**     | 大容量 Markdown は本文送信なしでサーバー側から絶対パスで読み込み可（v0.1.8+）                                       |
-| **重複 Embedding 排除** | 同一内容は hash で検出し Embedding を共有。branch/series を低コストで多重管理                                       |
-| **series 削除**         | branch 単位で `delete_series` により record から除去（v0.1.9+）                                                     |
-| **desired-state 同期**  | `sync_documents` で削除ファイルにも追従（欠落 path を即時切り離し。v0.2.0+）                                        |
-| **シングルバイナリ**    | Rust と同梱 SQLite。Homebrew tap で 1 コマンド導入                                                                  |
-| **ゴミ箱経由の削除**    | KEY 削除は即時物理削除せずゴミ箱投入。保持期間（デフォルト 3 日）経過後に自動最終処分。期間内は復活可能             |
-| **SSRF 防御**           | URL 登録はプライベート IP をデフォルトで拒否                                                                        |
+| 特徴                    | 説明                                                                                                                                                    |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **3 signal 並列検索**   | Embedding / BM25 / 全文 GREP を並列実行し `origin_signals` を各 chunk に付与（GREP は、質問から検出した特殊な語と `literals` の語を探す）               |
+| **ID・ファイル名対応**  | `FNC-001` のような ID、`design_token.md` のようなファイル名、`StreamManager` のような識別子は、質問の文章から自動で検出して GREP する（文書パスも対象） |
+| **LLM Rerank（任意）**  | 3 signal で集めた候補を gpt-4o-mini 等で再ランク（`mode=rerank`）                                                                                       |
+| **local_path 経路**     | 大容量 Markdown は本文送信なしでサーバー側から絶対パスで読み込み可（v0.1.8+）                                                                           |
+| **重複 Embedding 排除** | 同一内容は hash で検出し Embedding を共有。branch/series を低コストで多重管理                                                                           |
+| **series 削除**         | branch 単位で `delete_series` により record から除去（v0.1.9+）                                                                                         |
+| **desired-state 同期**  | `sync_documents` で削除ファイルにも追従（欠落 path を即時切り離し。v0.2.0+）                                                                            |
+| **シングルバイナリ**    | Rust と同梱 SQLite。Homebrew tap で 1 コマンド導入                                                                                                      |
+| **ゴミ箱経由の削除**    | KEY 削除は即時物理削除せずゴミ箱投入。保持期間（デフォルト 3 日）経過後に自動最終処分。期間内は復活可能                                                 |
+| **SSRF 防御**           | URL 登録はプライベート IP をデフォルトで拒否                                                                                                            |
 
 ## アーキテクチャ
 
@@ -86,7 +103,7 @@ flowchart TD
 flowchart LR
     Query(["クエリ"]) --> Emb["Embedding 検索<br/>(ベクトル類似度)"]
     Query --> Lex["BM25 検索<br/>(語彙頻度)"]
-    Query -->|"literals のみ"| Grep["全文 GREP<br/>(literal 一致)"]
+    Query -->|"特殊な語 + literals"| Grep["全文 GREP<br/>(literal 一致)"]
 
     Emb --> Merge["候補プール統合<br/>(origin_signals 付与)"]
     Lex --> Merge
@@ -282,7 +299,7 @@ claude mcp add --transport http -s user doc-db http://localhost:58080/mcp
 | `upsert_documents`       | ドキュメントを登録・更新。`content` / `url` / `local_path` の 3 経路（排他）                                                                         |
 | `delete_documents`       | 指定 series の特定 path ドキュメントを削除                                                                                                           |
 | `delete_series`          | KEY 内の全 record から指定 series を一括除去（v0.1.9+、branch cleanup 用）                                                                           |
-| `query`                  | 3 signal 検索（Embedding + BM25 + GREP。GREP は `literals` 指定のみ）＋任意 Rerank                                                                   |
+| `query`                  | 3 signal 検索（Embedding + BM25 + GREP。GREP は特殊な語の自動検出と `literals`）＋任意 Rerank                                                        |
 | `list_indexes`           | 登録済み KEY 一覧を取得（chunk 数を含む。ゴミ箱状態の KEY は除外）                                                                                   |
 | `trash_index`            | KEY をゴミ箱投入（即時物理削除はしない。保持期間経過後に自動最終処分。`delete_index` を置換）                                                        |
 | `list_trashed_indexes`   | 現在ゴミ箱に入っている KEY 一覧と自動最終処分までの残り時間を取得                                                                                    |
@@ -305,10 +322,11 @@ claude mcp add --transport http -s user doc-db http://localhost:58080/mcp
 各 hit は `origin_signals: ["emb","lex","grep"]` を含み、どの signal で拾われたかを
 上位 agent が判定できる（QRY-OUT-03）。
 
-**v0.5.0 から**: `all` / `rerank` は query を自動で GREP せず、呼び出し側が `literals` に指定した語
-（固有 ID・関数名・特殊用語）だけを GREP する。一般語を GREP するとほぼ全 chunk に一致して候補が
-膨らむだけのため。また、`all` / `rerank` は emb と lex の各 `top_n` 件と GREP の全件を合算して返し、
-**返却件数は `top_n` を超える**（合算後に切ると、1 文書が他の文書を押し出して取りこぼすため）。
+`all` / `rerank` は、次のように候補を集めて合算する（仕組みの全体は「検索の仕組み」を参照）。
+
+- emb と lex は、それぞれ「チャンクの上位 `top_n` 件」と「文書の順位が上位 `top_n` 件に入る文書の最良のチャンク」を集める。
+- GREP は、質問から検出した特殊な語（ID・ファイル名・識別子）と、呼び出し側が `literals` に追加した語に一致したチャンクを、全件集める。一般語は自動では GREP しない（ほぼ全チャンクに一致して、候補があふれるため）。
+- 合算後は切らないので、**返却件数は `top_n` を超える**（合算後に切ると、1 文書が他の文書を押し出して取りこぼすため）。
 
 ### `upsert_documents` の 3 経路
 
