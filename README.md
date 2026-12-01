@@ -194,8 +194,8 @@ log:
 
 原則として全項目必須・未知キー禁止・値域外で fail-fast（CFG-03）。**例外（省略可）**:
 `log` セクション（省略時は `path: ~/.doc-db/doc-db.log` / `level: info` が適用される。v0.1.12+）、
-`bm25.b`（省略時 0.75）、`fetcher.allow_private`（省略時 false）。`trash` セクションは必須で、
-省略すると起動に失敗する。
+`bm25.b`（省略時 0.75）、`fetcher.allow_private`（省略時 false）、`trash` セクション
+（省略時は `retention_days: 3` / `interval_seconds: 3600`）。
 
 ### 2. API キー設定と起動
 

@@ -272,7 +272,7 @@ SQLite WAL モードと Go 側ミューテックスの組み合わせで並行�
 
 **ロック粒度は KEY 単位**（key+series 単位ではない）とし、同一 KEY 内の異なる series 間であっても並行実行しない。`trash_index` による KEY のゴミ箱投入・自動最終処分の `DeleteKey` は KEY 全体に効くため、series 単位のロックでは「他の series はロックしていないので削除してよい」という誤った並行実行を防げない。単一 KEY 内で書き込み系操作が同時に複数走る想定は薄く（branch 運用は同一 KEY 内の逐次的な series 追加・削除が主）、並行度低下の実害は小さい。
 
-**`query` は `WithKeyLock` を取らない（QRY-LCK-01）**: 読み取りの `query` は、同じ KEY の `sync_documents` / `upsert_documents` などの完了を待たない。ゴミ箱状態の判定と検索対象チャンクの取得は、単一の読み取りで行う（§5.7）。**実装状況（2026-12-01）**: Rust 版の `query` は KEY ロックを取っており（`rust/server.rs` の `query`）、この設計に未対応である。テスト（`#[ignore]`）で追跡する。
+**`query` は `WithKeyLock` を取らない（QRY-LCK-01）**: 読み取りの `query` は、同じ KEY の `sync_documents` / `upsert_documents` などの完了を待たない。ゴミ箱状態の判定と検索対象チャンクの取得は、単一の読み取りで行う（§5.7）。**実装状況（2026-12-02）**: Rust 版の `query` は KEY ロックを取らず、判定とチャンクの取得を、単一の読み取り（`store::query_chunks`）で行う。テスト: `query_does_not_wait_for_a_stalled_sync_on_the_same_key`、`query_reads_key_state_and_chunks_in_one_snapshot`。
 
 ### 4.4 Embedding Record の series_keys 管理
 
@@ -468,7 +468,7 @@ sequenceDiagram
     H-->>C: results{path, heading_path, text, score, origin_signals, score_breakdown, series_keys}, stage_stats, warnings
 ```
 
-**実装状況（2026-12-01）**: 縮退（QRY-DEG-01）・特殊な語の検出（SPC-01）・KEY ロックを取らない単一の読み取り（QRY-LCK-01）は、Rust 版では未対応である。現状は、Embedding の失敗で `all` / `rerank` もエラーになり、grep は `literals` に指定された語だけを探し、`query` は KEY ロックを取る。テスト（`#[ignore]`）で追跡する。
+**実装状況（2026-12-02）**: KEY ロックを取らない単一の読み取り（QRY-LCK-01）は、Rust 版で実装済みである。縮退（QRY-DEG-01）と特殊な語の検出（SPC-01）は、未対応である。現状は、Embedding の失敗で `all` / `rerank` もエラーになり、grep は `literals` に指定された語だけを探す。テスト（`#[ignore]`）で追跡する。
 
 ### 5.4 sync_documents シーケンス（FNC-006 SYN-01〜08）
 
@@ -633,7 +633,7 @@ sequenceDiagram
 
 **設計判断**: 書き込み系の対象は種類を問わずすべて（`upsert_documents` / `delete_documents` / `delete_series` / `schedule_delete_series` / `sync_documents`）。`delete_series`・`schedule_delete_series` も series_keys が空になった record を即時物理削除し得るため、他 3 ツールと同じ理由で拒否対象に含める。既存の `UpsertRecord` の `ON CONFLICT(key) DO UPDATE SET` は `trashed_at` を更新対象に含めないため、対策なしにゴミ箱 KEY へ upsert すると、データは書き込まれるのに `trashed_at` が残ったまま＝`query` から検索できない状態になり得る。書き込み自体を拒否することで、この不整合を構造的に防ぐ。
 
-**`query` は `WithKeyLock` を取らない（QRY-LCK-01、設計判断）**: `query` は、空結果ではなく明示エラーを返す（空結果では「データが無い」のか「ゴミ箱に入っている」のかをユーザーが区別できないため）。`query` は読み取り専用パスであり、KEY 単位ロックは書き込み系操作の排他にだけ用いる（§4.2 / §4.3）。KEY ロックで直列化すると、長い `sync_documents`（Embedding API の待機を含む）の間、同じ KEY への `query` が待たされ、NFR-01（同時クエリ）を損なう。ゴミ箱状態の判定と検索対象チャンクの取得は、**単一の読み取り**（検索対象取得の SQL が `keys.trashed_at IS NULL` を条件に含める、または同一の読み取りトランザクション内で判定する）で行う。これにより、判定とチャンク取得の間に `trash_index` が割り込む競合ウィンドウは生じず、読み取りロックも要らない（旧設計は、この競合を一時的な表示ラグとして許容していた。今回、ウィンドウを塞ぐ方式に確定した）。**実装状況（2026-12-01）**: Rust 版の `query` は KEY ロックを取っており（`rust/server.rs`）、この設計に未対応である。テスト（`#[ignore]`）で追跡する。
+**`query` は `WithKeyLock` を取らない（QRY-LCK-01、設計判断）**: `query` は、空結果ではなく明示エラーを返す（空結果では「データが無い」のか「ゴミ箱に入っている」のかをユーザーが区別できないため）。`query` は読み取り専用パスであり、KEY 単位ロックは書き込み系操作の排他にだけ用いる（§4.2 / §4.3）。KEY ロックで直列化すると、長い `sync_documents`（Embedding API の待機を含む）の間、同じ KEY への `query` が待たされ、NFR-01（同時クエリ）を損なう。ゴミ箱状態の判定と検索対象チャンクの取得は、**単一の読み取り**（検索対象取得の SQL が `keys.trashed_at IS NULL` を条件に含める、または同一の読み取りトランザクション内で判定する）で行う。これにより、判定とチャンク取得の間に `trash_index` が割り込む競合ウィンドウは生じず、読み取りロックも要らない（旧設計は、この競合を一時的な表示ラグとして許容していた。今回、ウィンドウを塞ぐ方式に確定した）。**実装状況（2026-12-02）**: Rust 版の `query` は KEY ロックを取らず、判定とチャンクの取得を、同一の読み取りトランザクション（`store::query_chunks`）で行う。
 
 ## 6. 検索パイプライン詳細
 
@@ -836,11 +836,11 @@ fine-tuning は最小限とする（PHIL-01）。
 ### 7.2 URL コンテンツ取得（Fetcher）
 
 - 取得のタイムアウトは 30s（`fetcher.timeout_seconds`）
-- リダイレクトは最大 5 回まで許可する（超えたら失敗。リダイレクト先も、プライベート IP 宛の検証を行う）。**実装状況（2026-12-01）**: 実装は、4 回までのリダイレクトで成功し、5 回目で失敗する（`rust/network.rs` が最初の URL も数えるため）。設計の 5 回に合わせて直す対象である
+- リダイレクトは最大 5 回まで許可する（超えたら失敗。リダイレクト先も、プライベート IP 宛の検証を行う）。**実装状況（2026-12-02）**: 5 回まで成功し、6 回目で失敗する（テスト `redirects_are_followed_up_to_five_times`）
 - `Content-Type` が `text/` 系以外はエラーとしてスキップ（`Content-Type` ヘッダが無い応答の扱いは未決。現状は検査せず通す）
 - 取得後に SHA-256 を算出し、hash フィールドとして扱う（クライアント提供 hash は `content` 指定時のみ）
 - 本文の上限は 10 MiB（超えたら失敗。DOC-02）
-- 本文は UTF-8 のみとし、charset 指定は参照しない。不正な UTF-8 は、置換せず、失敗として報告する（DOC-01）。**実装状況（2026-12-01）: 未対応**（現状は `from_utf8_lossy` で、不正なバイトを黙って置換する。`rust/network.rs`）
+- 本文は UTF-8 のみとし、charset 指定は参照しない。不正な UTF-8 は、置換せず、失敗として報告する（DOC-01）。**実装状況（2026-12-02）**: url 取得と `local_path` の両方で、不正な UTF-8 は、失敗として報告する（`rust/network.rs` の `utf8_body`。テスト `invalid_utf8_body_is_reported_as_a_failure_not_replaced`）
 
 **SSRF 対策**: 本サーバーは内部ネットワークへの配備を前提とするため、プライベート IP へのリクエストをブロックする。
 
@@ -874,7 +874,7 @@ SELECT key, trashed_at FROM keys WHERE trashed_at IS NOT NULL ORDER BY trashed_a
 
 上記で取得した KEY のうち、`trashed_at` から `trash.retention_days`（デフォルト 3 日）以上経過したもの（`trashed_at` ≦ 現在時刻 − 保持期間）を、KEY ごとに `WithKeyLock` + `IsTrashed` 再確認（§4.6 TOCTOU 対策）+ `DeleteKey` で物理削除する。対象 KEY のすべての records・chunks・embeddings・series_keys を削除後、`keys` レコードも削除する。シーケンスは §5.6 参照。
 
-**監査記録**: 自動最終処分の記録は、運用ログ（INFO レベル。Go 参照実装は `slog.Info`）のみとし、DB への監査テーブルは設けない（§5.6 設計判断）。**実装状況（2026-12-01）**: Rust 版は、INFO ログを 1 件も出しておらず、TRS-07 と NFR-06 に未対応である。テストで追跡する。
+**監査記録**: 自動最終処分の記録は、運用ログ（INFO レベル。Go 参照実装は `slog.Info`）のみとし、DB への監査テーブルは設けない（§5.6 設計判断）。**実装状況（2026-12-02）**: Rust 版は、自動最終処分と削除予約の回収を、対象 KEY・実行日時（`executed_at`）つきの INFO ログに残す。初期化・登録・同期の完了も INFO ログに出す（TRS-07、NFR-06。テスト `final_disposal_of_a_trashed_key_is_logged_with_key_and_time` ほか）
 
 ### 8.3 series 廃棄ポリシー（解決済み — 削除予約 + 起動時スイープ）
 
@@ -932,7 +932,7 @@ feature ブランチ運用ではブランチ削除後も series が残存し続�
 > - `bm25.b`（省略時 0.75。0 は有効な値として扱う）
 > - `fetcher.allow_private`（省略時 false）
 >
-> **実装状況（2026-12-01）**: 現状の Rust 版は、`bm25.b` と `fetcher.allow_private` を省略できるが、`bm25.b` に 0 を指定すると 0.75 になる。`trash` セクションは必須で、省略すると起動に失敗する（`retention_days` に既定値がない）。上記の設計に合わせて直す対象である。
+> **実装状況（2026-12-01）**: 現状の Rust 版は、`bm25.b` と `fetcher.allow_private` を省略できるが、`bm25.b` に 0 を指定すると 0.75 になる。`trash` セクションは、省略でき、省略した項目は既定値（`retention_days: 3` / `interval_seconds: 3600`）になる（2026-12-02 に対応。テスト `trash_section_is_optional_with_documented_defaults`）。`bm25.b` の 0 の扱いは、別の担当で直す対象である。
 
 ### 9.2 設定ファイルスキーマ
 

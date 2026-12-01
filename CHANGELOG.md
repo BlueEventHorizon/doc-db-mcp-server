@@ -31,7 +31,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   現状の実装と食い違っていた記述だけを直した（`rerank.factor` が使われないこと、`warnings` の説明、
   `retention_days` の既定、KEY が無い／ゴミ箱状態のときの SKILL の終了コード 3 の説明など）。
 
+- **`query` は、同じ KEY の `sync_documents` / `upsert_documents` の完了を待たなくなった**（QRY-LCK-01）。
+  以前は KEY ロックを取り、長い同期（Embedding API の待機を含む）の間、同じ KEY への `query` が止まっていた。
+  ゴミ箱状態の判定とチャンクの取得は、同一の読み取りトランザクションで行う。
+- **`trash` セクションを省略できるようにした**（TRS-06）。省略した項目は、`retention_days: 3` /
+  `interval_seconds: 3600` になる。以前は省略すると起動に失敗した。
+
 ### Fixed
+
+- **自動最終処分・削除予約の回収を、運用ログ（INFO）に残すようにした**（TRS-07、NFR-06）。対象 KEY と実行日時
+  （`executed_at`）を含む。初期化・文書の登録・同期ジョブの終了・起動と停止も、INFO ログに出す。
+  以前は INFO ログを 1 件も出していなかった。
+- **不正な UTF-8 の本文を、黙って置換せず、失敗として報告するようにした**（DOC-01）。`url` 取得と `local_path`
+  の両方。以前は不正なバイトを置換文字に変えて取り込んでいた。
+- **リダイレクトを、設計どおり 5 回まで許可するようにした**（DOC-02）。以前は 4 回まで成功し、5 回目で失敗していた。
+- **`get_sync_status` の `errors` を、エラーがないときも空の配列で返すようにした**（SYN-06）。
+  以前は、空のときにキーごと省略していた。
 
 - **LaunchAgent のラベルが `com.local.doc-db` でない環境での `make server-*` の失敗を、README と手順書で案内した**
   （Issue #15）。既定ラベルが例示名の `com.local.doc-db` のため、別のラベルで登録していると
