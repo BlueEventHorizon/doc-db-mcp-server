@@ -176,13 +176,13 @@ pub async fn run(
         Mode::All | Mode::Rerank => {
             // APP-001 ALL-01: emb と lex は各 top 件、grep は literals に一致した全件を合算する。
             // 合算後に top で切ると、上位を占める 1 文書が他の文書を押し出して取りこぼす。
-            let emb_end = emb_rank
+            let emb_positive: Vec<usize> = emb_rank
                 .iter()
-                .take(top)
-                .take_while(|&&index| emb[index] > 0.0)
-                .count();
-            set_origins(&mut origins, &emb_rank[..emb_end], "emb");
-            set_origins(&mut origins, &lex_rank[..lex_rank.len().min(top)], "lex");
+                .copied()
+                .take_while(|&index| emb[index] > 0.0)
+                .collect();
+            set_origins(&mut origins, &pool(&emb_positive, &chunks, top), "emb");
+            set_origins(&mut origins, &pool(&lex_rank, &chunks, top), "lex");
             set_origins(&mut origins, &grep_rank, "grep");
             let mut order: Vec<_> = (0..chunks.len())
                 .filter(|&i| !origins[i].is_empty())
@@ -268,6 +268,25 @@ pub async fn run(
     })
 }
 
+/// 1 つの検索方法の順位から、候補にするチャンクを選ぶ（ALL-01）。
+/// チャンクの上位 `top` 件に加えて、文書の順位が上位 `top` 件に入る文書は、
+/// その文書の最も順位の高いチャンクを候補に含める。
+/// チャンクの順位だけで切ると、チャンクを多数持つ文書が上位を占め、
+/// 文書順位では上位の他の文書が押し出されて、取りこぼすため。
+fn pool(order: &[usize], chunks: &[Chunk], top: usize) -> Vec<usize> {
+    let mut documents = std::collections::HashSet::new();
+    let mut selected = Vec::new();
+    for (place, &index) in order.iter().enumerate() {
+        let first_of_document = documents.insert(chunks[index].path.as_str());
+        if place < top || (first_of_document && documents.len() <= top) {
+            selected.push(index);
+        } else if documents.len() > top {
+            break;
+        }
+    }
+    selected
+}
+
 fn set_origins(origins: &mut [Vec<&'static str>], order: &[usize], signal: &'static str) {
     for &index in order {
         origins[index].push(signal);
@@ -328,6 +347,35 @@ static TOKENS: LazyLock<Regex> = LazyLock::new(|| {
 });
 static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[a-z]+-[0-9]+").expect("固定 ID 式"));
 
+/// BM25 に使う語を、正規化済みの質問から作る（LEX-01）。
+/// ASCII の語（ID・英数字）はそのまま、日本語など非 ASCII の連続は、
+/// 文字・数字だけの区間に分けて、隣り合う 2 文字（bi-gram）にする。
+/// 日本語は語の区切りがなく、連続を 1 語にすると、文章の質問が本文に一致しないため。
+/// 区間が 2 文字以下なら、その区間をそのまま 1 語にする。重複する語は 1 つにまとめる。
+fn lex_terms(query: &str) -> Vec<String> {
+    let mut terms: Vec<String> = Vec::new();
+    for token in TOKENS.find_iter(query).map(|item| item.as_str()) {
+        if token.is_ascii() {
+            terms.push(token.to_owned());
+            continue;
+        }
+        for run in token
+            .split(|character: char| !character.is_alphanumeric())
+            .filter(|run| !run.is_empty())
+        {
+            let characters: Vec<char> = run.chars().collect();
+            if characters.len() <= 2 {
+                terms.push(run.to_owned());
+            } else {
+                terms.extend(characters.windows(2).map(|pair| pair.iter().collect()));
+            }
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    terms.retain(|term| seen.insert(term.clone()));
+    terms
+}
+
 fn normalize(value: &str) -> String {
     value
         .nfkc()
@@ -372,7 +420,8 @@ fn lexical_scores(
         }
     }
     if need_lex {
-        let terms: Vec<_> = TOKENS.find_iter(&query).map(|item| item.as_str()).collect();
+        let terms = lex_terms(&query);
+        let terms: Vec<_> = terms.iter().map(String::as_str).collect();
         if terms.is_empty() {
             return (lex, grep);
         }
@@ -403,4 +452,91 @@ fn lexical_scores(
         }
     }
     (lex, grep)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn terms(query: &str) -> Vec<String> {
+        lex_terms(&normalize(query))
+    }
+
+    fn chunk(path: &str, text: &str) -> Chunk {
+        Chunk {
+            path: path.to_owned(),
+            heading_path: String::new(),
+            text: text.to_owned(),
+            vector: Vec::new(),
+            series_keys: None,
+        }
+    }
+
+    // LEX-01: 日本語の文章は、隣り合う 2 文字の語に分かれる。
+    #[test]
+    fn japanese_sentence_is_split_into_bigrams() {
+        let terms = terms("名刺の登録方法");
+        for expected in ["名刺", "刺の", "の登", "登録", "録方", "方法"] {
+            assert!(
+                terms.contains(&expected.to_owned()),
+                "{expected} がない: {terms:?}"
+            );
+        }
+        assert!(!terms.contains(&"名刺の登録方法".to_owned()));
+    }
+
+    // LEX-01: ASCII の ID・英数字は、日本語が続いても独立した語になる。
+    #[test]
+    fn ascii_ids_stay_whole_next_to_japanese() {
+        let terms = terms("APP-001の要件とdocdb_client.pyの使い方");
+        for expected in ["app-001", "docdb_client", "py", "要件", "使い", "い方"] {
+            assert!(
+                terms.contains(&expected.to_owned()),
+                "{expected} がない: {terms:?}"
+            );
+        }
+    }
+
+    // LEX-01: 2 文字以下の区間はそのまま 1 語。句読点は語の区切りになり、語に含まれない。
+    #[test]
+    fn short_runs_are_kept_and_punctuation_breaks_runs() {
+        assert_eq!(terms("猫"), vec!["猫"]);
+        assert_eq!(terms("名刺"), vec!["名刺"]);
+        let terms = terms("名刺、登録。");
+        assert_eq!(terms, vec!["名刺", "登録"]);
+    }
+
+    // LEX-01: 同じ語は 1 つにまとめる（質問の中の繰り返しで点数が膨らまない）。
+    #[test]
+    fn repeated_terms_are_counted_once() {
+        assert_eq!(terms("登録登録登録"), vec!["登録", "録登"]);
+    }
+
+    // ALL-01: チャンクの上位 top 件に加えて、文書の順位が上位 top 件に入る文書は、最良のチャンクを含める。
+    #[test]
+    fn pool_keeps_best_chunk_of_each_top_document() {
+        // 文書 a が上位を占め、文書 b・c は 4 番目以降。
+        let chunks = vec![
+            chunk("a", "1"),
+            chunk("a", "2"),
+            chunk("a", "3"),
+            chunk("b", "4"),
+            chunk("b", "5"),
+            chunk("c", "6"),
+            chunk("d", "7"),
+        ];
+        let order: Vec<usize> = (0..chunks.len()).collect();
+        // top=2: チャンク順位の上位 2 件（0, 1）と、文書順位の上位 2 文書（a, b）の最良チャンク（0, 3）。
+        assert_eq!(pool(&order, &chunks, 2), vec![0, 1, 3]);
+        // top=3: チャンク上位 3 件（0, 1, 2）と、文書 a・b・c の最良チャンク（0, 3, 5）。
+        assert_eq!(pool(&order, &chunks, 3), vec![0, 1, 2, 3, 5]);
+    }
+
+    // ALL-01: 文書が top 件に満たなければ、すべてのチャンクが対象。空の順位は空。
+    #[test]
+    fn pool_handles_short_and_empty_rankings() {
+        let chunks = vec![chunk("a", "1"), chunk("a", "2")];
+        assert_eq!(pool(&[0, 1], &chunks, 10), vec![0, 1]);
+        assert!(pool(&[], &chunks, 10).is_empty());
+    }
 }

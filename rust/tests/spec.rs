@@ -1605,3 +1605,54 @@ async fn shutdown_marks_a_running_sync_job_failed() {
     env.gate.add_permits(1);
     env.finish().await;
 }
+
+// ---- 日本語の文章の質問（QLT-01 / LEX-01）と、文書単位の候補（ALL-01） ----
+
+/// QLT-01 ①・LEX-01: 助詞を含む日本語の文章で質問しても、BM25（lex）が、
+/// 質問の語を含む本文に当たる。文章全体が本文にそのまま入っている必要はない。
+#[tokio::test]
+async fn japanese_sentence_query_reaches_documents_through_lex() {
+    let chunks = vec![
+        chunk(
+            "j1",
+            "名刺をカメラで撮影して、連絡先に登録する機能の仕様。",
+            [0.0, 1.0, 0.0],
+        ),
+        chunk(
+            "j2",
+            "設定画面で、連絡先の並び替え条件を選ぶ。",
+            [0.0, 1.0, 0.0],
+        ),
+        chunk("j3", "電話番号の国際形式の扱い。", [0.0, 1.0, 0.0]),
+    ];
+    let result = run_search(chunks, "名刺を登録する方法を知りたい", "lex", 10, &[]).await;
+    let paths = paths_of(&result);
+    assert_eq!(paths.first().map(String::as_str), Some("j1"), "{result}");
+    assert!(!paths.contains(&"j3".to_owned()), "{result}");
+    assert_eq!(hit(&result, "j1")["origin_signals"], json!(["lex"]));
+}
+
+/// ALL-01: 候補は、各検索方法のチャンクの上位 top_n 件に加えて、
+/// 文書の順位が上位 top_n 件に入る文書の最良のチャンクを含む。
+/// 上位の文書がチャンクを多数持っていても、次の文書が押し出されない。
+#[tokio::test]
+async fn all_includes_best_chunk_of_each_top_document() {
+    // 質問の Embedding は [1,0,0]。文書 a は 3 チャンクとも類似度 1.0。b が 0.707、c が 0.447、d が 0.196。
+    let chunks = vec![
+        chunk("a", "zzz", [1.0, 0.0, 0.0]),
+        chunk("a", "zzz", [1.0, 0.0, 0.0]),
+        chunk("a", "zzz", [1.0, 0.0, 0.0]),
+        chunk("b", "zzz", [1.0, 1.0, 0.0]),
+        chunk("b", "zzz", [1.0, 1.0, 0.0]),
+        chunk("c", "zzz", [1.0, 2.0, 0.0]),
+        chunk("d", "zzz", [1.0, 5.0, 0.0]),
+    ];
+    let result = run_search(chunks, "needle", "all", 2, &[]).await;
+    let paths = paths_of(&result);
+    // チャンク順位の上位 2 件は a の 2 件。文書順位の上位 2 文書は a と b。
+    assert_eq!(paths.iter().filter(|p| *p == "a").count(), 2, "{result}");
+    assert_eq!(paths.iter().filter(|p| *p == "b").count(), 1, "{result}");
+    assert!(!paths.contains(&"c".to_owned()), "{result}");
+    assert!(!paths.contains(&"d".to_owned()), "{result}");
+    assert_eq!(hit(&result, "b")["origin_signals"], json!(["emb"]));
+}
