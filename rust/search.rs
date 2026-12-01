@@ -93,7 +93,7 @@ pub async fn run(
     let chunks = Arc::new(chunks);
     let lexical_chunks = chunks.clone();
     let lexical_query = query.clone();
-    let (k1, b) = (cfg.k1, if cfg.b == 0.0 { 0.75 } else { cfg.b });
+    let (k1, b) = (cfg.k1, cfg.b);
     let lexical = tokio::task::spawn_blocking(move || {
         lexical_scores(&lexical_chunks, &lexical_query, mode, k1, b, &literals, top)
     });
@@ -108,7 +108,21 @@ pub async fn run(
     };
     let (lexical, embedding) = tokio::join!(lexical, embedding);
     let (lex, grep) = lexical?;
-    let embedding = embedding?;
+    // QRY-DEG-01: all / rerank は、質問の Embedding に失敗しても、エラーにせず、
+    // lex と grep だけで候補を返す（取りこぼしを避ける）。品質の低下は warnings で知らせる。
+    // emb / hybrid は、従来どおりエラーにする。
+    let mut warnings = Vec::new();
+    let embedding = match embedding {
+        Ok(vector) => vector,
+        Err(error) if matches!(mode, Mode::All | Mode::Rerank) => {
+            tracing::warn!(%error, "質問の Embedding に失敗したため、lex と grep だけで検索します");
+            warnings.push(format!(
+                "embedding failed, results are lex and grep only: {error}"
+            ));
+            None
+        }
+        Err(error) => return Err(error),
+    };
     let embedding_chunks = chunks.clone();
     let emb = tokio::task::spawn_blocking(move || match embedding {
         Some(vector) => embedding_chunks
@@ -134,7 +148,6 @@ pub async fn run(
     let grep_rank = rank(&grep, true);
     let mut origins = vec![Vec::new(); chunks.len()];
     let mut rrf = vec![0.0; chunks.len()];
-    let mut warnings = Vec::new();
     let mut order = match mode {
         Mode::Emb => {
             set_origins(&mut origins, &emb_rank, "emb");

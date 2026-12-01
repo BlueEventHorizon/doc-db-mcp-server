@@ -52,8 +52,13 @@ pub struct Chunker {
 #[serde(deny_unknown_fields)]
 pub struct Bm25 {
     pub k1: f64,
-    #[serde(default)]
+    /// 文書長の正規化。0〜1。省略時は 0.75（0 は有効な値で、長さの正規化をしない）。
+    #[serde(default = "default_bm25_b")]
     pub b: f64,
+}
+
+fn default_bm25_b() -> f64 {
+    0.75
 }
 
 #[derive(Deserialize)]

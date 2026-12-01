@@ -811,37 +811,63 @@ async fn hybrid_falls_back_to_emb_when_lex_hardly_hits() {
     assert_eq!(result["stage_stats"]["lex_candidates"], 0);
 }
 
-/// DES §6.2 / 設定（`bm25.b` は 0〜1）: b は文書長の正規化の強さ。0.5 と 0.75 と 1.0 では点が変わる（設定が効く）。
-///
-/// 【現状の記録。仕様どおりではない】0 は設定として許される（`config.rs` の検証は 0〜1）のに、
-/// 実装は 0 を「未指定」とみなして 0.75 にする（`search.rs` の `if cfg.b == 0.0 { 0.75 }`）。
-/// 仕様の読み方では b=0 は「長さを正規化しない」になる。直すときは、このテストの b=0 の行を更新する。
+/// 設定 `bm25.b`（0〜1）は、そのとおりに効く。0 は有効な値で、文書の長さを正規化しない（LEX-01）。
+/// 省略時の既定は 0.75。
 #[tokio::test]
-async fn bm25_b_is_honored_but_zero_currently_becomes_the_default() {
+async fn bm25_b_is_honored_including_zero() {
     let chunks = || {
         vec![
             chunk("s", "needle", [1.0, 0.0, 0.0]),
             chunk("l", "needle x x x x x x x x x x x x x x", [1.0, 0.0, 0.0]),
         ]
     };
-    let long_lex = |result: &Value| hit(result, "l")["score_breakdown"]["lex"].as_f64().unwrap();
+    let lex_of = |result: &Value, path: &str| {
+        hit(result, path)["score_breakdown"]["lex"]
+            .as_f64()
+            .unwrap()
+    };
     let mut scores = Vec::new();
     for b in [0.75, 0.0, 0.5, 1.0] {
         let result = run_search_with(chunks(), "needle", "lex", 10, &[], move |cfg| {
             cfg.bm25.b = b;
         })
         .await;
-        scores.push(long_lex(&result));
+        if b == 0.0 {
+            assert_eq!(
+                lex_of(&result, "s"),
+                lex_of(&result, "l"),
+                "b=0 は長さを正規化しないので、同じ出現数なら同じ点になる"
+            );
+        } else {
+            assert!(
+                lex_of(&result, "s") > lex_of(&result, "l"),
+                "b>0 は短い本文が有利"
+            );
+        }
+        scores.push(lex_of(&result, "l"));
     }
     let [default, zero, half, one] = scores[..] else {
         unreachable!()
     };
-    assert_eq!(
-        zero, default,
-        "現状: b=0 は 0.75 として扱われる（仕様とは異なる）"
-    );
-    assert_ne!(half, default, "b=0.5 は 0.75 と違う点になる（設定が効く）");
-    assert_ne!(one, default, "b=1.0 は 0.75 と違う点になる（設定が効く）");
+    assert_ne!(zero, default, "b=0 は 0.75 と違う点になる");
+    assert_ne!(half, default, "b=0.5 は 0.75 と違う点になる");
+    assert_ne!(one, default, "b=1.0 は 0.75 と違う点になる");
+}
+
+/// `bm25.b` を省略した設定は、既定の 0.75 になる。
+#[test]
+fn bm25_b_defaults_to_075_when_omitted() {
+    let yaml = example_yaml();
+    assert!(yaml.contains("  b: 0.75"));
+    let omitted: String = yaml
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("b:"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let config = parse_yaml(&omitted).unwrap();
+    assert_eq!(config.bm25.b, 0.75);
+    let zero = parse_yaml(&yaml.replace("  b: 0.75", "  b: 0")).unwrap();
+    assert_eq!(zero.bm25.b, 0.0);
 }
 
 // ---- URL 取得と local_path（外部ネットワークには出ない。接続先は 127.0.0.1 のテスト用サーバー） ----
@@ -1701,4 +1727,92 @@ async fn general_words_are_not_grepped_automatically() {
     let chunks = vec![chunk("a.md", "CSV の取り込み", [0.0, 1.0, 0.0])];
     let result = run_search(chunks, "CSV について", "all", 10, &[]).await;
     assert_eq!(hit(&result, "a.md")["origin_signals"], json!(["lex"]));
+}
+
+// ---- Embedding 失敗時の縮退（QRY-DEG-01） ----
+
+/// 質問の Embedding が常に失敗する（HTTP 500）mock で、search::run を直接呼ぶ。
+async fn try_search_embedding_down(
+    chunks: Vec<Chunk>,
+    query: &str,
+    mode: &str,
+    literals: &[&str],
+) -> anyhow::Result<Value> {
+    let mut cfg =
+        Config::parse(include_bytes!("../../doc-db.yaml.example"), Path::new("/")).unwrap();
+    cfg.embedding.dim = 3;
+    let mock = Router::new().route(
+        "/embeddings",
+        post(|| async { (StatusCode::INTERNAL_SERVER_ERROR, "down") }),
+    );
+    let (url, task) = bind(mock).await;
+    let api = OpenAi::mock(&cfg, url).unwrap();
+    let result = search::run(
+        chunks,
+        query.to_owned(),
+        Mode::parse(mode).unwrap(),
+        10,
+        literals
+            .iter()
+            .map(|literal| (*literal).to_owned())
+            .collect(),
+        &cfg.bm25,
+        &api,
+    )
+    .await;
+    task.abort();
+    result.map(|result| serde_json::to_value(&result).unwrap())
+}
+
+/// QRY-DEG-01: all / rerank は、質問の Embedding に失敗しても、エラーにせず、lex と grep だけで候補を返す。
+/// 品質の低下は warnings で知らせる。
+#[tokio::test]
+async fn all_degrades_to_lex_and_grep_when_embedding_fails() {
+    let chunks = || {
+        vec![
+            chunk("a.md", "needle の説明", [1.0, 0.0, 0.0]),
+            chunk("b.md", "別の内容", [1.0, 0.0, 0.0]),
+        ]
+    };
+    for mode in ["all", "rerank"] {
+        let result = try_search_embedding_down(chunks(), "needle", mode, &["別の"])
+            .await
+            .unwrap_or_else(|error| panic!("{mode} はエラーにならない: {error:#}"));
+        assert_eq!(hit(&result, "a.md")["origin_signals"], json!(["lex"]));
+        assert_eq!(hit(&result, "b.md")["origin_signals"], json!(["grep"]));
+        assert_eq!(result["stage_stats"]["emb_candidates"], 0, "{result}");
+        let warnings = result["warnings"].as_array().unwrap();
+        assert!(
+            warnings.iter().any(|warning| warning
+                .as_str()
+                .unwrap()
+                .starts_with("embedding failed, results are lex and grep only: ")),
+            "{result}"
+        );
+    }
+}
+
+/// QRY-DEG-01: emb / hybrid は、質問の Embedding に失敗したら、従来どおりエラーにする（EMBEDDING_FAILED）。
+/// lex / grep は、Embedding を使わないので、影響を受けない。
+#[tokio::test]
+async fn emb_and_hybrid_still_fail_when_embedding_fails() {
+    let chunks = || vec![chunk("a.md", "needle", [1.0, 0.0, 0.0])];
+    for mode in ["emb", "hybrid"] {
+        let error = try_search_embedding_down(chunks(), "needle", mode, &[])
+            .await
+            .expect_err(&format!("{mode} はエラーになる"));
+        assert!(
+            error
+                .chain()
+                .any(|cause| cause.is::<network::EmbeddingFailed>()),
+            "{mode}: {error:#}"
+        );
+    }
+    for mode in ["lex", "grep"] {
+        let result = try_search_embedding_down(chunks(), "needle", mode, &[])
+            .await
+            .unwrap();
+        assert_eq!(paths_of(&result), ["a.md"]);
+        assert!(result.get("warnings").is_none(), "{result}");
+    }
 }
