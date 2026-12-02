@@ -45,15 +45,25 @@ impl LogBuffer {
     }
 }
 
-/// 現在のスレッド（`#[tokio::test]` は current_thread）の tracing を、INFO 以上で捕捉する。
-fn capture_logs() -> (LogBuffer, tracing::subscriber::DefaultGuard) {
-    let buffer = LogBuffer::default();
-    let subscriber = tracing_subscriber::fmt()
-        .with_ansi(false)
-        .with_max_level(tracing::Level::INFO)
-        .with_writer(buffer.clone())
-        .finish();
-    (buffer, tracing::subscriber::set_default(subscriber))
+static LOGS: std::sync::OnceLock<LogBuffer> = std::sync::OnceLock::new();
+
+/// テストバイナリ全体で 1 つの subscriber を、最初に 1 回だけ、グローバルに入れて、INFO 以上を捕捉する。
+/// テストごとにスレッド単位で差し替えると、ほかのテストが同時に出すログで、tracing の出力の有効・無効の
+/// 判定（グローバルにキャッシュされる）が揺れ、ときどき行が捕捉できなくなる（不安定になる）。
+/// すべてのテストのログが 1 つの buffer に入るので、各テストは、そのテスト固有の語（KEY 名・job_id・DB のパス）で
+/// 行を探す。
+fn capture_logs() -> (LogBuffer, ()) {
+    let buffer = LOGS.get_or_init(|| {
+        let buffer = LogBuffer::default();
+        let subscriber = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_max_level(tracing::Level::INFO)
+            .with_writer(buffer.clone())
+            .finish();
+        let _ = tracing::subscriber::set_global_default(subscriber);
+        buffer
+    });
+    (buffer.clone(), ())
 }
 
 // ---- query はロックを待たない（QRY-LCK-01、設計 §5.3 / §5.7 / §4.6） ----
@@ -138,22 +148,22 @@ async fn query_reads_key_state_and_chunks_in_one_snapshot() {
 async fn final_disposal_of_a_trashed_key_is_logged_with_key_and_time() {
     let (logs, _guard) = capture_logs();
     let mut env = Env::new().await;
-    for key in ["gone", "kept"] {
+    for key in ["dispose-gone", "dispose-kept"] {
         env.upsert(key, "main", json!([doc("a.md", &format!("{key} body"))]))
             .await;
         env.mcp.tool("trash_index", json!({"key":key})).await;
     }
-    env.exec("UPDATE keys SET trashed_at='2000-01-01T00:00:00Z' WHERE key='gone'");
+    env.exec("UPDATE keys SET trashed_at='2000-01-01T00:00:00Z' WHERE key='dispose-gone'");
 
     env.server.sweep(true).await;
 
-    let line = logs.info_line(&["最終処分", "key=gone"]);
+    let line = logs.info_line(&["最終処分", "key=dispose-gone"]);
     assert!(line.contains("executed_at="), "{line}");
     assert!(
         logs.text()
             .lines()
             .filter(|line| line.contains("最終処分"))
-            .all(|line| !line.contains("key=kept")),
+            .all(|line| !line.contains("key=dispose-kept")),
         "保持期間内の KEY は処分していない:\n{}",
         logs.text()
     );
@@ -166,12 +176,12 @@ async fn final_disposal_of_a_trashed_key_is_logged_with_key_and_time() {
 async fn reservation_sweep_is_logged_with_key_and_time() {
     let (logs, _guard) = capture_logs();
     let mut env = Env::new().await;
-    env.upsert("test", "main", json!([doc("a.md", "a body")]))
+    env.upsert("sweeplog", "main", json!([doc("a.md", "a body")]))
         .await;
     env.mcp
         .tool(
             "schedule_delete_series",
-            json!({"key":"test","series":"main"}),
+            json!({"key":"sweeplog","series":"main"}),
         )
         .await;
     env.expire_reservations();
@@ -179,7 +189,7 @@ async fn reservation_sweep_is_logged_with_key_and_time() {
     env.server.sweep(false).await;
 
     assert_eq!(env.records_with("a body"), 0);
-    let line = logs.info_line(&["削除予約", "key=test", "series=main"]);
+    let line = logs.info_line(&["削除予約", "key=sweeplog", "series=main"]);
     assert!(line.contains("executed_at="), "{line}");
     env.finish().await;
 }
@@ -190,23 +200,23 @@ async fn reservation_sweep_is_logged_with_key_and_time() {
 async fn processing_status_is_logged_for_startup_upsert_and_sync() {
     let (logs, _guard) = capture_logs();
     let mut env = Env::new().await;
-    logs.info_line(&["初期化"]);
+    logs.info_line(&["初期化", &env.db.to_string_lossy()]);
 
-    env.upsert("test", "main", json!([doc("a.md", "a body")]))
+    env.upsert("statuslog", "main", json!([doc("a.md", "a body")]))
         .await;
-    let line = logs.info_line(&["登録", "key=test", "series=main"]);
+    let line = logs.info_line(&["登録", "key=statuslog", "series=main"]);
     assert!(line.contains("processed=1"), "{line}");
 
     let job = env
         .mcp
         .tool(
             "sync_documents",
-            json!({"key":"test","series":"branch","documents":[doc("a.md","a body"),doc("b.md","b body")]}),
+            json!({"key":"statuslog","series":"branch","documents":[doc("a.md","a body"),doc("b.md","b body")]}),
         )
         .await;
     let job_id = job["job_id"].as_str().unwrap().to_owned();
     assert_eq!(wait_job(&mut env.mcp, &job_id).await["status"], "done");
-    let line = logs.info_line(&["同期", "key=test", "series=branch", &job_id]);
+    let line = logs.info_line(&["同期", "key=statuslog", "series=branch", &job_id]);
     assert!(
         line.contains("processed=") && line.contains("skipped=") && line.contains("failed="),
         "{line}"
