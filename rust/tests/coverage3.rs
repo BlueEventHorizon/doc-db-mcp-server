@@ -349,6 +349,7 @@ async fn openai_is_used_for_embedding_and_rerank_with_the_key_and_configured_mod
         Mode::Rerank,
         10,
         Vec::new(),
+        false,
         &cfg.bm25,
         &api,
     )

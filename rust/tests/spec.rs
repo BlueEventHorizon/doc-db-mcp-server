@@ -649,6 +649,7 @@ async fn run_search_with(
             .iter()
             .map(|literal| (*literal).to_owned())
             .collect(),
+        false,
         &cfg.bm25,
         &api,
     )
@@ -1749,7 +1750,7 @@ async fn general_words_are_not_grepped_automatically() {
     assert_eq!(hit(&result, "a.md")["origin_signals"], json!(["lex"]));
 }
 
-// ---- Embedding 失敗時の縮退（QRY-DEG-01） ----
+// ---- Embedding 失敗時の縮退（QRY-DEG-01。呼び出し側が lexical_fallback を指定したときだけ） ----
 
 /// 質問の Embedding が常に失敗する（HTTP 500）mock で、search::run を直接呼ぶ。
 async fn try_search_embedding_down(
@@ -1757,6 +1758,7 @@ async fn try_search_embedding_down(
     query: &str,
     mode: &str,
     literals: &[&str],
+    lexical_fallback: bool,
 ) -> anyhow::Result<Value> {
     let mut cfg =
         Config::parse(include_bytes!("../../doc-db.yaml.example"), Path::new("/")).unwrap();
@@ -1776,6 +1778,7 @@ async fn try_search_embedding_down(
             .iter()
             .map(|literal| (*literal).to_owned())
             .collect(),
+        lexical_fallback,
         &cfg.bm25,
         &api,
     )
@@ -1784,10 +1787,10 @@ async fn try_search_embedding_down(
     result.map(|result| serde_json::to_value(&result).unwrap())
 }
 
-/// QRY-DEG-01: all / rerank は、質問の Embedding に失敗しても、エラーにせず、lex と grep だけで候補を返す。
-/// 品質の低下は warnings で知らせる。
+/// QRY-DEG-01: `lexical_fallback` を指定した all / rerank は、質問の Embedding に失敗しても、
+/// エラーにせず、lex と grep だけで候補を返す。品質の低下は warnings で知らせる。
 #[tokio::test]
-async fn all_degrades_to_lex_and_grep_when_embedding_fails() {
+async fn all_degrades_to_lex_and_grep_when_embedding_fails_and_fallback_is_requested() {
     let chunks = || {
         vec![
             chunk("a.md", "needle の説明", [1.0, 0.0, 0.0]),
@@ -1795,7 +1798,7 @@ async fn all_degrades_to_lex_and_grep_when_embedding_fails() {
         ]
     };
     for mode in ["all", "rerank"] {
-        let result = try_search_embedding_down(chunks(), "needle", mode, &["別の"])
+        let result = try_search_embedding_down(chunks(), "needle", mode, &["別の"], true)
             .await
             .unwrap_or_else(|error| panic!("{mode} はエラーにならない: {error:#}"));
         assert_eq!(hit(&result, "a.md")["origin_signals"], json!(["lex"]));
@@ -1812,24 +1815,34 @@ async fn all_degrades_to_lex_and_grep_when_embedding_fails() {
     }
 }
 
-/// QRY-DEG-01: emb / hybrid は、質問の Embedding に失敗したら、従来どおりエラーにする（EMBEDDING_FAILED）。
-/// lex / grep は、Embedding を使わないので、影響を受けない。
+/// QRY-DEG-01 / ERR-01: `lexical_fallback` を指定しなければ（既定）、質問の Embedding に失敗した
+/// all / rerank / emb / hybrid は、エラー（EMBEDDING_FAILED）になる。doc-link のように、このエラーで
+/// 別の検索へ切り替える呼び出し側が、OpenAI の失敗を見落とさないため。
+/// emb / hybrid は、`lexical_fallback` を指定しても、エラーになる。lex / grep は、Embedding を使わないので、影響を受けない。
 #[tokio::test]
-async fn emb_and_hybrid_still_fail_when_embedding_fails() {
+async fn embedding_failure_is_an_error_unless_lexical_fallback_is_requested() {
     let chunks = || vec![chunk("a.md", "needle", [1.0, 0.0, 0.0])];
-    for mode in ["emb", "hybrid"] {
-        let error = try_search_embedding_down(chunks(), "needle", mode, &[])
+    let is_embedding_failed = |error: &anyhow::Error| {
+        error
+            .chain()
+            .any(|cause| cause.is::<network::EmbeddingFailed>())
+    };
+    for mode in ["all", "rerank", "emb", "hybrid"] {
+        let error = try_search_embedding_down(chunks(), "needle", mode, &[], false)
             .await
-            .expect_err(&format!("{mode} はエラーになる"));
-        assert!(
-            error
-                .chain()
-                .any(|cause| cause.is::<network::EmbeddingFailed>()),
-            "{mode}: {error:#}"
-        );
+            .expect_err(&format!("{mode} は、既定ではエラーになる"));
+        assert!(is_embedding_failed(&error), "{mode}: {error:#}");
+    }
+    for mode in ["emb", "hybrid"] {
+        let error = try_search_embedding_down(chunks(), "needle", mode, &[], true)
+            .await
+            .expect_err(&format!(
+                "{mode} は、フォールバックを指定してもエラーになる"
+            ));
+        assert!(is_embedding_failed(&error), "{mode}: {error:#}");
     }
     for mode in ["lex", "grep"] {
-        let result = try_search_embedding_down(chunks(), "needle", mode, &[])
+        let result = try_search_embedding_down(chunks(), "needle", mode, &[], false)
             .await
             .unwrap();
         assert_eq!(paths_of(&result), ["a.md"]);
@@ -1887,6 +1900,7 @@ async fn run_rerank(
         Mode::Rerank,
         top,
         literals.iter().map(|item| (*item).to_owned()).collect(),
+        false,
         &cfg.bm25,
         &api,
     )

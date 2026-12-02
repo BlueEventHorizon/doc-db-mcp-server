@@ -518,7 +518,7 @@ try {
 
 silent failure 禁止方針のため、致命的でない異常は `warnings` に載せます。主なもの:
 
-- `embedding failed, results are lex and grep only: …`: Embedding に失敗し、BM25 と GREP だけの結果です (`all` / `rerank`)。
+- `embedding failed, results are lex and grep only: …`: Embedding に失敗し、BM25 と GREP だけの結果です。`query` に `lexical_fallback: true` を指定したときの `all` / `rerank` だけに出ます (既定は、`EMBEDDING_FAILED` のエラー)。
 - `rerank failed, kept merged order: …`: Rerank に失敗し、並べ替えずに合算した順序です。
 - `rerank dropped_ids=[…]`: Rerank が点を返さなかった候補・範囲外の id・不正な点です (点を得られなかった候補は、点を得た候補の後ろに並びます)。
 

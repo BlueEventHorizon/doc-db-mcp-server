@@ -28,7 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **要件定義書（APP-001）・設計書（DES-001）を改訂した**。
   目的（PUR-01/02: 日本語・英語のどんな質問でも、特殊な語を含めて、必要な文書を漏れなく引き当てる）、
   検索品質（QLT。評価セットでの文書再現率で測る）、特殊な語（SPC）、設計と実装の一致（VER）を追加し、
-  日本語の文章への語彙一致（LEX-02/03）、query のロック（QRY-LCK-01）、Embedding 失敗時の縮退（QRY-DEG-01）、
+  日本語の文章への語彙一致（LEX-02/03）、query のロック（QRY-LCK-01）、Embedding 失敗時の縮退（QRY-DEG-01。呼び出し側が選んだときだけ）、
   Rerank（RR-03/04）などを確定した。下の変更は、この改訂に実装を合わせたもの。
   README に「検索の仕組み」の節を追加した（Embedding・BM25・GREP・Rerank の役割と、質問のどこを使うか）。
   README・AI_INTEGRATION_GUIDE・`doc-db.yaml.example`・query 系 SKILL の、実装と食い違っていた記述も直した。
@@ -53,8 +53,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   一致するチャンクが `max(top_n × 3, 30)` 件を超える語は、GREP の対象から外す（`ViewModel` のように多数の文書に出る語は、
   GREP するとほぼ一般語と同じで候補があふれる。BM25 が扱う）。`literals` の語は、この制限を受けず、必ず GREP する。
   GREP は、文書パス（ファイル名）も対象にする（LEX-03）。BM25 の対象は、見出し階層パスと本文。
-- **`all` / `rerank` は、質問の Embedding に失敗しても、BM25 と GREP の結果を返すようにした**（QRY-DEG-01）。
-  `warnings` に `embedding failed, results are lex and grep only: …` を記録する。`emb` / `hybrid` は従来どおりエラー。
+- **`query` に `lexical_fallback`（省略時 false）を追加した**（QRY-DEG-01）。`true` を指定した呼び出し側の `all` / `rerank` は、
+  質問の Embedding に失敗しても、エラーにせず、BM25 と GREP の結果を返し、`warnings` に
+  `embedding failed, results are lex and grep only: …` を記録する。**既定は従来どおり `EMBEDDING_FAILED` のエラー**で、
+  doc-link のように、このエラーで別の検索へ切り替える呼び出し側の契約を変えない。`emb` / `hybrid` は、指定によらずエラー。
 - **Rerank が、`top_n × rerank.factor` 件を渡すようになった**（RR-03）。以前は `rerank.factor` が使われず、`max(top_n, 30)` 件だった。
   本文は文字数（1000 文字）で切り詰める（以前は ASCII の空白で 200 語に切るため、日本語では効かなかった）。
 - **Rerank が点を返さなかった候補・範囲外の id・不正な点を、`warnings` に記録するようにした**（RR-04。

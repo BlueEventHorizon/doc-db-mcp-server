@@ -27,6 +27,7 @@ mod coverage;
 // 曖昧だった要件を確定した内容で固定するテスト（rust/tests/ambiguity.rs）。
 mod ambiguity;
 // 対応表で未検証だった要件の確認（rust/tests/coverage3.rs）。
+mod compat;
 mod coverage3;
 
 struct Workspace(PathBuf);
@@ -549,6 +550,33 @@ async fn embedding_failure_is_coded_and_next_sync_repairs_missing_chunks() {
             .as_str()
             .unwrap()
             .contains("test-credential")
+    );
+    // doc-link が通る経路（mode=all、literals なし）も、既定では同じ識別子のエラーになる。
+    // doc-link は、この識別子で別の検索（ToC）へ切り替えるので、既定で縮退してはならない（QRY-DEG-01）。
+    let response = mcp
+        .call(
+            "query",
+            json!({"key":"test","series":"branch","query":"alpha","mode":"all","top_n":20}),
+        )
+        .await;
+    assert_eq!(
+        response["error"]["data"]["code"], "EMBEDDING_FAILED",
+        "{response}"
+    );
+    // lexical_fallback を指定した呼び出し側だけが、BM25 と grep の結果を、warnings つきで受け取る。
+    let degraded = mcp
+        .tool(
+            "query",
+            json!({"key":"test","series":"branch","query":"alpha","mode":"all","lexical_fallback":true}),
+        )
+        .await;
+    assert_eq!(degraded["results"][0]["path"], "a.md", "{degraded}");
+    assert!(
+        degraded["warnings"][0]
+            .as_str()
+            .unwrap()
+            .starts_with("embedding failed, results are lex and grep only: "),
+        "{degraded}"
     );
     // Embedding を使わない mode は、保存済みの本文を返す。
     let grep = mcp

@@ -128,17 +128,24 @@ struct QueryInput {
     /// all (既定), rerank, emb, lex, grep, hybrid のいずれか。
     #[serde(default)]
     mode: String,
-    /// 各 signal（emb・lex）が拾う候補数。省略時は 10。
-    /// all / rerank は各 signal の候補を合算して返すため、返却件数はこれを超え得る。
+    /// 各 signal（emb・lex）が拾うチャンクの上位件数。省略時（0 以下を含む）は 10。
+    /// all / rerank は、加えて、文書の順位が上位 min(top_n, 7) 件に入る文書の最良のチャンクも拾い、
+    /// 各 signal の候補を合算して返すため、返却件数はこれを超え得る。
     /// emb / lex / grep / hybrid は、この件数で打ち切る。
     #[serde(default)]
     top_n: i64,
-    /// 全文一致（grep）で探す語。固有 ID・関数名・特殊用語だけを指定する。
+    /// 全文一致（grep）で、追加で探す語。形では見分けられない固有名（日本語の固有名詞など）だけを指定する。
     /// 一般語は指定しない（ほぼ全チャンクが一致して候補が膨らむ）。
-    /// all / rerank は、ここに指定した語だけを grep する（省略時は grep しない）。
+    /// all / rerank は、質問から自動で検出した特殊な語（ID・ファイル名・識別子）と、
+    /// 質問の中の引用符で囲まれた語句も grep する。ここに指定した語は、必ず grep する。
     /// mode=grep は query 全体を grep する。
     #[serde(default)]
     literals: Vec<String>,
+    /// true のとき、all / rerank は、質問の Embedding に失敗しても、エラーにせず、
+    /// BM25 と grep の結果を返す（warnings に記録する）。省略時（false）は、従来どおり EMBEDDING_FAILED のエラー。
+    /// emb / hybrid は、この指定によらず、エラーになる。
+    #[serde(default)]
+    lexical_fallback: bool,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -728,6 +735,7 @@ impl Server {
             mode,
             top,
             input.literals,
+            input.lexical_fallback,
             &self.0.config.bm25,
             &self.0.openai,
         )
@@ -999,7 +1007,7 @@ static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
         ),
         tool::<QueryInput>(
             "query",
-            "Embedding・BM25・全文一致で候補チャンクを検索する。origin_signals で各候補の検出経路を確認できる。全文一致は literals に指定した語だけを探す。rerank は候補を LLM で並べ替える。",
+            "Embedding・BM25・全文一致で候補チャンクを検索する。origin_signals で各候補の検出経路を確認できる。全文一致は、質問から検出した特殊な語（ID・ファイル名・識別子）、引用符で囲まれた語句、literals の語を探す。rerank は候補を LLM で並べ替える。",
         ),
         tool::<EmptyInput>("list_indexes", "利用可能なインデックスを列挙する"),
         tool::<KeyInput>(

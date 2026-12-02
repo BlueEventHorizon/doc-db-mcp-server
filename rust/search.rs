@@ -82,6 +82,7 @@ pub async fn run(
     mode: Mode,
     top: usize,
     literals: Vec<String>,
+    lexical_fallback: bool,
     cfg: &config::Bm25,
     api: &OpenAi,
 ) -> Result<SearchResult> {
@@ -108,13 +109,14 @@ pub async fn run(
     };
     let (lexical, embedding) = tokio::join!(lexical, embedding);
     let (lex, grep) = lexical?;
-    // QRY-DEG-01: all / rerank は、質問の Embedding に失敗しても、エラーにせず、
-    // lex と grep だけで候補を返す（取りこぼしを避ける）。品質の低下は warnings で知らせる。
-    // emb / hybrid は、従来どおりエラーにする。
+    // QRY-DEG-01: 呼び出し側が lexical_fallback を指定したときだけ、all / rerank は、質問の Embedding に
+    // 失敗しても、エラーにせず、lex と grep だけで候補を返す（取りこぼしを避ける）。品質の低下は warnings で知らせる。
+    // 既定は従来どおりエラー（EMBEDDING_FAILED）。doc-link のように、このエラーで別の検索へ切り替える
+    // 呼び出し側が、OpenAI の失敗を見落とさないため。emb / hybrid は、指定によらずエラーにする。
     let mut warnings = Vec::new();
     let embedding = match embedding {
         Ok(vector) => vector,
-        Err(error) if matches!(mode, Mode::All | Mode::Rerank) => {
+        Err(error) if lexical_fallback && matches!(mode, Mode::All | Mode::Rerank) => {
             tracing::warn!(%error, "質問の Embedding に失敗したため、lex と grep だけで検索します");
             warnings.push(format!(
                 "embedding failed, results are lex and grep only: {error}"
