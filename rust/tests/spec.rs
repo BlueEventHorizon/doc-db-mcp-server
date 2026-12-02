@@ -1959,3 +1959,33 @@ async fn rerank_reports_dropped_ids_and_orders_unscored_candidates_last() {
         "{result}"
     );
 }
+
+/// SPC-01: 引用符で囲まれた語句は、質問を書いた側が「そのものを探す」と指定した語句として、
+/// literals を指定しなくても GREP される。ひらがなを含む語句も探せる。囲まなければ、GREP されない。
+#[tokio::test]
+async fn quoted_phrase_in_question_is_grepped_without_literals() {
+    let chunks = || {
+        vec![
+            chunk("a.md", "書き写しの誤りを防ぐ仕組み", [0.0, 1.0, 0.0]),
+            chunk("b.md", "別の内容", [0.0, 1.0, 0.0]),
+        ]
+    };
+    let quoted = run_search(chunks(), "「書き写しの誤り」を防ぐ", "all", 10, &[]).await;
+    let origins = hit(&quoted, "a.md")["origin_signals"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert!(origins.contains(&json!("grep")), "{quoted}");
+    assert!(!paths_of(&quoted).contains(&"b.md".to_owned()), "{quoted}");
+
+    // 囲まなければ、この語句は、そのものを探す指定にならない（GREP されない。
+    // ひらがなを含む語句は BM25 の語にもならないので、候補にならないこともある）。
+    let plain = run_search(chunks(), "書き写しの誤りを防ぐ", "all", 10, &[]).await;
+    for result_hit in plain["results"].as_array().unwrap() {
+        let origins = result_hit["origin_signals"].as_array().unwrap();
+        assert!(
+            !origins.contains(&json!("grep")),
+            "囲まなければ GREP されない: {plain}"
+        );
+    }
+}
