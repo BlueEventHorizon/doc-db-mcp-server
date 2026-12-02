@@ -32,6 +32,7 @@ mod coverage3;
 // 内容から決まる偽の Embedding と、それを使う現実的な検索のテスト（rust/tests/fake_embed.rs・realistic.rs）。
 mod fake_embed;
 mod realistic;
+mod strengthen;
 
 struct Workspace(PathBuf);
 
