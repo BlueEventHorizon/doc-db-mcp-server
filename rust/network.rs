@@ -105,7 +105,7 @@ impl Resolve for PublicDns {
     }
 }
 
-fn validate_target(url: &Url, allow_private: bool) -> Result<()> {
+pub(crate) fn validate_target(url: &Url, allow_private: bool) -> Result<()> {
     ensure!(
         matches!(url.scheme(), "http" | "https")
             && url.username().is_empty()
