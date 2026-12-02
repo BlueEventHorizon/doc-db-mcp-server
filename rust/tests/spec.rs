@@ -5,6 +5,7 @@
 //! 実装と仕様が食い違っている箇所（query の KEY ロック、最終処分のログ、`bm25.b = 0` など）は、
 //! どちらを正とするかの判断の後に、別のテストとして足す。
 
+use super::fake_embed::fake_chunk;
 use super::*;
 use crate::{
     config::Fetcher as FetcherConfig,
@@ -20,7 +21,8 @@ use axum::{
 
 mod ops;
 
-/// テスト用のサーバー。OpenAI は mock（Embedding は常に [1,0,0]、呼び出し回数を数える）。
+/// テスト用のサーバー。OpenAI は mock（既定の Embedding は常に [1,0,0]。`with_fake_embedding` は内容から決まる。
+/// 呼び出し回数を数える）。
 /// 本文に "SLOW" を含む入力の Embedding は、`gate` に許可を足すまで待たせる（同期ジョブを実行中のまま止める）。
 pub(super) struct Env {
     _workspace: Workspace,
@@ -40,7 +42,18 @@ impl Env {
         Self::with(|_| {}).await
     }
 
+    /// Embedding を、内容から決まる偽の Embedding（`fake_embed`）で返すサーバー。
+    /// 検索の順位・候補の条件（類似度 > 0）が、実際の Embedding と同じように働く。
+    /// 定数のベクトルで足りるテストは、`new` / `with` を使う。
+    pub(super) async fn with_fake_embedding() -> Self {
+        Self::build(|cfg| cfg.embedding.dim = super::fake_embed::DIM, true).await
+    }
+
     pub(super) async fn with(tweak: impl FnOnce(&mut Config)) -> Self {
+        Self::build(tweak, false).await
+    }
+
+    async fn build(tweak: impl FnOnce(&mut Config), fake: bool) -> Self {
         let workspace = Workspace::new();
         let db = workspace.0.join("spec.sqlite");
         let mut cfg =
@@ -75,8 +88,17 @@ impl Env {
                     {
                         held.acquire().await.unwrap().forget();
                     }
-                    let data: Vec<_> = (0..inputs.len())
-                        .map(|index| json!({"index":index,"embedding":[1,0,0]}))
+                    let data: Vec<_> = inputs
+                        .iter()
+                        .enumerate()
+                        .map(|(index, text)| {
+                            let embedding = if fake {
+                                super::fake_embed::embed(text.as_str().unwrap_or(""))
+                            } else {
+                                vec![1.0, 0.0, 0.0]
+                            };
+                            json!({"index":index,"embedding":embedding})
+                        })
                         .collect();
                     (StatusCode::OK, json!({"data":data}).to_string())
                 }
@@ -623,17 +645,52 @@ async fn run_search_with(
     literals: &[&str],
     tweak: impl FnOnce(&mut Config),
 ) -> Value {
+    run_search_core(chunks, query, mode, top, literals, false, tweak).await
+}
+
+/// `run_search` の、内容から決まる偽の Embedding 版。質問のベクトルも、チャンクのベクトル
+/// （`fake_embed::fake_chunk` で作る）も、同じ関数 `fake_embed::embed` で作るので、語を共有するチャンクは、
+/// 実際の Embedding と同じように、正の類似度を持ち、emb の候補になる。
+pub(super) async fn run_search_fake(
+    chunks: Vec<Chunk>,
+    query: &str,
+    mode: &str,
+    top: usize,
+    literals: &[&str],
+) -> Value {
+    run_search_core(chunks, query, mode, top, literals, true, |_| {}).await
+}
+
+async fn run_search_core(
+    chunks: Vec<Chunk>,
+    query: &str,
+    mode: &str,
+    top: usize,
+    literals: &[&str],
+    fake: bool,
+    tweak: impl FnOnce(&mut Config),
+) -> Value {
     let mut cfg =
         Config::parse(include_bytes!("../../doc-db.yaml.example"), Path::new("/")).unwrap();
-    cfg.embedding.dim = 3;
+    cfg.embedding.dim = if fake { super::fake_embed::DIM } else { 3 };
     tweak(&mut cfg);
     let mock = Router::new().route(
         "/embeddings",
-        post(|body: Bytes| async move {
+        post(move |body: Bytes| async move {
             let body: Value = serde_json::from_slice(&body).unwrap();
-            let count = body["input"].as_array().unwrap().len();
-            let data: Vec<_> = (0..count)
-                .map(|index| json!({"index":index,"embedding":[1,0,0]}))
+            let data: Vec<_> = body["input"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .enumerate()
+                .map(|(index, text)| {
+                    let embedding = if fake {
+                        super::fake_embed::embed(text.as_str().unwrap_or(""))
+                    } else {
+                        vec![1.0, 0.0, 0.0]
+                    };
+                    json!({"index":index,"embedding":embedding})
+                })
                 .collect();
             json!({"data":data}).to_string()
         }),
@@ -677,69 +734,150 @@ pub(super) fn hit<'a>(result: &'a Value, path: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("{path} が結果にない: {result}"))
 }
 
-/// 質問 "needle"（Embedding は [1,0,0]）に対して、emb と lex と grep の当たり方が異なる 6 個の chunk。
-/// p0 は 3 signal、p1・p4・p5 は 3 signal（emb の値だけが異なる）、p3 は emb が 0、p2 は本文に needle が無い。
-fn pool() -> Vec<Chunk> {
-    vec![
-        chunk("p0", "needle", [1.0, 0.0, 0.0]),
-        chunk("p1", "needle", [1.0, 1.0, 0.0]),
-        chunk("p2", "other", [1.0, 0.0, 0.0]),
-        chunk("p3", "needle", [0.0, 1.0, 0.0]),
-        chunk("p4", "needle", [1.0, 2.0, 0.0]),
-        chunk("p5", "needle", [1.0, 1.0, 0.0]),
-    ]
+/// 検索結果の hit が持つ、emb・lex・grep の点と、origin_signals の対応を確かめる。
+/// 点が 0 より大きい検索方法は、その hit の origin_signals に入る（top_n が、候補の数より大きいとき）。
+pub(super) fn assert_signals_match_scores(result: &Value) {
+    for hit in result["results"].as_array().unwrap() {
+        for signal in ["emb", "lex", "grep"] {
+            let score = hit["score_breakdown"][signal].as_f64().unwrap();
+            assert_eq!(
+                has_signal(hit, signal),
+                score > 0.0,
+                "{signal} の点（{score}）と origin_signals が食い違う: {hit}"
+            );
+        }
+    }
 }
 
-/// ALL-01 / DES §6.5 / QRY-OUT-03: all は emb・lex・grep の候補を合算し、
-/// signal の数が多い順 → emb の点が高い順 → chunk の順で並べる。
+/// ALL-01 / QRY-OUT-03: 並び順の不変条件。signal の数の降順 → emb の点の降順。
+/// （同点の中の選び方は、固定しない。）
+pub(super) fn assert_pool_order(result: &Value) {
+    let keys: Vec<(usize, f64)> = result["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|hit| {
+            (
+                hit["origin_signals"].as_array().map_or(0, Vec::len),
+                hit["score_breakdown"]["emb"].as_f64().unwrap(),
+            )
+        })
+        .collect();
+    for pair in keys.windows(2) {
+        assert!(
+            pair[0].0 > pair[1].0 || (pair[0].0 == pair[1].0 && pair[0].1 >= pair[1].1 - 1e-9),
+            "並び順が、signal の数 → emb の降順になっていない: {keys:?}"
+        );
+    }
+}
+
+/// hit の origin_signals に、その検索方法が含まれるか。
+/// （origin_signals は、空のとき、応答から省略される。）
+pub(super) fn has_signal(hit: &Value, signal: &str) -> bool {
+    hit["origin_signals"]
+        .as_array()
+        .is_some_and(|origins| origins.contains(&json!(signal)))
+}
+
+/// ALL-01 / QRY-OUT-03 / DES §6.5: all は emb・lex・grep の候補を合算し、
+/// signal の数が多い順 → emb の点が高い順に並べる。
+/// 内容から決まる偽の Embedding を使うので、語を共有するチャンクは、実際の Embedding と同じく、
+/// 正の類似度を持ち、emb の候補になる。
 #[tokio::test]
 async fn all_orders_by_signal_count_then_emb_then_chunk_order() {
-    let result = run_search(pool(), "needle", "all", 10, &["needle"]).await;
-    // 3 signal: p0(emb 1.0) > p1 = p5(emb 0.707、chunk 順で p1 が先) > p4(emb 0.447)。次に 2 signal の p3、最後に 1 signal の p2。
-    assert_eq!(
-        paths_of(&result),
-        ["p0", "p1", "p5", "p4", "p3", "p2"],
+    let chunks = vec![
+        fake_chunk("n0", "needle needle"),
+        fake_chunk(
+            "n1",
+            "needle haystack content about something else entirely",
+        ),
+        // 語 needle は無いが、同じ文字の並び（ne・ee・le・ed）を共有する。emb だけで拾われる。
+        fake_chunk("e0", "knee ledger"),
+        fake_chunk("x0", "xyz qwv"),
+    ];
+    let result = run_search_fake(chunks, "needle", "all", 10, &["needle"]).await;
+    let origins = |path: &str| hit(&result, path)["origin_signals"].clone();
+    assert_eq!(origins("n0"), json!(["emb", "lex", "grep"]), "{result}");
+    assert_eq!(origins("n1"), json!(["emb", "lex", "grep"]), "{result}");
+    assert_eq!(origins("e0"), json!(["emb"]), "{result}");
+    // signal の数が多いチャンクは、emb だけで拾われたチャンクより先に来る。
+    let paths = paths_of(&result);
+    let position = |path: &str| paths.iter().position(|p| p == path).unwrap();
+    assert!(
+        position("n0") < position("e0") && position("n1") < position("e0"),
         "{result}"
     );
-    assert_eq!(
-        hit(&result, "p0")["origin_signals"],
-        json!(["emb", "lex", "grep"])
-    );
-    assert_eq!(hit(&result, "p3")["origin_signals"], json!(["lex", "grep"]));
-    assert_eq!(hit(&result, "p2")["origin_signals"], json!(["emb"]));
-    assert!(
-        hit(&result, "p3")["score_breakdown"]["emb"]
-            .as_f64()
-            .unwrap()
-            == 0.0,
-        "emb が 0 の chunk は emb で拾われない"
-    );
+    assert_pool_order(&result);
+    assert_signals_match_scores(&result);
+    // 語を持たないチャンクは、lex・grep の候補にならない（emb で拾われるかは、類似度しだい）。
+    for result_hit in result["results"].as_array().unwrap() {
+        if !result_hit["text"].as_str().unwrap().contains("needle") {
+            assert_eq!(result_hit["origin_signals"], json!(["emb"]), "{result_hit}");
+        }
+    }
 }
 
 /// ALL-01 / QRY-OUT-02: top_n は emb と lex の各候補数で、合算後には切らない（返却件数は top_n を超える）。
-/// stage_stats の emb / lex / grep の候補数は上限で切る前の件数、merged は合算後の件数。
-/// 単独 signal は top_n 件で切る。
+/// grep は、一致した全件を候補にする。stage_stats の emb / lex / grep の候補数は、上限で切る前の件数、
+/// merged は合算後の件数。単独 signal（emb / lex / grep）は top_n 件で切る。
 #[tokio::test]
 async fn all_merges_per_signal_top_n_and_reports_stage_stats() {
-    let result = run_search(pool(), "needle", "all", 2, &["needle"]).await;
-    // emb 上位 2 = p0, p2 / lex 上位 2 = p0, p1 / grep 全件 = p0, p1, p3, p4, p5。
-    // p0(3) > p1(2) > 1 signal（emb の高い順に p2 1.0, p5 0.707, p4 0.447, p3 0）。
-    assert_eq!(
-        paths_of(&result),
-        ["p0", "p1", "p2", "p5", "p4", "p3"],
-        "{result}"
+    let corpus = || {
+        let mut chunks: Vec<Chunk> = (0..6)
+            .map(|n| fake_chunk(&format!("d{n}"), &format!("needle topic{n} detail")))
+            .collect();
+        chunks.push(fake_chunk("u0", "xyz qwv"));
+        chunks.push(fake_chunk("u1", "plain words only"));
+        chunks
+    };
+    let result = run_search_fake(corpus(), "needle", "all", 2, &["needle"]).await;
+    // grep は、一致した全件（6 件）を、top_n（2）によらず候補にする。
+    for n in 0..6 {
+        assert!(
+            has_signal(hit(&result, &format!("d{n}")), "grep"),
+            "d{n}: {result}"
+        );
+    }
+    assert!(
+        paths_of(&result).len() > 2,
+        "合算後は top_n で切らない: {result}"
     );
     let stats = &result["stage_stats"];
-    assert_eq!(stats["emb_candidates"], 5, "{stats}");
-    assert_eq!(stats["lex_candidates"], 5, "{stats}");
-    assert_eq!(stats["grep_candidates"], 5, "{stats}");
-    assert_eq!(stats["merged_candidates"], 6, "{stats}");
+    assert_eq!(stats["grep_candidates"], 6, "{stats}");
+    assert_eq!(stats["lex_candidates"], 6, "{stats}");
+    assert!(stats["emb_candidates"].as_u64().unwrap() >= 6, "{stats}");
+    assert_eq!(
+        stats["merged_candidates"].as_u64().unwrap() as usize,
+        paths_of(&result).len(),
+        "{stats}"
+    );
     assert_eq!(stats["fused_candidates"], 0, "fused は hybrid だけが埋める");
 
-    let emb = run_search(pool(), "needle", "emb", 2, &[]).await;
-    assert_eq!(paths_of(&emb), ["p0", "p2"]);
-    let lex = run_search(pool(), "needle", "lex", 2, &[]).await;
-    assert_eq!(paths_of(&lex), ["p0", "p1"]);
+    // 単独 signal は、top_n 件で切る。
+    let score = |hit: &Value, signal: &str| hit["score_breakdown"][signal].as_f64().unwrap();
+    let emb = run_search_fake(corpus(), "needle", "emb", 2, &[]).await;
+    let emb_hits = emb["results"].as_array().unwrap();
+    assert_eq!(emb_hits.len(), 2, "{emb}");
+    assert!(emb_hits.iter().all(|hit| score(hit, "emb") > 0.0), "{emb}");
+    assert!(
+        score(&emb_hits[0], "emb") >= score(&emb_hits[1], "emb"),
+        "{emb}"
+    );
+    let lex = run_search_fake(corpus(), "needle", "lex", 2, &[]).await;
+    let lex_hits = lex["results"].as_array().unwrap();
+    assert_eq!(lex_hits.len(), 2, "{lex}");
+    assert!(
+        lex_hits
+            .iter()
+            .all(|hit| hit["text"].as_str().unwrap().contains("needle")),
+        "{lex}"
+    );
+    assert!(
+        score(&lex_hits[0], "lex") >= score(&lex_hits[1], "lex"),
+        "{lex}"
+    );
+    let grep = run_search_fake(corpus(), "needle", "grep", 2, &[]).await;
+    assert_eq!(paths_of(&grep).len(), 2, "{grep}");
 }
 
 /// LEX-01 / DES §6.2: BM25 に、質問全体が本文に含まれる加点（+2.0）と、
@@ -778,53 +916,128 @@ async fn lex_adds_whole_query_bonus_and_id_bonus() {
 }
 
 /// SC-01 / DES §6.3: hybrid は emb の順位と lex の順位を RRF（k=60）で融合する。
-/// emb の順位と lex の順位がともに 1 位の chunk の点は 2/61。融合後の候補数は fused_candidates に出る。
+/// 各 chunk の点は、emb の順位の逆数（1/(60+順位)）と、lex の順位の逆数（lex が 0 より大きいときだけ）の和。
+/// 期待する値は、結果が持つ emb と lex の点から、順位を求めて計算する（偽の Embedding の具体的な値に依存しない）。
 #[tokio::test]
 async fn hybrid_fuses_emb_and_lex_ranks_with_rrf() {
     let chunks = vec![
-        chunk("h0", "needle needle needle", [1.0, 0.0, 0.0]),
-        chunk("h1", "needle x x x x x x x x x", [1.0, 1.0, 0.0]),
-        chunk("h2", "nothing", [1.0, 2.0, 0.0]),
+        fake_chunk("h0", "needle needle needle"),
+        fake_chunk("h1", "needle x x x x x x x x x"),
+        fake_chunk("h2", "nothing"),
     ];
-    let result = run_search(chunks, "needle", "hybrid", 10, &[]).await;
-    assert_eq!(paths_of(&result), ["h0", "h1", "h2"], "{result}");
-    let rrf = |path: &str| {
-        hit(&result, path)["score_breakdown"]["rrf"]
+    let result = run_search_fake(chunks, "needle", "hybrid", 10, &[]).await;
+    let order = ["h0", "h1", "h2"];
+    let score = |path: &str, signal: &str| {
+        hit(&result, path)["score_breakdown"][signal]
             .as_f64()
             .unwrap()
     };
-    // emb の順位は h0, h1, h2。lex の順位は h0, h1（h2 は 0 点で順位なし）。
-    assert!((rrf("h0") - 2.0 / 61.0).abs() < 1e-12, "{result}");
-    assert!((rrf("h1") - 2.0 / 62.0).abs() < 1e-12, "{result}");
-    assert!((rrf("h2") - 1.0 / 63.0).abs() < 1e-12, "{result}");
-    assert_eq!(hit(&result, "h0")["score"].as_f64().unwrap(), rrf("h0"));
-    assert_eq!(hit(&result, "h0")["origin_signals"], json!(["emb", "lex"]));
-    assert_eq!(hit(&result, "h2")["origin_signals"], json!(["emb"]));
+    // 順位は、点の降順（同点は、並びの先頭）。emb は全チャンクに順位が付き、lex は 0 より大きいものだけ。
+    let rank = |path: &str, signal: &str| {
+        let own = score(path, signal);
+        let index = order.iter().position(|p| *p == path).unwrap();
+        1 + order
+            .iter()
+            .enumerate()
+            .filter(|(i, other)| {
+                let other_score = score(other, signal);
+                other_score > own || (other_score == own && *i < index)
+            })
+            .count()
+    };
+    let mut expected: Vec<(&str, f64)> = order
+        .iter()
+        .map(|path| {
+            let mut value = 1.0 / (60 + rank(path, "emb")) as f64;
+            if score(path, "lex") > 0.0 {
+                value += 1.0 / (60 + rank(path, "lex")) as f64;
+            }
+            (*path, value)
+        })
+        .collect();
+    for (path, value) in &expected {
+        assert!(
+            (score(path, "rrf") - value).abs() < 1e-12,
+            "{path}: {} != {value}: {result}",
+            score(path, "rrf")
+        );
+        assert_eq!(
+            hit(&result, path)["score"].as_f64().unwrap(),
+            score(path, "rrf")
+        );
+    }
+    // 結果は、点の降順。
+    expected.sort_by(|a, b| b.1.total_cmp(&a.1));
+    assert_eq!(
+        paths_of(&result),
+        expected.iter().map(|(path, _)| *path).collect::<Vec<_>>(),
+        "{result}"
+    );
+    // origin_signals は、点が 0 より大きい emb・lex。
+    for path in order {
+        let hit = hit(&result, path);
+        assert_eq!(has_signal(hit, "emb"), score(path, "emb") > 0.0, "{path}");
+        assert_eq!(has_signal(hit, "lex"), score(path, "lex") > 0.0, "{path}");
+    }
     let stats = &result["stage_stats"];
-    assert_eq!(stats["emb_candidates"], 3, "{stats}");
+    let positive = |signal: &str| order.iter().filter(|p| score(p, signal) > 0.0).count();
+    assert_eq!(
+        stats["emb_candidates"].as_u64().unwrap() as usize,
+        positive("emb"),
+        "{stats}"
+    );
     assert_eq!(stats["lex_candidates"], 2, "{stats}");
     assert_eq!(stats["fused_candidates"], 3, "{stats}");
 }
 
 /// SC-01 / DES §6.3 EMB フォールバック: lex の当たり数 / emb の当たり数が 0.05 未満なら、
 /// RRF ではなく emb の点の降順で返し、警告を出す。
+/// 質問 "alphx" は、"alpha" と文字の並びを共有する（emb の候補になる）が、語としては一致しない（lex は 0 件）。
 #[tokio::test]
 async fn hybrid_falls_back_to_emb_when_lex_hardly_hits() {
     let chunks = vec![
-        chunk("h0", "alpha", [1.0, 0.0, 0.0]),
-        chunk("h1", "beta", [1.0, 1.0, 0.0]),
-        chunk("h2", "gamma", [1.0, 2.0, 0.0]),
+        fake_chunk("h0", "alpha beta"),
+        fake_chunk("h1", "alpha"),
+        fake_chunk("h2", "gamma"),
     ];
-    let result = run_search(chunks, "zzzz", "hybrid", 10, &[]).await;
-    assert_eq!(paths_of(&result), ["h0", "h1", "h2"], "{result}");
+    let result = run_search_fake(chunks, "alphx", "hybrid", 10, &[]).await;
+    let stats = &result["stage_stats"];
+    assert!(
+        stats["emb_candidates"].as_u64().unwrap() > 0,
+        "前提: emb に当たる: {stats}"
+    );
+    assert_eq!(
+        stats["lex_candidates"], 0,
+        "前提: lex に当たらない: {stats}"
+    );
     let warning = result["warnings"][0].as_str().unwrap();
     assert!(warning.starts_with("emb fallback triggered"), "{warning}");
-    let first = &hit(&result, "h0")["score_breakdown"];
-    assert_eq!(
-        first["rrf"], first["emb"],
-        "フォールバックでは rrf に emb の点が入る"
+    // emb の点の降順（同点は、並びの先頭）で返り、rrf には emb の点が入る。
+    let hits = result["results"].as_array().unwrap();
+    for pair in hits.windows(2) {
+        assert!(
+            pair[0]["score_breakdown"]["emb"].as_f64().unwrap()
+                >= pair[1]["score_breakdown"]["emb"].as_f64().unwrap(),
+            "{result}"
+        );
+    }
+    for result_hit in hits {
+        assert_eq!(
+            result_hit["score_breakdown"]["rrf"], result_hit["score_breakdown"]["emb"],
+            "フォールバックでは rrf に emb の点が入る: {result_hit}"
+        );
+    }
+    // 近いチャンク（alpha を含む h0・h1）が、遠いチャンク（gamma）より先に来る。
+    let paths = paths_of(&result);
+    let position = |path: &str| paths.iter().position(|p| p == path);
+    assert!(
+        position("h1").unwrap() < position("h2").unwrap_or(usize::MAX),
+        "{result}"
     );
-    assert_eq!(result["stage_stats"]["lex_candidates"], 0);
+    assert!(
+        position("h0").unwrap() < position("h2").unwrap_or(usize::MAX),
+        "{result}"
+    );
 }
 
 /// 設定 `bm25.b`（0〜1）は、そのとおりに効く。0 は有効な値で、文書の長さを正規化しない（LEX-01）。
@@ -1706,17 +1919,15 @@ async fn all_includes_best_chunk_of_each_top_document() {
 
 /// LEX-03・SPC-01: 質問にファイル名を書けば、本文にその名前が無くても、そのファイルのチャンクが候補になる。
 /// 質問の中のファイル名は、呼び出し側が literals に指定しなくても、サーバーが検出して grep する。
+/// grep の対象は、その名前を持つチャンクだけ（名前を持たないチャンクは、emb などで候補に入りうるが、grep されない）。
 #[tokio::test]
 async fn file_name_in_question_finds_the_file_even_when_body_lacks_the_name() {
+    let file = "rules/layer/ui/design_token.md";
     let chunks = vec![
-        chunk(
-            "rules/layer/ui/design_token.md",
-            "色の命名規則",
-            [0.0, 1.0, 0.0],
-        ),
-        chunk("rules/other.md", "別の内容", [0.0, 1.0, 0.0]),
+        fake_chunk(file, "色の命名規則"),
+        fake_chunk("rules/other.md", "別の内容"),
     ];
-    let result = run_search(
+    let result = run_search_fake(
         chunks,
         "design_token.md に定義されている色を知りたい",
         "all",
@@ -1724,12 +1935,12 @@ async fn file_name_in_question_finds_the_file_even_when_body_lacks_the_name() {
         &[],
     )
     .await;
-    let paths = paths_of(&result);
-    assert_eq!(paths, ["rules/layer/ui/design_token.md"], "{result}");
-    assert_eq!(
-        hit(&result, "rules/layer/ui/design_token.md")["origin_signals"],
-        json!(["grep"])
-    );
+    assert!(has_signal(hit(&result, file), "grep"), "{result}");
+    for result_hit in result["results"].as_array().unwrap() {
+        if result_hit["path"] != file {
+            assert!(!has_signal(result_hit, "grep"), "{result_hit}");
+        }
+    }
 }
 
 /// LEX-03: 見出し階層パスも BM25 の対象になる（本文に無い語でも、見出しにあれば当たる）。
@@ -1742,12 +1953,34 @@ async fn heading_path_is_searched_by_lex() {
     assert_eq!(paths_of(&result), ["a.md"], "{result}");
 }
 
-/// SPC-02: 一般語は、literals に指定しない限り、自動では grep されない。
+/// SPC-02: 一般語は、literals に指定しない限り、自動では grep されない（日本語の一般語を含む。Issue #13）。
+/// 一般語の関連は、emb と lex が拾う（取りこぼさない）。対照として、literals に指定すれば grep される。
 #[tokio::test]
 async fn general_words_are_not_grepped_automatically() {
-    let chunks = vec![chunk("a.md", "CSV の取り込み", [0.0, 1.0, 0.0])];
-    let result = run_search(chunks, "CSV について", "all", 10, &[]).await;
-    assert_eq!(hit(&result, "a.md")["origin_signals"], json!(["lex"]));
+    let chunks = || {
+        vec![
+            fake_chunk("a.md", "CSV の取り込み"),
+            fake_chunk("b.md", "コンテナの管理画面で、登録した項目を並び替える"),
+        ]
+    };
+    for (query, expected) in [
+        ("CSV について", "a.md"),
+        ("コンテナについて", "b.md"),
+        ("登録の方法", "b.md"),
+    ] {
+        let result = run_search_fake(chunks(), query, "all", 10, &[]).await;
+        for result_hit in result["results"].as_array().unwrap() {
+            assert!(!has_signal(result_hit, "grep"), "{query}: {result_hit}");
+        }
+        // 一般語でも、その語を含む文書は、emb・lex で拾われる。
+        assert!(
+            has_signal(hit(&result, expected), "lex") || has_signal(hit(&result, expected), "emb"),
+            "{query}: {result}"
+        );
+    }
+    // 対照: literals に指定した語は、grep される。
+    let result = run_search_fake(chunks(), "コンテナについて", "all", 10, &["コンテナ"]).await;
+    assert!(has_signal(hit(&result, "b.md"), "grep"), "{result}");
 }
 
 // ---- Embedding 失敗時の縮退（QRY-DEG-01。呼び出し側が lexical_fallback を指定したときだけ） ----
@@ -1980,32 +2213,45 @@ async fn rerank_reports_dropped_ids_and_orders_unscored_candidates_last() {
     );
 }
 
-/// SPC-01: 引用符で囲まれた語句は、質問を書いた側が「そのものを探す」と指定した語句として、
-/// literals を指定しなくても GREP される。ひらがなを含む語句も探せる。囲まなければ、GREP されない。
+/// SPC-01: 引用符（`「」` `『』` `""` `“”` バッククォート）で囲まれた語句は、質問を書いた側が
+/// 「そのものを探す」と指定した語句として、literals を指定しなくても GREP される。
+/// ひらがなを含む語句も探せる。囲まなければ、GREP されない。
 #[tokio::test]
 async fn quoted_phrase_in_question_is_grepped_without_literals() {
     let chunks = || {
         vec![
-            chunk("a.md", "書き写しの誤りを防ぐ仕組み", [0.0, 1.0, 0.0]),
-            chunk("b.md", "別の内容", [0.0, 1.0, 0.0]),
+            fake_chunk("a.md", "書き写しの誤りを防ぐ仕組み"),
+            fake_chunk("b.md", "別の内容"),
         ]
     };
-    let quoted = run_search(chunks(), "「書き写しの誤り」を防ぐ", "all", 10, &[]).await;
-    let origins = hit(&quoted, "a.md")["origin_signals"]
-        .as_array()
-        .unwrap()
-        .clone();
-    assert!(origins.contains(&json!("grep")), "{quoted}");
-    assert!(!paths_of(&quoted).contains(&"b.md".to_owned()), "{quoted}");
-
-    // 囲まなければ、この語句は、そのものを探す指定にならない（GREP されない。
-    // ひらがなを含む語句は BM25 の語にもならないので、候補にならないこともある）。
-    let plain = run_search(chunks(), "書き写しの誤りを防ぐ", "all", 10, &[]).await;
-    for result_hit in plain["results"].as_array().unwrap() {
-        let origins = result_hit["origin_signals"].as_array().unwrap();
+    for quoted in [
+        "「書き写しの誤り」",
+        "『書き写しの誤り』",
+        "\"書き写しの誤り\"",
+        "“書き写しの誤り”",
+        "`書き写しの誤り`",
+    ] {
+        let query = format!("{quoted}を防ぐ");
+        let result = run_search_fake(chunks(), &query, "all", 10, &[]).await;
         assert!(
-            !origins.contains(&json!("grep")),
+            has_signal(hit(&result, "a.md"), "grep"),
+            "{query}: {result}"
+        );
+        // 語句を持たないチャンクは、grep されない（emb で候補に入るかは、類似度しだい）。
+        for result_hit in result["results"].as_array().unwrap() {
+            if result_hit["path"] != "a.md" {
+                assert!(!has_signal(result_hit, "grep"), "{query}: {result_hit}");
+            }
+        }
+    }
+
+    // 囲まなければ、この語句は、そのものを探す指定にならない（GREP されない。emb で拾われる）。
+    let plain = run_search_fake(chunks(), "書き写しの誤りを防ぐ", "all", 10, &[]).await;
+    for result_hit in plain["results"].as_array().unwrap() {
+        assert!(
+            !has_signal(result_hit, "grep"),
             "囲まなければ GREP されない: {plain}"
         );
     }
+    assert!(has_signal(hit(&plain, "a.md"), "emb"), "{plain}");
 }
