@@ -263,8 +263,10 @@ async fn child_processing_log() {
 
 // ---- 同期ジョブの上限（SYN-09）と状態の形（SYN-06） ----
 
-/// SYN-09: 同時に実行中・待機中にできる同期ジョブは 8 件まで。9 件目は、ブロックせず、上限超過を示す
-/// 明示的なエラーで拒否する。実行中のジョブが終われば、また受け付ける。
+/// SYN-09: 同時に実行中・待機中にできる同期ジョブは 8 件まで。9 件目は、ブロックせず（3 秒以内に応答し）、
+/// 成功の応答でなく、説明つきのエラーで拒否する。実行中のジョブが終われば、また受け付ける。
+/// エラーの番号（`-32602` など）と文言は、要件にないので、固定しない。
+/// 検出できる破り方: 9 件目を受け付ける（上限が効かない）／9 件目が、ブロックして待たされる／拒否が、説明のないエラーになる。
 #[tokio::test]
 async fn ninth_concurrent_sync_is_rejected_with_an_explicit_error() {
     let mut env = Env::new().await;
@@ -295,12 +297,13 @@ async fn ninth_concurrent_sync_is_rejected_with_an_explicit_error() {
     )
     .await
     .expect("9 件目の同期が、ブロックされた（拒否されなかった）");
-    assert_eq!(response["error"]["code"], -32602, "{response}");
+    // 要件が定めるのは「ブロックせず、明示的なエラーで拒否する」こと。エラーの番号と文言は定めていない。
+    // 成功の応答（ジョブの識別子つき）ではなく、エラーで、人が読める説明つきであること。
+    assert!(response.get("result").is_none(), "{response}");
     assert!(
         response["error"]["message"]
             .as_str()
-            .unwrap()
-            .contains("上限"),
+            .is_some_and(|message| !message.trim().is_empty()),
         "{response}"
     );
 

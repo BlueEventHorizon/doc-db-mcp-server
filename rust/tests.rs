@@ -655,6 +655,16 @@ async fn lexical_fallback_argument_reaches_the_query_through_mcp() {
         response["error"]["data"]["code"], "EMBEDDING_FAILED",
         "{response}"
     );
+    // 統制: Embedding が成功すれば、同じ引数でも、警告は出ない（警告は、失敗したときだけ）。
+    server.set_failing(false);
+    let result = server
+        .mcp
+        .tool(
+            "query",
+            json!({"key":"test","series":"branch","query":"alpha","mode":"all","lexical_fallback":true}),
+        )
+        .await;
+    assert!(result.get("warnings").is_none(), "{result}");
     server.finish().await;
 }
 

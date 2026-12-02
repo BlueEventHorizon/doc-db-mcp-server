@@ -2060,13 +2060,15 @@ async fn all_degrades_to_lex_and_grep_when_embedding_fails_and_fallback_is_reque
         assert_eq!(hit(&result, "a.md")["origin_signals"], json!(["lex"]));
         assert_eq!(hit(&result, "b.md")["origin_signals"], json!(["grep"]));
         assert_eq!(result["stage_stats"]["emb_candidates"], 0, "{result}");
+        // 警告は「Embedding の失敗で、結果が語彙一致と全文 GREP だけである」旨を、記録する（文の全文は固定しない）。
         let warnings = result["warnings"].as_array().unwrap();
         assert!(
             warnings.iter().any(|warning| warning
                 .as_str()
                 .unwrap()
-                .starts_with("embedding failed, results are lex and grep only: ")),
-            "{result}"
+                .to_ascii_lowercase()
+                .contains("embedding failed")),
+            "{mode}: {result}"
         );
     }
 }
@@ -2246,30 +2248,106 @@ async fn rerank_truncates_preview_by_characters_for_japanese() {
     assert_eq!(preview_of(&short).await, short);
 }
 
-/// RR-04: 点を得られなかった候補・範囲外の id・範囲外の点は、黙って捨てず、warnings に記録する。
-/// 点を得られなかった候補は merge 順のまま、点を得た候補の後ろに置く。点が 0 の候補も、点を得た候補として扱う。
+/// `warnings` から、`rerank dropped_ids=[…]` の記録を探して、記録された識別子を返す（設計 §6.6 の書式）。
+/// 記録が無ければ `None`。文の全文は固定しない。
+fn dropped_ids_in(result: &Value) -> Option<Vec<String>> {
+    result["warnings"].as_array()?.iter().find_map(|warning| {
+        let rest = warning.as_str()?.split("dropped_ids=[").nth(1)?;
+        let list = rest.split(']').next()?;
+        Some(list.split(',').map(str::to_owned).collect())
+    })
+}
+
+/// その警告に、件数（数字）が含まれること（「件数と内容」の件数）。
+fn warning_mentions_count(result: &Value, count: usize) -> bool {
+    let wanted = count.to_string();
+    result["warnings"].as_array().is_some_and(|warnings| {
+        warnings.iter().any(|warning| {
+            let text = warning.as_str().unwrap_or("");
+            text.contains("dropped_ids")
+                && text
+                    .split(|character: char| !character.is_ascii_digit())
+                    .any(|token| token == wanted)
+        })
+    })
+}
+
+/// RR-04（点を返さなかった候補）: LLM が点を返さなかった候補は、黙って捨てず、件数と内容を warnings に記録し、
+/// 合算した順序を保ったまま、点を得た候補の後ろに置く。
+/// （merge 順は p0・p1・p2・p3。p2・p3 だけが点を得ると、p2・p3 が先、p0・p1 が merge 順のまま後ろ。）
+/// 検出できる破り方: 警告を出さない／点のない候補を先頭に置く／点のない候補の順序を崩す。
 #[tokio::test]
-async fn rerank_reports_dropped_ids_and_orders_unscored_candidates_last() {
+async fn rerank_candidates_without_a_score_are_reported_and_placed_after_the_scored_ones() {
+    let ranking = json!({"ranking":[{"id":"2","score":0.9},{"id":"3","score":0.1}]});
+    let (result, _) = run_rerank(rerank_pool(), "needle", 2, 2, &["needle"], ranking).await;
+    assert_eq!(paths_of(&result), ["p2", "p3", "p0", "p1"], "{result}");
+    let mut dropped = dropped_ids_in(&result).expect("点を得られなかった候補が、警告に記録される");
+    dropped.sort();
+    assert_eq!(dropped, ["0", "1"], "{result}");
+    assert!(warning_mentions_count(&result, 2), "{result}");
+}
+
+/// RR-04（範囲外の識別子）: LLM が、候補にない識別子を返したら、黙って捨てず、warnings に記録する。
+/// 有効な点を持つ候補の順位づけは、そのまま行う。
+/// 検出できる破り方: 範囲外の識別子を、黙って無視する／範囲外の識別子で、順位づけが壊れる。
+#[tokio::test]
+async fn rerank_out_of_range_id_is_reported_in_warnings() {
     let ranking = json!({"ranking":[
-        {"id":"0","score":0.0},
-        {"id":"1","score":7},
+        {"id":"0","score":0.1},
+        {"id":"1","score":0.2},
+        {"id":"2","score":0.3},
+        {"id":"3","score":0.4},
         {"id":"99","score":0.5}
     ]});
     let (result, _) = run_rerank(rerank_pool(), "needle", 2, 2, &["needle"], ranking).await;
-    assert_eq!(paths_of(&result), ["p0", "p1", "p2", "p3"], "{result}");
-    let warnings = result["warnings"].as_array().unwrap();
-    assert!(
-        warnings.iter().any(|warning| warning.as_str().unwrap()
-            == "rerank dropped_ids=[1,2,3,99] (3 of 4 candidates had no valid score)"),
+    assert_eq!(paths_of(&result), ["p3", "p2", "p1", "p0"], "{result}");
+    assert_eq!(
+        dropped_ids_in(&result).expect("範囲外の識別子が記録される"),
+        ["99"],
         "{result}"
     );
-    // 点が 0 の候補は、Rerank の点（0）を score にする（max(emb, lex, grep) にしない）。
+}
+
+/// RR-04（不正な点）: 範囲（0〜1）外の点は、不正として、warnings に記録し、その候補を「点を得られなかった」ものとして、
+/// 点を得た候補の後ろに置く。
+/// 検出できる破り方: 範囲外の点（7）を、そのまま受け入れる（その候補が先頭になる）／警告を出さない。
+#[tokio::test]
+async fn rerank_invalid_score_is_reported_and_the_candidate_is_treated_as_unscored() {
+    let ranking = json!({"ranking":[
+        {"id":"0","score":0.5},
+        {"id":"1","score":7},
+        {"id":"2","score":0.4},
+        {"id":"3","score":0.3}
+    ]});
+    let (result, _) = run_rerank(rerank_pool(), "needle", 2, 2, &["needle"], ranking).await;
+    assert_eq!(paths_of(&result), ["p0", "p2", "p3", "p1"], "{result}");
+    assert_eq!(
+        dropped_ids_in(&result).expect("不正な点が記録される"),
+        ["1"],
+        "{result}"
+    );
+    assert!(warning_mentions_count(&result, 1), "{result}");
+}
+
+/// RR-04（点 0）: Rerank が成功した候補の `score` は Rerank の点（0 を含む）。点が 0 の候補は、有効な点として扱い
+/// （`max(emb, lex, grep)` にしない。「点を得られなかった」ものとして警告しない）、順位は最後になる。
+/// すべての点が有効なら、dropped の警告は出ない。
+/// 検出できる破り方: 点 0 を「点なし」として扱う（score が `max(...)` になる・警告が出る）。
+#[tokio::test]
+async fn rerank_score_zero_is_a_valid_score() {
+    let ranking = json!({"ranking":[
+        {"id":"0","score":0.0},
+        {"id":"1","score":0.5},
+        {"id":"2","score":0.6},
+        {"id":"3","score":0.7}
+    ]});
+    let (result, _) = run_rerank(rerank_pool(), "needle", 2, 2, &["needle"], ranking).await;
+    assert_eq!(paths_of(&result), ["p3", "p2", "p1", "p0"], "{result}");
     assert_eq!(hit(&result, "p0")["score"], 0.0, "{result}");
     assert_eq!(hit(&result, "p0")["score_breakdown"]["rerank"], 0.0);
-    // 点を得られなかった候補は、Rerank の点を持たず、score は max(emb, lex, grep)。
     assert!(
-        hit(&result, "p1")["score"].as_f64().unwrap() > 0.0,
-        "{result}"
+        dropped_ids_in(&result).is_none(),
+        "すべての点が有効なので、dropped の警告は出ない: {result}"
     );
 }
 
