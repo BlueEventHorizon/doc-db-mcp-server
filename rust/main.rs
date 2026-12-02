@@ -60,7 +60,12 @@ fn parse_arguments(arguments: &[String]) -> Result<Command> {
 
 async fn run() -> Result<()> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
-    let command = parse_arguments(&arguments)?;
+    run_with(&arguments).await
+}
+
+/// 起動の本体。引数を受け取る形にして、テストから呼べるようにしてある（挙動は `run` と同じ）。
+async fn run_with(arguments: &[String]) -> Result<()> {
+    let command = parse_arguments(arguments)?;
     if command == Command::Version {
         println!("{VERSION}");
         return Ok(());

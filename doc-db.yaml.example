@@ -24,7 +24,7 @@ embedding:
 
 rerank:
   model: "gpt-4o-mini"             # LLM Rerank モデル
-  factor: 3                        # 現状は使われない（値の検証のみ）。Rerank に渡す件数は max(top_n, 30) 件。設計は top_n × factor 件（DES-001 §6.6。実装は未対応）
+  factor: 3                        # Rerank に渡す件数の倍率（top_n × factor 件。RR-03）
   timeout_seconds: 30              # API タイムアウト
 
 chunker:
