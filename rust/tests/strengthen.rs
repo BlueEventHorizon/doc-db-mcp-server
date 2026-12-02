@@ -59,3 +59,92 @@ fn api_key_prefers_the_docdb_variable_over_the_generic_one() {
         );
     }
 }
+
+// ---- 保持期間の換算（TRS-06 / GC-02） ----
+
+use super::spec::{Env, doc};
+use time::{Duration as Span, OffsetDateTime, format_description::well_known::Rfc3339};
+
+fn seconds_ago(seconds: i64) -> String {
+    (OffsetDateTime::now_utc() - Span::seconds(seconds))
+        .format(&Rfc3339)
+        .unwrap()
+}
+
+/// TRS-06 / GC-02 / 設定 `trash.retention_days`: 保持期間は「日数 × 86,400 秒」で数える。
+/// 保持期間の少し手前（60 秒前）にゴミ箱へ入れた KEY・削除予約は残り、少し後（60 秒後）のものは物理削除される。
+/// 2000 年のような遠い日付だけでは、日→秒の換算の誤りは見えない。日数を変えて（1・3・7）確かめる。
+/// 検出できる破り方: 換算を誤る（時間単位にする）／1 日ずれる（日数 ± 1）。
+#[tokio::test]
+async fn retention_period_is_counted_in_days_of_86400_seconds() {
+    for days in [1_i64, 3, 7] {
+        let mut env = Env::with(|cfg| cfg.trash.retention_days = days as u32).await;
+        let period = days * 86_400;
+        for key in ["trash-before", "trash-after", "resv-before", "resv-after"] {
+            env.upsert(key, "main", json!([doc("a.md", &format!("{key} body"))]))
+                .await;
+        }
+        // ゴミ箱の KEY: 保持期間の 60 秒手前／60 秒後に投入されたことにする。
+        for key in ["trash-before", "trash-after"] {
+            env.mcp.tool("trash_index", json!({"key":key})).await;
+        }
+        env.exec(&format!(
+            "UPDATE keys SET trashed_at='{}' WHERE key='trash-before'",
+            seconds_ago(period - 60)
+        ));
+        env.exec(&format!(
+            "UPDATE keys SET trashed_at='{}' WHERE key='trash-after'",
+            seconds_ago(period + 60)
+        ));
+        // 削除予約: 同じく、60 秒手前／60 秒後に予約されたことにする。
+        for key in ["resv-before", "resv-after"] {
+            env.mcp
+                .tool("schedule_delete_series", json!({"key":key,"series":"main"}))
+                .await;
+        }
+        env.exec(&format!(
+            "UPDATE pending_deletions SET marked_at='{}' WHERE key='resv-before'",
+            seconds_ago(period - 60)
+        ));
+        env.exec(&format!(
+            "UPDATE pending_deletions SET marked_at='{}' WHERE key='resv-after'",
+            seconds_ago(period + 60)
+        ));
+
+        env.server.sweep(true).await;
+
+        let trashed = env.mcp.tool("list_trashed_indexes", json!({})).await;
+        let keys: Vec<String> = trashed["indexes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry["key"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(
+            keys,
+            ["trash-before"],
+            "{days} 日: 保持期間の手前の KEY だけが残る（後のものは処分される）: {trashed}"
+        );
+        assert_eq!(
+            env.records_with("trash-after body"),
+            0,
+            "{days} 日: 期限後のゴミ箱の KEY のデータは消える"
+        );
+        assert_eq!(
+            env.records_with("trash-before body"),
+            1,
+            "{days} 日: 期限前のゴミ箱の KEY のデータは残る"
+        );
+        assert_eq!(
+            env.records_with("resv-before body"),
+            1,
+            "{days} 日: 期限前の削除予約は回収されない"
+        );
+        assert_eq!(
+            env.records_with("resv-after body"),
+            0,
+            "{days} 日: 期限後の削除予約は回収される"
+        );
+        env.finish().await;
+    }
+}
