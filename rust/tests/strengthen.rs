@@ -148,3 +148,127 @@ async fn retention_period_is_counted_in_days_of_86400_seconds() {
         env.finish().await;
     }
 }
+
+// ---- API キーを応答に出さない（NFR-04） ----
+
+use axum::http::{HeaderMap, StatusCode};
+
+/// NFR-04: API キーは、MCP の応答（エラー・警告・同期の結果）に出さない。
+/// 認証に失敗したとき、キーを本文に載せて返す API がある。上流（OpenAI）のエラー応答の本文が、
+/// 送ったキー（`Authorization` ヘッダ）をそのまま含んでいても、doc-db の応答に、キー・上流の本文・
+/// `Bearer` の文字列が出ないこと。同期・登録・検索（`emb`・`all`・`rerank`、縮退）の応答を見る。
+/// 検出できる破り方: 上流のエラー本文を、エラー・警告・同期結果に含める／キーを、エラー文に含める。
+#[tokio::test]
+async fn api_key_never_appears_in_responses_even_when_the_upstream_error_body_echoes_it() {
+    let workspace = Workspace::new();
+    let mut cfg =
+        Config::parse(include_bytes!("../../doc-db.yaml.example"), Path::new("/")).unwrap();
+    cfg.server.db_path = workspace
+        .0
+        .join("key.sqlite")
+        .to_string_lossy()
+        .into_owned();
+    cfg.embedding.dim = 3;
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = calls.clone();
+    let mock = Router::new().route(
+        "/embeddings",
+        post(move |headers: HeaderMap| {
+            let counted = counted.clone();
+            async move {
+                counted.fetch_add(1, Ordering::SeqCst);
+                let auth = headers
+                    .get("authorization")
+                    .and_then(|value| value.to_str().ok())
+                    .unwrap_or("(none)")
+                    .to_owned();
+                (
+                    StatusCode::UNAUTHORIZED,
+                    format!(
+                        r#"{{"error":{{"message":"Incorrect API key provided: {auth}","type":"invalid_request_error"}}}}"#
+                    ),
+                )
+            }
+        }),
+    );
+    let (api_url, api_task) = bind(mock).await;
+    let openai = OpenAi::mock(&cfg, api_url).unwrap();
+    let server = Server::with_openai(cfg, openai).unwrap();
+    let options = StreamableHttpServerConfig::default().enforce_origin_validation();
+    let (url, task) = bind(router(server.clone(), options)).await;
+    let mut mcp = connect(url.join("mcp").unwrap()).await;
+
+    // 前提: 上流の呼び出しが、実際に 401 で失敗している（確認が空振りにならない）。
+    let job = mcp
+        .sync(json!([{"path":"a.md","content":"# A\nalpha body"}]))
+        .await;
+    assert_eq!(
+        job["document_errors"][0]["code"], "EMBEDDING_FAILED",
+        "{job}"
+    );
+    let query = json!({"key":"test","series":"branch","query":"alpha","mode":"emb"});
+    let embedding_error = mcp.call("query", query).await;
+    assert_eq!(
+        embedding_error["error"]["data"]["code"], "EMBEDDING_FAILED",
+        "{embedding_error}"
+    );
+    assert_eq!(embedding_error["error"]["data"]["http_status"], 401);
+    assert!(
+        calls.load(Ordering::SeqCst) > 0,
+        "上流のモックが呼ばれていない"
+    );
+
+    // 検査する応答: 同期・登録・検索（各 mode・縮退）。
+    let upsert = mcp
+        .tool(
+            "upsert_documents",
+            json!({"key":"test","series":"b2","documents":[{"path":"b.md","content":"# B\nbeta body"}]}),
+        )
+        .await;
+    let all = mcp
+        .call(
+            "query",
+            json!({"key":"test","series":"branch","query":"alpha","mode":"all"}),
+        )
+        .await;
+    let degraded = mcp
+        .tool(
+            "query",
+            json!({"key":"test","series":"branch","query":"alpha","mode":"all","lexical_fallback":true}),
+        )
+        .await;
+    let rerank = mcp
+        .tool(
+            "query",
+            json!({"key":"test","series":"branch","query":"alpha","mode":"rerank","lexical_fallback":true}),
+        )
+        .await;
+    assert!(
+        degraded["warnings"].is_array(),
+        "前提: 縮退の警告が出ている: {degraded}"
+    );
+    for (label, response) in [
+        ("sync", &job),
+        ("upsert", &upsert),
+        ("query emb", &embedding_error),
+        ("query all", &all),
+        ("query all（縮退）", &degraded),
+        ("query rerank（縮退）", &rerank),
+    ] {
+        let text = response.to_string();
+        for forbidden in [
+            "test-credential",
+            "Incorrect API key",
+            "Bearer",
+            "invalid_request_error",
+        ] {
+            assert!(
+                !text.contains(forbidden),
+                "{label}: 応答に「{forbidden}」が含まれる: {text}"
+            );
+        }
+    }
+    server.stop_jobs().await;
+    task.abort();
+    api_task.abort();
+}
