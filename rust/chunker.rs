@@ -128,4 +128,18 @@ mod tests {
             "## 詳細\nあいうえお"
         );
     }
+
+    /// CHK-02: 見出しを持たない文書は、文書全体を 1 チャンクとして扱う（見出し階層パスは空）。
+    #[test]
+    fn document_without_headings_is_one_chunk() {
+        let content = "見出しのない文書\n2 行目\n\n3 行目\n";
+        let chunks = split(content, 1500).unwrap();
+        assert_eq!(chunks.len(), 1);
+        assert_eq!(chunks[0].heading_path, "");
+        assert_eq!(chunks[0].text, "見出しのない文書\n2 行目\n\n3 行目");
+        // `#` で始まっても、見出しでない行（`#タグ`、7 個以上の `#`）は、見出しにならない。
+        let chunks = split("#タグ だけ\n####### 七つ\n本文", 1500).unwrap();
+        assert_eq!(chunks.len(), 1);
+        assert_eq!(chunks[0].heading_path, "");
+    }
 }

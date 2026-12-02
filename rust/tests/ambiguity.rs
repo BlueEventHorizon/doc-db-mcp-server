@@ -262,7 +262,7 @@ fn arguments(items: &[&str]) -> Vec<String> {
     items.iter().map(|item| (*item).to_owned()).collect()
 }
 
-/// 未知の引数・余分な引数は、無視せず、エラーにする。
+/// CLI-01: 未知の引数・余分な引数は、無視せず、エラーにする。
 /// `--show-confg` のような打ち間違いで、設定を表示せずにサーバーが起動することを防ぐ。
 #[test]
 fn unknown_command_line_arguments_are_rejected_instead_of_starting_the_server() {

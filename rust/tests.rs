@@ -26,6 +26,8 @@ mod spec;
 mod coverage;
 // 曖昧だった要件を確定した内容で固定するテスト（rust/tests/ambiguity.rs）。
 mod ambiguity;
+// 対応表で未検証だった要件の確認（rust/tests/coverage3.rs）。
+mod coverage3;
 
 struct Workspace(PathBuf);
 

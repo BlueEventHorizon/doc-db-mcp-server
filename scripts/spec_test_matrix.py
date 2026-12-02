@@ -34,7 +34,7 @@ SECTION_HEADING = re.compile(r"^###\s+11\.1\b")
 EXCLUDED_PREFIXES = ("EXP-", "TBD-")
 
 # テストでは確かめず、`scripts/eval/` の評価で確かめる要件。
-EVAL_IDS = {"PUR-01", "PUR-02", "QLT-01", "QLT-02", "QLT-03", "SPC-04"}
+EVAL_IDS = {"PUR-01", "PUR-02", "QLT-01", "QLT-02", "QLT-03", "QLT-04", "SPC-04"}
 EVAL_EVIDENCE = "scripts/eval/（make eval）"
 # 人の判断が要る要件（テストにも評価にも落とせない）。
 MANUAL_IDS = {"VER-01", "VER-02", "VER-03", "NFR-07", "NFR-08"}

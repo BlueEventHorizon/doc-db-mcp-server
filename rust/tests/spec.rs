@@ -594,7 +594,7 @@ async fn sweep_defers_reservations_of_a_trashed_key_until_restored() {
 
 // ---- 検索パイプライン（emb / lex / grep の合算、BM25 の加点、hybrid の RRF） ----
 
-fn chunk(path: &str, text: &str, vector: [f32; 3]) -> Chunk {
+pub(super) fn chunk(path: &str, text: &str, vector: [f32; 3]) -> Chunk {
     Chunk {
         path: path.to_owned(),
         heading_path: String::new(),
@@ -605,7 +605,7 @@ fn chunk(path: &str, text: &str, vector: [f32; 3]) -> Chunk {
 }
 
 /// search::run を直接呼ぶ。質問の Embedding は常に [1,0,0]（mock）。結果は JSON で返す。
-async fn run_search(
+pub(super) async fn run_search(
     chunks: Vec<Chunk>,
     query: &str,
     mode: &str,
@@ -658,7 +658,7 @@ async fn run_search_with(
     serde_json::to_value(&result).unwrap()
 }
 
-fn paths_of(result: &Value) -> Vec<String> {
+pub(super) fn paths_of(result: &Value) -> Vec<String> {
     result["results"]
         .as_array()
         .unwrap()
@@ -667,7 +667,7 @@ fn paths_of(result: &Value) -> Vec<String> {
         .collect()
 }
 
-fn hit<'a>(result: &'a Value, path: &str) -> &'a Value {
+pub(super) fn hit<'a>(result: &'a Value, path: &str) -> &'a Value {
     result["results"]
         .as_array()
         .unwrap()
@@ -1404,7 +1404,7 @@ fn startup_fails_when_stored_embeddings_do_not_match_the_configured_dim() {
 
 /// このテストバイナリ自身を子プロセスとして起動し、`test` の 1 件だけを実行する。
 /// 環境変数を、このプロセスの他のテストに影響させずに変えるため（`unsafe` は禁止されている）。
-fn run_child(test: &str, case: &str, set: &[(&str, &str)], remove: &[&str]) {
+pub(super) fn run_child(test: &str, case: &str, set: &[(&str, &str)], remove: &[&str]) {
     let mut command = std::process::Command::new(std::env::current_exe().unwrap());
     command
         .args(["--exact", test, "--nocapture", "--test-threads=1"])
@@ -1426,7 +1426,7 @@ fn run_child(test: &str, case: &str, set: &[(&str, &str)], remove: &[&str]) {
     );
 }
 
-fn child_case() -> Option<String> {
+pub(super) fn child_case() -> Option<String> {
     std::env::var_os("DOCDB_SPEC_CHILD")?;
     Some(std::env::var("DOCDB_SPEC_CASE").unwrap())
 }
