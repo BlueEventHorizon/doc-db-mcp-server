@@ -171,6 +171,7 @@ fn expand_home(path: &str, home: &Path) -> Result<String> {
 mod tests {
     use super::*;
 
+    // CFG-03
     #[test]
     fn example_and_unknown_fields() {
         let yaml = include_str!("../doc-db.yaml.example");

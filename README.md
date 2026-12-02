@@ -443,6 +443,9 @@ doc-db は「クライアント側が自分の文書一覧を管理し、サー�
 make build                 # Rust 版のバイナリビルド
 make test                  # Rust 版の単体・MCP 統合テスト（Python 3 が必要）
 make test-go               # 移植前の Go 版の比較用テスト
+make test-scripts          # scripts/ の回帰テスト（doc_db_server.sh、spec_test_matrix.py）
+make spec-matrix           # 要件・設計とテストの対応表を生成して DES-001 §11.1 に書く（書いたあとに dprint fmt）
+make spec-matrix-check     # 対応表が最新かを確かめる（テストのコメントに書いた要件 ID から生成）
 cargo audit --deny unsound --deny yanked
 make verify-version        # VERSION / CHANGELOG / .version-config.yaml / Formula tag 整合性
 make verify-tag            # main の第1親履歴、タグ時点の VERSION / Formula、固定 SHA を検証

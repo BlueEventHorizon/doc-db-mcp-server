@@ -562,6 +562,7 @@ async fn sync_reservations_heal_on_resync_and_sweep_collects_only_orphans() {
 
 /// DES §8.5 [MANDATORY]: ゴミ箱にある KEY の削除予約は、回収せずに先送りする。
 /// KEY を復活させるまでデータは消えず、復活して Active に戻った後の回収で処理される。
+/// 要件 ID: GC-02 / TRS-05 / TRS-06。
 #[tokio::test]
 async fn sweep_defers_reservations_of_a_trashed_key_until_restored() {
     let mut env = Env::new().await;
@@ -869,6 +870,7 @@ async fn bm25_b_is_honored_including_zero() {
 }
 
 /// `bm25.b` を省略した設定は、既定の 0.75 になる。
+/// 要件 ID: CFG-03。
 #[test]
 fn bm25_b_defaults_to_075_when_omitted() {
     let yaml = example_yaml();
@@ -1078,6 +1080,7 @@ async fn fetch_returns_text_rejects_non_text_and_reports_http_errors() {
 }
 
 /// DES §7.2: 取得できる本文は 10 MiB まで。Content-Length がある本文は先に、無い（chunked の）本文は読みながら止める。
+/// 要件 ID: DOC-02。
 #[tokio::test]
 async fn fetch_enforces_the_ten_mib_body_limit() {
     let server = doc_server().await;
@@ -1109,6 +1112,7 @@ async fn fetch_enforces_the_ten_mib_body_limit() {
 }
 
 /// DES §7.2 / 設定 `fetcher.timeout_seconds`: 応答が遅いサーバーは、タイムアウトで失敗にする。
+/// 要件 ID: EXT-02。
 #[tokio::test]
 async fn fetch_times_out_on_a_slow_server() {
     let server = doc_server().await;
@@ -1125,6 +1129,7 @@ async fn fetch_times_out_on_a_slow_server() {
 /// DES §7.2: リダイレクトは辿るが、回数に上限がある（設計書は「最大 5 回」）。
 /// 3 回までは辿れ、6 回以上は失敗する。ちょうど上限の回数（5 回は成功、6 回は失敗）は、
 /// ops の `redirects_are_followed_up_to_five_times` が確かめる。
+/// 要件 ID: DOC-02。
 #[tokio::test]
 async fn fetch_follows_redirects_but_stops_beyond_the_limit() {
     let server = doc_server().await;
@@ -1367,6 +1372,7 @@ fn config_rejects_unknown_keys_wrong_types_and_out_of_range_values() {
 }
 
 /// DES §9 / 設定の例: `server.db_path` と `log.path` の先頭 `~/` は $HOME に展開される（v0.1.10+）。
+/// 要件 ID: CFG-01。
 #[test]
 fn config_expands_home_prefix() {
     let cfg = parse_yaml(&example_yaml()).unwrap();

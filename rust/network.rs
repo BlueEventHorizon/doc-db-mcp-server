@@ -478,6 +478,7 @@ impl OpenAi {
 mod tests {
     use super::*;
 
+    // EXT-02
     #[test]
     fn rejects_non_public_addresses_and_unsafe_urls() {
         for address in [
