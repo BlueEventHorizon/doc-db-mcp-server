@@ -504,7 +504,8 @@ static CAMEL_CASE: LazyLock<Regex> =
 
 /// 質問の文章から、特殊な語（SPC-01）を取り出す。一般語は取り出さない（SPC-02）。
 /// 特殊な語は、語の形で見分ける: ID（`FNC-001`）、拡張子つきのファイル名・パス
-/// （`design_token.md`、`rust/search.rs`）、snake_case、ハイフンでつないだ ASCII の複合語、CamelCase。
+/// （`design_token.md`、`rust/search.rs`）、snake_case、ハイフンでつないだ ASCII の複合語、CamelCase、
+/// 英字と数字が混在する語（`BM25`・`SHA256`・`utf8`・`v0.5.0`）。
 /// 大文字小文字の区別は、この検出の段階だけで使い、返す語は正規化済み。重複は 1 つにまとめる。
 fn special_terms(query: &str) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
@@ -517,7 +518,11 @@ fn special_terms(query: &str) -> Vec<String> {
                     .is_some_and(|c| c.is_ascii_alphabetic())
                 && extension.len() <= 8
         });
+        // 英字と数字の混在語（BM25・SHA256・utf8・v2・v0.5.0）。数字だけの語と、数字を含まない英単語は、含まない。
+        let mixes_letters_and_digits = word.chars().any(|c| c.is_ascii_alphabetic())
+            && word.chars().any(|c| c.is_ascii_digit());
         if is_file
+            || mixes_letters_and_digits
             || HYPHEN_COMPOUND.is_match(word)
             || SNAKE_CASE.is_match(word)
             || CAMEL_CASE.is_match(word)
@@ -816,11 +821,11 @@ mod tests {
         assert!(pool(&[], &chunks, 10).is_empty());
     }
 
-    // SPC-01 / SPC-02: 特殊な語（ID・ファイル名・snake_case・ハイフン複合語・CamelCase）だけを取り出す。
+    // SPC-01 / SPC-02: 特殊な語（ID・ファイル名・snake_case・ハイフン複合語・CamelCase・英字と数字の混在語）だけを取り出す。
     #[test]
     fn special_terms_detect_special_words_but_not_general_ones() {
         let found = special_terms(
-            "BL-017 の仕様と design_token.md と StreamManager と rust/search.rs と doc-db と max_chunk_size と iPhone を CSV コンテナ e.g. v0.5.0 について",
+            "BL-017 の仕様と design_token.md と StreamManager と rust/search.rs と doc-db と max_chunk_size と iPhone を CSV コンテナ e.g. 2026 config について",
         );
         for expected in [
             "bl-017",
@@ -836,7 +841,8 @@ mod tests {
                 "{expected} がない: {found:?}"
             );
         }
-        for general in ["csv", "コンテナ", "e.g", "v0.5.0", "について"] {
+        // 数字だけの語と、数字を含まない普通の英単語は、一般語。
+        for general in ["csv", "コンテナ", "e.g", "2026", "config", "について"] {
             assert!(
                 !found.contains(&general.to_owned()),
                 "{general} は一般語: {found:?}"
@@ -846,5 +852,28 @@ mod tests {
             special_terms("名刺の登録方法について教えて"),
             Vec::<String>::new()
         );
+    }
+
+    // SPC-01: 英字と数字が混在する語（BM25・SHA256・utf8・v2・v0.5.0・OAuth2）は、特殊な語。
+    // 数字だけの語（2026・10）と、数字を含まない英単語（CSV・config）は、一般語。
+    #[test]
+    fn special_terms_include_words_mixing_letters_and_digits() {
+        let found = special_terms(
+            "BM25 と SHA256 と utf8 と v2 と v0.5.0 と OAuth2 の話。2026 年の 10 件、CSV と config",
+        );
+        for expected in ["bm25", "sha256", "utf8", "v2", "v0.5.0", "oauth2"] {
+            assert!(
+                found.contains(&expected.to_owned()),
+                "{expected} がない: {found:?}"
+            );
+        }
+        for general in ["2026", "10", "csv", "config"] {
+            assert!(
+                !found.contains(&general.to_owned()),
+                "{general} は一般語: {found:?}"
+            );
+        }
+        // 英字だけ・数字だけの語は、混在語ではない。
+        assert!(special_terms("hello world 12345").is_empty());
     }
 }
