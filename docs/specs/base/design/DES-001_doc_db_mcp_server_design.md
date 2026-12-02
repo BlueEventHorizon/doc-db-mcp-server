@@ -262,7 +262,7 @@ SQLite WAL モードと Go 側ミューテックスの組み合わせで並行�
 - 個々の Store メソッド（`DeleteKey` / `UpsertRecord` / `DeleteSeries` / `DeleteSeriesAll` 等）は KEY 単位ロックを**内部で取得しない**。KEY 単位排他が必要な呼び出し元が、メソッド呼び出し全体を `WithKeyLock` で囲む。「一部のメソッドは自分でロックを取り、一部の呼び出し元は外側から取る」という二重構造は再入デッドロックの温床になるため、取得主体を呼び出し側に統一する
 - `fn` は「対象 KEY に対する Store 呼び出し一式」を指し、単一メソッド呼び出しとは限らない。呼び出し元一覧と囲み方:
   - `upsert_documents` ハンドラ: 複数ドキュメント分の `UpsertRecord` 呼び出しを含む、ハンドラの Store 書き込み処理全体を 1 回で囲む
-  - `delete_documents` ハンドラ: `HasRecord` による存在チェック（warning 構築）から `DeleteSeries` までを囲む。**存在チェックをロック外に置いてはならない**: `sync_documents` がロック保持中に作成する path を「存在しない」と誤判定してブロックせず即完了し、削除要求を取りこぼす（TOCTOU）
+  - `delete_documents` ハンドラ: `HasRecord` による存在チェック（warning 構築。存在判定は、指定の series に紐づく record の有無で行う。DEL-02）から `DeleteSeries` までを囲む。**存在チェックをロック外に置いてはならない**: `sync_documents` がロック保持中に作成する path を「存在しない」と誤判定してブロックせず即完了し、削除要求を取りこぼす（TOCTOU）
   - `delete_series` ハンドラ: `DeleteSeriesAll` 呼び出しを囲む
   - `trash_index` ハンドラ: `TrashKey` 呼び出しを囲む。呼び出し直前に `IsTrashed` を再確認する（TOCTOU 対策。§4.6）
   - `restore_index` ハンドラ: `RestoreKey` 呼び出しを囲む
@@ -339,7 +339,7 @@ path 単位のスイープに `DeleteSeries` は**使用しない**。path 単�
 
 - **series 指定の検索には現れない**（`GetChunksForSearch` の series 指定経路は `series_keys` を JOIN するため）。sync 完了直後から削除済み path は当該 series の検索結果から消える（SYN-03）
 - **series 未指定の KEY 全体検索には物理削除まで現れ得る**（`series == ""` 経路は `series_keys` を JOIN しない）。KEY 全体検索は全 series 横断の広域検索であり、over-recall 思想（PHIL-01）の範囲内として許容する
-- doc_count（`COUNT(DISTINCT path) FROM records`）にも物理削除まで数えられる（起動時スイープは統計算出より前に走るため、起動時統計には影響しない。FNC-006 GC-03）
+- doc_count（`COUNT(DISTINCT path) FROM records`）にも物理削除まで数えられる（起動時スイープは、MCP の待受の開始前に走る。FNC-006 GC-03）
 - 削除予約中の path を `sync_documents` を経由せず `upsert_documents` で復活させた場合も、当該 key・path・series の path 単位の予約行は、upsert の紐づけと同一のトランザクションで解除される（Rust 版の `attach`。`rust/store.rs`）。series 全体の予約（`path=''`）は、`upsert_documents` では解除されず、`sync_documents`（SYN-04）だけが解除する。仮に stale な予約行が残っても、スイープは orphan-only のため、復活済みの record が壊れることはない
 - **`list_indexes` の series 一覧からは消える**（`fetchSeriesForKey` は `series_keys JOIN records` の `DISTINCT` であり、orphan record は `series_keys` を持たない）。desired-state が空だった series は当該 KEY の series 一覧に現れなくなるため、**`list_indexes` では「その series で一度も同期していない」と「同期済みだが desired-state が空だった」を区別できない**（FNC-004 MNG-01）。クライアントがこの一覧で未同期を判定する場合は、送信対象のドキュメント数が 0 かどうかを併せて確認して切り分ける必要がある（後者に対して同期の再実行を促しても状態は変わらない）。`list_indexes` はこの区別を公開しない。内部的には `pending_deletions` の予約行（`key` / `series` / `path`。`MarkDocumentForDeletion`）が起動時スイープまたは `internal/trash.Worker` の定期実行まで痕跡として残るため、その間はサーバー内部では「同期済みだった」ことを判別できるが、スイープ後は内部でも区別できなくなる。この一時的な内部状態を API へ公開したり、恒久的に区別可能な状態（例: series 単位の同期履歴）を新設することはしない — 後者でも当該 series の検索結果は必然的に 0 件であり、区別が必要なのは「クライアントが利用者へ出す案内文」に限られるため、その判断はクライアント側の情報（対象ファイル数）で足りる。**`query` も同様に series の登録状態を検証しない**: `handleQuery` が存在検証するのは KEY のみ（不在なら ERR-01 識別子付きエラー、ゴミ箱状態なら明示エラー）であり、series は検索パイプラインへの絞り込み条件としてそのまま渡される。したがって未登録 series を指定した `query` はエラーではなく該当 0 件の成功応答を返す（FNC-003 の安定契約。Issue #8）
 - **cross-series の自己修復猶予は保証されない**: SYN-04 の「API 課金ゼロ自己修復」は、当該 orphan が回収される前に同一 series の再 sync が行われた場合の保証である。`DeleteOrphanRecords` は series を見ずに同一 key+path の orphan を全回収し、既存の `CleanOtherSeries` / `AppendAndCleanSeries` も同一 key+path の空 record を掃除するため、別 series が同じ key+path を upsert / sync すると他 series の自己修復用に残していた orphan も回収される。その後の再 sync は通常の新規登録として Embedding を再計算する（動作は常に正しく、失われるのは課金ゼロの猶予のみ）。既存掃除機構と整合した挙動である
@@ -387,7 +387,7 @@ FNC-007（ADR-003）により、TTL/LRU による自動判定廃棄（旧 EXP-01
 | `local_path` | doc-db が `os.ReadFile` | **ローカル運用推奨**。大容量文書を MCP payload に載せずに済む |
 
 `local_path` の安全性: 絶対パスのみ、`..` 要素禁止、シンボリックリンク解決後のパスも再検証、
-サイズ上限 10 MB、regular file 限定。`path` フィールド (search 表示用の識別子) と分離
+サイズ上限 10 MiB、通常ファイル（regular file）限定。シンボリックリンクは拒否せず、解決先を読む（DOC-06）。`path` フィールド (search 表示用の識別子) と分離
 されており、任意の相対パスを付けられる (例: `path="docs/api.md"` / `local_path="/abs/.../api.md"`)。
 
 ```mermaid
@@ -428,9 +428,11 @@ sequenceDiagram
 
 1. **BOM 除去**: UTF-8 BOM（`0xEF 0xBB 0xBF`）が先頭にある場合は除去する
 2. **改行コード統一**: `\r\n` および単独 `\r` を `\n` に変換する
-3. **エンコーディング**: UTF-8 として扱う（他エンコーディングは変換せず `Content-Type` charset ヘッダを参照。不明な場合は UTF-8 と仮定する）
+3. **エンコーディング**: UTF-8 のみ。他のエンコーディングへの変換や、`Content-Type` の charset の参照はしない。不正な UTF-8 は失敗として報告する（DOC-01）
 
-クライアントが `hash` フィールドを省略せず送付する場合（`content` 指定時）、サーバーは同じ正規化を行った上で hash を算出し、クライアント提供値と照合する。不一致の場合はサーバー算出値を正として扱う（クライアントの正規化漏れを吸収する）。
+クライアントが `hash` フィールドを送付しても、**無視する**（DOC-03）。サーバーは、上の正規化を行った本文から、SHA-256 を常に算出する。クライアントの値を信頼しないのは、正規化の違い（改行コード・BOM）で hash が食い違い、DIF-02 の再 Embedding の抑止が崩れ、API 課金が発生するのを防ぐためである（テスト `hash_is_computed_by_the_server_after_normalization_and_client_hash_is_not_trusted`）。
+
+**1 行の長さの上限（DOC-05）**: チャンク分割は、1 行が 64 KiB（65,536 バイト）以上の文書を、失敗として扱う（`rust/chunker.rs`）。その文書だけが `errors` に報告され、ほかの文書の登録は続く。65,535 バイトの行までは受け入れる（テスト `a_line_of_64_kib_or_more_fails_only_that_document`）。
 
 **部分 Embed 失敗時の一貫性方針（M2）**:
 
@@ -834,8 +836,8 @@ fine-tuning は最小限とする（PHIL-01）。
 
 - 取得のタイムアウトは 30s（`fetcher.timeout_seconds`）
 - リダイレクトは最大 5 回まで許可する（超えたら失敗。リダイレクト先も、プライベート IP 宛の検証を行う）。**実装状況（2026-12-02）**: 5 回まで成功し、6 回目で失敗する（テスト `redirects_are_followed_up_to_five_times`）
-- `Content-Type` が `text/` 系以外はエラーとしてスキップ（`Content-Type` ヘッダが無い応答の扱いは未決。現状は検査せず通す）
-- 取得後に SHA-256 を算出し、hash フィールドとして扱う（クライアント提供 hash は `content` 指定時のみ）
+- `Content-Type` が `text/` 系以外はエラーとしてスキップ。`Content-Type` ヘッダが無い応答は、text として受け入れる（DOC-04。テスト `fetch_accepts_a_response_without_content_type`）
+- 取得後に、正規化した本文から SHA-256 を算出し、hash として扱う（クライアントが渡す hash は、`content` 指定時を含め、常に無視する。DOC-03）
 - 本文の上限は 10 MiB（超えたら失敗。DOC-02）
 - 本文は UTF-8 のみとし、charset 指定は参照しない。不正な UTF-8 は、置換せず、失敗として報告する（DOC-01）。**実装状況（2026-12-02）**: url 取得と `local_path` の両方で、不正な UTF-8 は、失敗として報告する（`rust/network.rs` の `utf8_body`。テスト `invalid_utf8_body_is_reported_as_a_failure_not_replaced`）
 
@@ -894,7 +896,7 @@ feature ブランチ運用ではブランチ削除後も series が残存し続�
 - `ListPendingDeletionsOlderThan(ctx, cutoff)`: `marked_at <= cutoff`（保持期間以上経過）の予約一覧を返す読み取り専用メソッド（ロック不要）
 - `SweepOnePendingDeletion(ctx, entry)`: 1 件（1 KEY 分）の予約を物理削除し、予約を解除する。呼び出し元がエントリごとに `WithKeyLock(entry.Key, ...)` で囲んで呼ぶ
 
-**起動時スイープ**: `cmd/docdb` の起動シーケンスは `store.New()` 直後・**起動時 DB 統計表示（keyCount / totalChunkCount 算出）より前**に、上記 2 メソッドを使って同期的にスイープする（GC-03。統計が削除済みデータを含んだ値にならないようにする）。
+**起動時スイープ**: 起動シーケンスは、ストアを開いた直後・**MCP の待受を始める前**に、削除予約を同期的にスイープする（GC-03。起動直後のリクエストが、削除予約処理の途中の状態を見ないようにする）。Rust 版（`rust/main.rs` の `server.sweep(false)`）は、起動時に DB の統計（keyCount / totalChunkCount）を表示しない。統計を表示する場合は、スイープの後に算出する。Go 参照実装（`cmd/docdb`）は、スイープの後に統計を表示する。
 **定期実行**: `internal/trash.Worker` が §8.2 の KEY 自動最終処分と同じ実行サイクルで、上記 2 メソッドを使って定期的にスイープする（§5.6）。
 
 - `path=''` の行（series 全体予約）: `SweepOnePendingDeletion` 内部で `DeleteSeriesAll` を呼ぶ（他 series が参照する record は保持する既存の安全な不変条件込み）
@@ -928,6 +930,8 @@ feature ブランチ運用ではブランチ削除後も series が残存し続�
 > - `trash` セクションの各項目（TRS-06）。省略時は `retention_days: 3` / `interval_seconds: 3600`
 > - `bm25.b`（省略時 0.75。0 は有効な値として扱う）
 > - `fetcher.allow_private`（省略時 false）
+>
+> **必須の項目（CFG-03）**: `server.port` / `server.db_path`、`embedding.model` / `dim` / `timeout_seconds`、`rerank.model` / `factor` / `timeout_seconds`、`chunker.max_chunk_size`、`bm25.k1`、`fetcher.timeout_seconds`。これらが欠けると起動を中止する（テスト `only_the_documented_config_keys_may_be_omitted`）。
 >
 > **実装状況（2026-12-01）**: Rust 版は、`bm25.b` と `fetcher.allow_private` を省略できる。`bm25.b` は 0 を有効な値とし、省略時の既定は 0.75 である（2026-12-02 に対応。テスト `bm25_b_is_honored_including_zero` / `bm25_b_defaults_to_075_when_omitted`）。`trash` セクションは、省略でき、省略した項目は既定値（`retention_days: 3` / `interval_seconds: 3600`）になる（2026-12-02 に対応。テスト `trash_section_is_optional_with_documented_defaults`）。
 
@@ -1136,3 +1140,4 @@ doc-link など、OpenAI の失敗を機械で判別する client のための�
 | 2026-08-01 | 1.4        | §10.1「エラー種別の機械判別」を新設（APP-001 ERR-01 / Issue #7）。識別子 `KEY_NOT_FOUND` / `KEY_TRASHED` を公開契約として定義し、`*jsonrpc.Error` で返す設計を明記（go-sdk はそれ以外の error を text だけの `CallToolResult` に包むため構造化情報を載せられない）。識別子は `Data`（判別の正本）と `Message` 先頭（`data` が届かない経路のフォールバック）の両方に載せる。生成箇所を `internal/mcp/errcode.go` に集約し、回帰テスト `errcode_test.go` で不変条件を保証する                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | 2026-11-29 | 1.5        | Issue #13 に対応。§6.4 GREP を「呼び出し側が `literals` に指定した語だけを探す」に変更（`all` / `rerank` は query を自動で GREP しない。一般語を GREP すると候補が膨らむだけのため）。§6.5 は emb・lex を各 top_n 件、grep を全件で合算し、**合算後に top_n で切らない**に変更（切ると 1 文書が他の文書を押し出して取りこぼすため）。`score` の意味（`all` では signal 間で比較不可）と mode ごとに埋まるフィールドの表を追記。§6.6 に Rerank 失敗時の `score` と警告文を明記                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | 2026-12-01 | 1.6        | 目的（APP-001 PUR）と検索品質（QLT）・特殊な語（SPC）・設計と実装の一致（VER）に対応。§1 に、製品が Rust 版で Go は凍結された参照実装であることを明記。§4.3・§5.3・§5.7 で、`query` は KEY ロックを取らず、ゴミ箱判定とチャンク取得を単一の読み取りで行う方針に確定（QRY-LCK-01）。§6.1 の件数、§6.2 のトークナイザ（日本語の自動分割。文字 bi-gram を第一候補、形態素解析器は評価セットで足りなければ検討。LEX-02）と検索の対象テキスト（文書パス・見出し階層パスを含める。LEX-03）、§6.4 の特殊な語の自動検出（SPC-01。規則は暫定）、§6.5 の Embedding 失敗時の縮退（QRY-DEG-01）、§6.6 の Rerank（候補数 `top_n × factor`・プロンプトの設定上書きの削除・`warnings`・文字数での切り詰め。RR-03/04）を改訂。§7.2 のリダイレクト回数・上限・文字コード（DOC-01/02）、§8 のシャットダウン・最終処分の記録・期限判定（`<=`）、§9 の省略可の項目と既定値、§10 の Embedder・TrashWorker・縮退、§11.1 の対応表の書式（VER-02）、§12・§13 の Go 参照実装の注記を追記・修正。未対応の項目には、`実装状況（2026-12-01）` を明記した |
+| 2026-12-02 | 1.8        | 判断待ちだった項目を確定した。§5.2: クライアントの `hash` は無視し、サーバーが正規化後の本文から常に算出する（DOC-03）。文字コードは UTF-8 のみ（§5.2 の古い記述を削除）。1 行 64 KiB 以上の文書の失敗（DOC-05）を明記。§5.2 の `local_path` は、シンボリックリンクの解決先を読み、解決後に検査する（DOC-06）。§7.2: `Content-Type` が無い応答は text として受け入れる（DOC-04）。§4.3: `delete_documents` の存在判定は series 単位（DEL-02。実装を修正）。§8.5 起動時スイープは、待受の開始前に行い、Rust 版は起動時に統計を表示しない（GC-03 を実態に合わせた。理由: 統計表示は Go 参照実装の機能で、Rust 版には移されていないため）。§9.1: 必須の項目と省略できる項目を明記（CFG-03）                                                                                                                                                                                                                                                                                                                                     |
