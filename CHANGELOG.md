@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Rerank（RR-03/04）などを確定した。下の変更は、この改訂に実装を合わせたもの。
   README に「検索の仕組み」の節を追加した（Embedding・BM25・GREP・Rerank の役割と、質問のどこを使うか）。
   README・AI_INTEGRATION_GUIDE・`doc-db.yaml.example`・query 系 SKILL の、実装と食い違っていた記述も直した。
+  判断待ちだった項目も確定した: クライアントが渡す `hash` は無視する（DOC-03）、`Content-Type` が無い応答は受け入れる（DOC-04）、
+  1 行が 64 KiB 以上の文書は、その文書だけ失敗する（DOC-05）、`local_path` のシンボリックリンクは解決先を読み、解決後に検査する（DOC-06）、
+  設定の必須キーと省略できるキー（CFG-03）、起動時の削除予約処理は待受の前に行い、Rust 版は起動時に統計を表示しない（GC-03）。
 
 - **日本語の文章の質問でも BM25 が働くようにした**（LEX-02）。非 ASCII の連続を、文字・数字だけの区間に分け、
   隣り合う 2 文字（bi-gram）を語にする。以前は、スペースで区切られない日本語の文章が文全体で 1 語になり、
@@ -59,6 +62,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`delete_documents` は、指定した series に無い path を、存在しない path として扱うようにした**（DEL-02）。以前は、
+  別の series にだけある path を「存在する」と数え、`deleted` に含めて、警告も出していなかった（その record 自体は消えていなかった）。
 - **自動最終処分・削除予約の回収を、運用ログ（INFO）に残すようにした**（TRS-07、NFR-06）。対象 KEY と実行日時
   （`executed_at`）を含む。初期化・文書の登録・同期ジョブの終了・起動と停止も、INFO ログに出す。
   以前は INFO ログを 1 件も出していなかった。
