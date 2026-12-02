@@ -24,6 +24,8 @@ use super::{
 mod spec;
 // 必須テストの補強（rust/tests/coverage.rs）。
 mod coverage;
+// 曖昧だった要件を確定した内容で固定するテスト（rust/tests/ambiguity.rs）。
+mod ambiguity;
 
 struct Workspace(PathBuf);
 

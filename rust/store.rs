@@ -511,9 +511,12 @@ pub fn delete_paths(
     let mut present = Vec::new();
     let mut missing = Vec::new();
     for path in paths {
+        // DEL-02: 存在判定は series 単位。指定の series に紐づく record が無い path は、
+        // 別の series にだけ存在していても、存在しない path として扱う。
         let exists: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM records WHERE key=?1 AND path=?2)",
-            params![key, path],
+            "SELECT EXISTS(SELECT 1 FROM records r JOIN series_keys s ON s.record_id=r.id
+             WHERE r.key=?1 AND r.path=?2 AND s.series=?3)",
+            params![key, path, series],
             |row| row.get(0),
         )?;
         if !exists {
