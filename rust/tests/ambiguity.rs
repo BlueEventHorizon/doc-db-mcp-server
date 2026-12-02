@@ -86,36 +86,65 @@ async fn fetch_accepts_a_response_without_content_type() {
 
 // ---- DOC-05: 1 行の長さの上限 ----
 
-/// DOC-05: 1 行が 64 KiB（65,536 バイト）以上の文書は、その文書だけを失敗として `errors` に報告する。
+/// DOC-05: 1 行が 64 KiB（65,536 **バイト**）以上の文書は、その文書だけを失敗として `errors` に報告する。
 /// 65,535 バイトの行は受け入れる。ほかの文書の登録は、続ける。
+/// 上限は、文字数でなく、バイト数で判定する。「あ」は 3 バイトなので、
+/// 21,845 文字（65,535 バイト）は受理し、21,846 文字（65,538 バイト）と、
+/// 21,845 文字 + ASCII 1 文字（ちょうど 65,536 バイト）は失敗する。
+/// 検出できる破り方: 文字数で数える（21,846 文字を受理してしまう）／`<` を `<=` にする（65,536 バイトを受理してしまう）。
 #[tokio::test]
 async fn a_line_of_64_kib_or_more_fails_only_that_document() {
     let mut env = Env::new().await;
-    let at_limit = "a".repeat(64 * 1024 - 1);
-    let over_limit = "a".repeat(64 * 1024);
+    let limit = 64 * 1024;
+    let ascii_at_limit = "a".repeat(limit - 1);
+    let ascii_over = "a".repeat(limit);
+    let multibyte_at_limit = "あ".repeat(21_845); // 65,535 バイト
+    let multibyte_over = "あ".repeat(21_846); // 65,538 バイト（文字数は上限よりずっと少ない）
+    let mixed_exact = format!("{}a", "あ".repeat(21_845)); // ちょうど 65,536 バイト
+    assert_eq!(multibyte_at_limit.len(), limit - 1);
+    assert_eq!(mixed_exact.len(), limit);
+    assert!(multibyte_over.chars().count() < limit);
     let result = env
         .upsert(
             "test",
             "main",
             json!([
                 doc("first.md", "first body"),
-                {"path":"edge.md","content":format!("# T\n{at_limit}")},
-                {"path":"long.md","content":format!("# T\n{over_limit}")},
+                {"path":"edge.md","content":format!("# T\n{ascii_at_limit}")},
+                {"path":"edge-mb.md","content":format!("# T\n{multibyte_at_limit}")},
+                {"path":"long.md","content":format!("# T\n{ascii_over}")},
+                {"path":"long-mb.md","content":format!("# T\n{multibyte_over}")},
+                {"path":"exact-mixed.md","content":format!("# T\n{mixed_exact}")},
                 doc("after.md", "after body"),
             ]),
         )
         .await;
-    assert_eq!(result["processed"], 3, "{result}");
-    assert_eq!(result["failed"], 1, "{result}");
-    assert!(result["errors"].to_string().contains("long.md"), "{result}");
-    assert_eq!(
-        env.count("SELECT COUNT(*) FROM records WHERE path='long.md'"),
-        0
-    );
-    assert_eq!(
-        env.count("SELECT COUNT(*) FROM records WHERE path='edge.md'"),
-        1
-    );
+    // 受理: first・edge・edge-mb・after。失敗: long・long-mb・exact-mixed。
+    assert_eq!(result["processed"], 4, "{result}");
+    assert_eq!(result["failed"], 3, "{result}");
+    let errors = result["errors"].to_string();
+    for failed in ["long.md", "long-mb.md", "exact-mixed.md"] {
+        assert!(
+            errors.contains(failed),
+            "{failed} が errors に無い: {result}"
+        );
+        assert_eq!(
+            env.count(&format!(
+                "SELECT COUNT(*) FROM records WHERE path='{failed}'"
+            )),
+            0,
+            "{failed} は登録されない"
+        );
+    }
+    for accepted in ["edge.md", "edge-mb.md"] {
+        assert_eq!(
+            env.count(&format!(
+                "SELECT COUNT(*) FROM records WHERE path='{accepted}'"
+            )),
+            1,
+            "{accepted} は登録される"
+        );
+    }
     assert_eq!(
         env.records_with("after body"),
         1,
@@ -180,15 +209,35 @@ mod symlink {
     }
 
     /// DOC-06: `..` を含むパスと、相対パスは、リンクとは関係なく拒否する。
+    /// 相対パスが指す先に、実ファイルが**実在する**ことを前提にする（実在しないから失敗した、という偶然を除く）。
+    /// カレントディレクトリ（テストの実行時は、クレートのルート）の `Cargo.toml` を、相対パスで指す。
+    /// 同じファイルを絶対パスで指せば読めるので、拒否の理由は、相対パスであることだけである。
+    /// 検出できる破り方: 相対パスを受け付ける／`..` を許す。
     #[test]
     fn local_path_rejects_parent_references_and_relative_paths() {
         let workspace = Workspace::new();
         let root = absolute(&workspace);
         fs::write(root.join("real.md"), "body").unwrap();
         fs::create_dir(root.join("sub")).unwrap();
+
+        // `..` を含む絶対パス。実ファイルに解決される（`sub/../real.md` = `real.md`）。
+        assert!(root.join("real.md").is_file());
         assert!(network::read_local(&root.join("sub/../real.md")).is_err());
-        assert!(network::read_local(Path::new("real.md")).is_err());
         assert!(network::read_local(&root.join("real.md")).is_ok());
+
+        // 相対パス。指す先（カレントの Cargo.toml）は、実在する通常ファイル。
+        let relative = Path::new("Cargo.toml");
+        assert!(
+            relative.is_file(),
+            "前提: カレントディレクトリに Cargo.toml がある"
+        );
+        let error = network::read_local(relative).expect_err("相対パスが受理された");
+        assert!(format!("{error:#}").contains("絶対パス"), "{error:#}");
+        let absolute_path = fs::canonicalize(relative).unwrap();
+        assert!(
+            network::read_local(&absolute_path).is_ok(),
+            "同じファイルを絶対パスで指せば読める（拒否の理由は、相対パスであること）"
+        );
     }
 }
 
