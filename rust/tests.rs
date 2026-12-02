@@ -32,6 +32,8 @@ mod coverage3;
 // 内容から決まる偽の Embedding と、それを使う現実的な検索のテスト（rust/tests/fake_embed.rs・realistic.rs）。
 mod fake_embed;
 mod realistic;
+// 審査で「欠けている観点」とされた要件の側面のテスト（rust/tests/gaps.rs）。
+mod gaps;
 
 struct Workspace(PathBuf);
 
