@@ -857,8 +857,10 @@ async fn an_internal_failure_is_reported_with_the_internal_error_identifier() {
 // ---- URL 取得の安全性（DOC-02） ----
 
 /// DOC-02: url 取得のリダイレクト先が、`http` / `https` 以外（`file:` / `ftp:`）なら、プライベートな接続先を
-/// 許可していても拒否する（リダイレクト経由で、ローカルのファイルなどを読ませない）。
+/// 許可していても辿らない（リダイレクト経由で、ローカルのファイルなどを読ませない）。
 /// 通常の文書は、同じ取得手段で取れる（対照）。
+/// （この拒否は、HTTP クライアント自身も行う。リダイレクト方針が検査を行っていることは、次の、認証情報つきの
+/// リダイレクトのテストで確かめる。）
 #[tokio::test]
 async fn redirecting_to_a_non_http_scheme_is_refused() {
     let app = Router::new()
@@ -909,6 +911,69 @@ async fn redirecting_to_a_non_http_scheme_is_refused() {
             "{path}: 非 HTTP(S) へのリダイレクトを辿った"
         );
     }
+    task.abort();
+}
+
+/// DOC-02: リダイレクト先の URL に、認証情報（`user:password@`）が含まれていれば、辿らない。
+/// 接続先の検査は、最初の URL だけでなく、リダイレクトの各回でも行う（HTTP クライアントは、認証情報つきの
+/// リダイレクト先も、そのまま辿るので、方針が検査を行っていなければ、この文書が取得できてしまう）。
+#[tokio::test]
+async fn redirecting_to_a_url_with_credentials_is_refused() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let app = Router::new()
+        .route(
+            "/ok",
+            get(|| async {
+                (
+                    StatusCode::OK,
+                    [(header::CONTENT_TYPE, "text/plain")],
+                    "# ok",
+                )
+            }),
+        )
+        .route(
+            "/with-credentials",
+            get(move || async move {
+                (
+                    StatusCode::FOUND,
+                    [(
+                        header::LOCATION,
+                        format!("http://user:secret@127.0.0.1:{port}/ok"),
+                    )],
+                )
+                    .into_response()
+            }),
+        )
+        .route(
+            "/plain",
+            get(move || async move {
+                (
+                    StatusCode::FOUND,
+                    [(header::LOCATION, format!("http://127.0.0.1:{port}/ok"))],
+                )
+                    .into_response()
+            }),
+        );
+    let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let fetcher = Fetcher::new(&FetcherConfig {
+        timeout_seconds: 5,
+        allow_private: true,
+    })
+    .unwrap();
+    let base = format!("http://127.0.0.1:{port}/");
+
+    // 対照: 認証情報の無いリダイレクトは辿る。
+    assert_eq!(
+        fetcher.fetch(&format!("{base}plain")).await.unwrap(),
+        "# ok"
+    );
+    // 認証情報つきのリダイレクト先は、辿らない。
+    let outcome = fetcher.fetch(&format!("{base}with-credentials")).await;
+    assert!(
+        outcome.is_err(),
+        "認証情報つきのリダイレクト先を辿った: {outcome:?}"
+    );
     task.abort();
 }
 
