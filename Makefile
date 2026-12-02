@@ -47,7 +47,9 @@ test-scripts:
 	@bash scripts/doc_db_server_test.sh
 
 # 検索品質の評価。このリポジトリの文書をコーパスにして、質問ごとの文書再現率を測る（scripts/eval/）。
-# 追加のオプション（--min-recall 0.95 --max-avg-chunks 40 など）は EVAL_ARGS で渡す。
+# 既定の基準は APP-001 QLT-02（種類ごとの再現率 0.90 以上）と QLT-04（返却チャンク数の平均 30 以下）。
+# 変えるときは EVAL_ARGS で渡す（例: make eval EVAL_ARGS="--min-recall 0.95 --top-n 20"）。
+EVAL_ARGS ?= --min-recall 0.90 --max-avg-chunks 30
 eval:
 	@python3 scripts/eval/run_eval.py --binary ./$(BIN) $(EVAL_ARGS)
 
