@@ -2306,6 +2306,12 @@ async fn rerank_out_of_range_id_is_reported_in_warnings() {
         ["99"],
         "{result}"
     );
+    // 件数は、記録した識別子の数（1）と一致する。点を得られなかった候補は 0 件（範囲外の識別子は候補ではない）。
+    let warning = result["warnings"][0].as_str().unwrap();
+    assert!(
+        warning.contains("(1 dropped; 0 of 4 candidates had no valid score)"),
+        "{warning}"
+    );
 }
 
 /// RR-04（不正な点）: 範囲（0〜1）外の点は、不正として、warnings に記録し、その候補を「点を得られなかった」ものとして、

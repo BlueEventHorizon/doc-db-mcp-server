@@ -252,8 +252,9 @@ pub async fn run(
                 if !outcome.dropped.is_empty() {
                     // RR-04: 点を得られなかった候補や不正な行は、黙って捨てず、warnings に記録する。
                     warnings.push(format!(
-                        "rerank dropped_ids=[{}] ({} of {} candidates had no valid score)",
+                        "rerank dropped_ids=[{}] ({} dropped; {} of {} candidates had no valid score)",
                         outcome.dropped.join(","),
+                        outcome.dropped.len(),
                         outcome
                             .scores
                             .iter()

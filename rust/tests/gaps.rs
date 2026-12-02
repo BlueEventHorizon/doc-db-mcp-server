@@ -1207,3 +1207,49 @@ async fn a_wrong_dimension_embedding_response_degrades_only_with_lexical_fallbac
 async fn an_embedding_timeout_degrades_only_with_lexical_fallback() {
     assert_degrades_only_on_request(Upstream::Timeout, "タイムアウト").await;
 }
+
+/// TRS-04: ゴミ箱の KEY の一覧は、投入日時と、自動最終処分までの残り時間を含む。
+/// 残り時間は、保持期間（`retention_days` の日数 × 86,400 秒）から、投入してからの経過を引いたもの。
+/// 検出できる破り方: 日→秒の換算の誤り（86,400 以外）、1 日のずれ、投入日時を含めない。
+#[tokio::test]
+async fn trashed_key_listing_shows_the_trashed_time_and_the_remaining_retention() {
+    let mut env = Env::new().await;
+    env.upsert("listed", "main", json!([doc("a.md", "listed body")]))
+        .await;
+    env.mcp.tool("trash_index", json!({"key":"listed"})).await;
+    let retention_seconds = 3 * 86_400_i64; // Env の retention_days は 3。
+
+    let listing = env.mcp.tool("list_trashed_indexes", json!({})).await;
+    let entries = listing["indexes"].as_array().unwrap();
+    assert_eq!(entries.len(), 1, "{listing}");
+    let entry = &entries[0];
+    assert_eq!(entry["key"], "listed");
+    assert!(
+        entry["trashed_at"]
+            .as_str()
+            .is_some_and(|at| !at.is_empty()),
+        "投入日時が含まれる: {entry}"
+    );
+    let remaining = entry["remaining_seconds"].as_i64().expect("残り時間は整数");
+    // 投入した直後なので、保持期間より少し（テストの実行時間の分だけ）短い。
+    assert!(
+        (retention_seconds - 60..=retention_seconds).contains(&remaining),
+        "残り時間 {remaining} は、保持期間 {retention_seconds} 秒に近い: {entry}"
+    );
+
+    // 保持期間の半分が過ぎた KEY は、残りも約半分（換算が、日数に比例すること）。
+    let half = time::OffsetDateTime::now_utc() - time::Duration::seconds(retention_seconds / 2);
+    let stamp = half
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap();
+    env.exec(&format!(
+        "UPDATE keys SET trashed_at='{stamp}' WHERE key='listed'"
+    ));
+    let listing = env.mcp.tool("list_trashed_indexes", json!({})).await;
+    let remaining = listing["indexes"][0]["remaining_seconds"].as_i64().unwrap();
+    assert!(
+        (retention_seconds / 2 - 60..=retention_seconds / 2 + 60).contains(&remaining),
+        "半分が過ぎたときの残り時間 {remaining}: {listing}"
+    );
+    env.finish().await;
+}
