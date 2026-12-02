@@ -5,9 +5,12 @@
 #   cp doc-db.yaml.example ~/.doc-db/doc-db.yaml
 #   # 必要に応じて値を編集
 #
-# 全項目必須。未知のキーや型不一致は起動時に fail-fast でエラー（CFG-03）。
-# 例外: log セクションは省略可（省略時 path=~/.doc-db/doc-db.log, level=info が適用される。
-# 既存の doc-db.yaml に log セクションを追記しなくても動作する後方互換措置。v0.1.12+）。
+# 原則として全項目必須。未知のキーや型不一致は起動時に fail-fast でエラー（CFG-03）。
+# 例外（省略可）:
+#   - log セクション（省略時 path=~/.doc-db/doc-db.log, level=info が適用される。
+#     既存の doc-db.yaml に log セクションを追記しなくても動作する後方互換措置。v0.1.12+）
+#   - bm25.b（省略時 0.75）
+#   - fetcher.allow_private（省略時 false）
 # OpenAI API キーは設定ファイルではなく環境変数 OPENAI_API_DOCDB_KEY（または OPENAI_API_KEY）で渡す。
 
 server:
@@ -21,7 +24,7 @@ embedding:
 
 rerank:
   model: "gpt-4o-mini"             # LLM Rerank モデル
-  factor: 3                        # top_n × factor 件を Rerank に渡す
+  factor: 3                        # Rerank に渡す件数の倍率（top_n × factor 件。RR-03）
   timeout_seconds: 30              # API タイムアウト
 
 chunker:
@@ -29,7 +32,7 @@ chunker:
 
 bm25:
   k1: 1.5                          # サチュレーション係数（Robertson 経験則）
-  b: 0.75                          # 文書長正規化係数（0〜1）
+  b: 0.75                          # 文書長正規化係数（0〜1。省略時は 0.75。0 は有効で、長さの正規化をしない）
 
 fetcher:
   timeout_seconds: 30              # URL フェッチタイムアウト
@@ -37,7 +40,7 @@ fetcher:
 
 trash:
   retention_days: 3                # ゴミ箱投入から自動最終処分までの保持日数（DES-001 §9.2）
-  interval_seconds: 3600           # internal/trash.Worker のチェック間隔
+  interval_seconds: 3600           # 自動最終処分ワーカーのチェック間隔
 
 log:
   # 省略可（省略時は下記のデフォルト値と同じ）。サーバー自身がこのパスを開いて書き込む。

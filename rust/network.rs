@@ -18,6 +18,8 @@ use std::{
 use crate::{config, store};
 
 const DOCUMENT_LIMIT: usize = 10 * 1024 * 1024;
+/// url 取得で許可するリダイレクトの回数（DOC-02）。
+const MAX_REDIRECTS: usize = 5;
 const API_RESPONSE_LIMIT: usize = 32 * 1024 * 1024;
 
 pub struct Fetcher {
@@ -32,7 +34,8 @@ impl Fetcher {
             .no_proxy()
             .timeout(Duration::from_secs(config.timeout_seconds))
             .redirect(Policy::custom(move |attempt| {
-                if attempt.previous().len() >= 5 {
+                // previous() は最初の URL を含む。N 回目のリダイレクトの判定時は N 件ある（DOC-02: 最大 5 回）。
+                if attempt.previous().len() > MAX_REDIRECTS {
                     attempt.error("リダイレクト上限を超えました")
                 } else if let Err(error) = validate_target(attempt.url(), allow_private) {
                     attempt.error(error.to_string())
@@ -73,8 +76,14 @@ impl Fetcher {
             );
         }
         let bytes = limited_body(response, DOCUMENT_LIMIT).await?;
-        Ok(String::from_utf8_lossy(&bytes).into_owned())
+        utf8_body(bytes)
     }
+}
+
+/// 本文は UTF-8 のみ。不正なバイトは、置換せず、失敗として返す（DOC-01）。
+fn utf8_body(bytes: Vec<u8>) -> Result<String> {
+    String::from_utf8(bytes)
+        .map_err(|error| anyhow::anyhow!("文書が UTF-8 ではありません（{error}）"))
 }
 
 struct PublicDns;
@@ -96,7 +105,7 @@ impl Resolve for PublicDns {
     }
 }
 
-fn validate_target(url: &Url, allow_private: bool) -> Result<()> {
+pub(crate) fn validate_target(url: &Url, allow_private: bool) -> Result<()> {
     ensure!(
         matches!(url.scheme(), "http" | "https")
             && url.username().is_empty()
@@ -210,7 +219,7 @@ pub fn read_local(path: &Path) -> Result<String> {
         bytes.len() <= DOCUMENT_LIMIT,
         "local_path のサイズ上限を超えました"
     );
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
+    utf8_body(bytes)
 }
 
 /// OpenAI API が成功以外の HTTP 状態を返した。
@@ -258,6 +267,17 @@ pub struct OpenAi {
     embed_timeout: Duration,
     rerank_model: String,
     rerank_timeout: Duration,
+    rerank_factor: usize,
+}
+
+/// Rerank に渡す候補ごとの本文の最大文字数（日本語でも効くよう、語数ではなく文字数で切る）。
+const RERANK_PREVIEW_CHARS: usize = 1000;
+
+/// Rerank の結果。`scores` は候補の順に、点を得た候補は `Some`、得られなかった候補は `None`。
+/// `dropped` は、点を得られなかった候補の識別子と、不正な識別子・点を返した行の識別子。
+pub struct RerankOutcome {
+    pub scores: Vec<Option<f64>>,
+    pub dropped: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -271,13 +291,20 @@ struct EmbeddingRow {
     embedding: Vec<f32>,
 }
 
+/// API キーを、環境変数の参照（`lookup`）から決める（PRE-01）。
+/// `OPENAI_API_DOCDB_KEY` を優先し、未設定または空のときだけ `OPENAI_API_KEY` を使う。
+/// 環境変数の参照を引数にして、優先順位を、環境を変えずに確かめられるようにしてある。
+pub fn select_api_key(lookup: impl Fn(&str) -> Option<String>) -> Result<String> {
+    ["OPENAI_API_DOCDB_KEY", "OPENAI_API_KEY"]
+        .into_iter()
+        .filter_map(lookup)
+        .find(|value| !value.is_empty())
+        .context("OPENAI_API_DOCDB_KEY または OPENAI_API_KEY が必要です")
+}
+
 impl OpenAi {
     pub fn new(cfg: &config::Config) -> Result<Self> {
-        let api_key = ["OPENAI_API_DOCDB_KEY", "OPENAI_API_KEY"]
-            .into_iter()
-            .filter_map(|name| std::env::var(name).ok())
-            .find(|value| !value.is_empty())
-            .context("OPENAI_API_DOCDB_KEY または OPENAI_API_KEY が必要です")?;
+        let api_key = select_api_key(|name| std::env::var(name).ok())?;
         Self::connect(cfg, api_key, Url::parse("https://api.openai.com/v1/")?)
     }
 
@@ -295,7 +322,13 @@ impl OpenAi {
             embed_timeout: Duration::from_secs(cfg.embedding.timeout_seconds),
             rerank_model: cfg.rerank.model.clone(),
             rerank_timeout: Duration::from_secs(cfg.rerank.timeout_seconds),
+            rerank_factor: cfg.rerank.factor,
         })
+    }
+
+    /// Rerank に渡す候補数の倍率（`top_n × factor` 件。RR-03）。
+    pub fn rerank_factor(&self) -> usize {
+        self.rerank_factor
     }
 
     #[cfg(test)]
@@ -372,9 +405,12 @@ impl OpenAi {
         query: &str,
         chunks: &[store::Chunk],
         order: &[usize],
-    ) -> Result<Vec<f64>> {
+    ) -> Result<RerankOutcome> {
         if order.is_empty() {
-            return Ok(Vec::new());
+            return Ok(RerankOutcome {
+                scores: Vec::new(),
+                dropped: Vec::new(),
+            });
         }
         let candidates: Vec<_> = order
             .iter()
@@ -383,12 +419,7 @@ impl OpenAi {
                 let chunk = &chunks[index];
                 let preview = format!("{}\n{}", chunk.heading_path, chunk.text);
                 let preview = preview.trim();
-                let tokens: Vec<_> = preview.split_ascii_whitespace().take(201).collect();
-                let preview = if tokens.len() > 200 {
-                    tokens[..200].join(" ")
-                } else {
-                    preview.to_owned()
-                };
+                let preview: String = preview.chars().take(RERANK_PREVIEW_CHARS).collect();
                 json!({"id": id.to_string(), "preview": preview})
             })
             .collect();
@@ -417,21 +448,36 @@ impl OpenAi {
             .get("ranking")
             .and_then(Value::as_array)
             .context("Rerank の応答に ranking がありません")?;
-        let mut scores = vec![-1.0; order.len()];
+        let mut scores: Vec<Option<f64>> = vec![None; order.len()];
+        let mut dropped: Vec<String> = Vec::new();
         for row in rows {
+            let raw_id = row["id"]
+                .as_str()
+                .map(str::to_owned)
+                .unwrap_or_else(|| row["id"].to_string());
             let id = row["id"]
                 .as_str()
-                .and_then(|id| id.parse().ok())
+                .and_then(|id| id.parse::<usize>().ok())
                 .or_else(|| row["id"].as_u64().and_then(|id| usize::try_from(id).ok()));
             let score = row["score"]
                 .as_f64()
                 .filter(|score| (0.0..=1.0).contains(score));
             match (id.and_then(|id| scores.get_mut(id)), score) {
-                (Some(target), Some(score)) => *target = score,
-                _ => tracing::warn!("Rerank が不正な候補識別子またはスコアを返しました"),
+                (Some(target @ None), Some(score)) => *target = Some(score),
+                _ => {
+                    tracing::warn!("Rerank が不正な候補識別子またはスコアを返しました");
+                    dropped.push(raw_id);
+                }
             }
         }
-        Ok(scores)
+        for (id, score) in scores.iter().enumerate() {
+            if score.is_none() {
+                dropped.push(id.to_string());
+            }
+        }
+        dropped.sort();
+        dropped.dedup();
+        Ok(RerankOutcome { scores, dropped })
     }
 }
 
@@ -439,29 +485,194 @@ impl OpenAi {
 mod tests {
     use super::*;
 
+    /// EXT-02 / DES §7.2: 公開 IP でないアドレスを、規則ごとの境界（内側の端と、すぐ外側の端）を含めて確かめる。
+    /// 規則を 1 つ削る・範囲をずらすと、対応する行が失敗する。
     #[test]
-    fn rejects_non_public_addresses_and_unsafe_urls() {
-        for address in [
-            "127.0.0.1",
-            "100.64.0.1",
-            "169.254.169.254",
-            "::1",
-            "::ffff:127.0.0.1",
-            "fe80::1",
-            "fc00::1",
-            "2001:db8::1",
-        ] {
-            assert!(!is_public(address.parse().unwrap()), "{address}");
+    fn ssrf_table_non_public_ipv4_rules_and_their_boundaries() {
+        // (アドレス, 公開か, 規則)
+        let table: &[(&str, bool, &str)] = &[
+            // 0.0.0.0/8
+            ("0.0.0.0", false, "0/8 の先頭"),
+            ("0.255.255.255", false, "0/8 の末尾"),
+            ("1.0.0.0", true, "0/8 のすぐ外"),
+            // 10.0.0.0/8（RFC1918）
+            ("9.255.255.255", true, "10/8 のすぐ外（下）"),
+            ("10.0.0.0", false, "10/8 の先頭"),
+            ("10.255.255.255", false, "10/8 の末尾"),
+            ("11.0.0.0", true, "10/8 のすぐ外（上）"),
+            // 127.0.0.0/8（ループバック）
+            ("126.255.255.255", true, "127/8 のすぐ外（下）"),
+            ("127.0.0.1", false, "ループバック"),
+            ("127.255.255.255", false, "127/8 の末尾"),
+            ("128.0.0.0", true, "127/8 のすぐ外（上）"),
+            // 100.64.0.0/10（共有アドレス空間）
+            ("100.63.255.255", true, "100.64/10 のすぐ外（下）"),
+            ("100.64.0.0", false, "100.64/10 の先頭"),
+            ("100.127.255.255", false, "100.64/10 の末尾"),
+            ("100.128.0.0", true, "100.64/10 のすぐ外（上）"),
+            // 169.254.0.0/16（リンクローカル。クラウドのメタデータ）
+            ("169.253.255.255", true, "169.254/16 のすぐ外（下）"),
+            ("169.254.0.0", false, "169.254/16 の先頭"),
+            ("169.254.169.254", false, "メタデータのアドレス"),
+            ("169.254.255.255", false, "169.254/16 の末尾"),
+            ("169.255.0.0", true, "169.254/16 のすぐ外（上）"),
+            // 172.16.0.0/12（RFC1918）
+            ("172.15.255.255", true, "172.16/12 のすぐ外（下）"),
+            ("172.16.0.0", false, "172.16/12 の先頭"),
+            ("172.31.255.255", false, "172.16/12 の末尾"),
+            ("172.32.0.0", true, "172.16/12 のすぐ外（上）"),
+            // 192.0.0.0/24・192.0.2.0/24（特殊用途・文書用）
+            ("192.0.0.1", false, "192.0.0/24"),
+            ("192.0.1.1", true, "192.0.0/24 と 192.0.2/24 の間"),
+            ("192.0.2.1", false, "192.0.2/24（文書用）"),
+            ("192.0.3.1", true, "192.0.2/24 のすぐ外"),
+            // 192.88.99.0/24（6to4 リレー）
+            ("192.88.98.1", true, "192.88.99/24 のすぐ外（下）"),
+            ("192.88.99.1", false, "192.88.99/24"),
+            ("192.88.100.1", true, "192.88.99/24 のすぐ外（上）"),
+            // 192.168.0.0/16（RFC1918）
+            ("192.167.255.255", true, "192.168/16 のすぐ外（下）"),
+            ("192.168.0.0", false, "192.168/16 の先頭"),
+            ("192.168.255.255", false, "192.168/16 の末尾"),
+            ("192.169.0.0", true, "192.168/16 のすぐ外（上）"),
+            // 198.18.0.0/15（ベンチマーク）
+            ("198.17.255.255", true, "198.18/15 のすぐ外（下）"),
+            ("198.18.0.0", false, "198.18/15 の先頭"),
+            ("198.19.255.255", false, "198.18/15 の末尾"),
+            ("198.20.0.0", true, "198.18/15 のすぐ外（上）"),
+            // 198.51.100.0/24・203.0.113.0/24（文書用）
+            ("198.51.99.1", true, "198.51.100/24 のすぐ外（下）"),
+            ("198.51.100.1", false, "198.51.100/24（文書用）"),
+            ("198.51.101.1", true, "198.51.100/24 のすぐ外（上）"),
+            ("203.0.112.1", true, "203.0.113/24 のすぐ外（下）"),
+            ("203.0.113.1", false, "203.0.113/24（文書用）"),
+            ("203.0.114.1", true, "203.0.113/24 のすぐ外（上）"),
+            // 224.0.0.0/4（マルチキャスト）と 240.0.0.0/4（予約済み）、ブロードキャスト
+            ("223.255.255.255", true, "マルチキャストのすぐ外"),
+            ("224.0.0.1", false, "マルチキャストの先頭"),
+            ("239.255.255.255", false, "マルチキャストの末尾"),
+            ("240.0.0.1", false, "予約済みの先頭"),
+            ("255.255.255.255", false, "ブロードキャスト"),
+            // 公開アドレス
+            ("8.8.8.8", true, "公開"),
+            ("1.1.1.1", true, "公開"),
+        ];
+        for (address, public, rule) in table {
+            assert_eq!(
+                is_public(address.parse().unwrap()),
+                *public,
+                "{address}（{rule}）は、公開={public} のはず"
+            );
         }
-        for address in ["8.8.8.8", "2606:4700::1111"] {
-            assert!(is_public(address.parse().unwrap()), "{address}");
+    }
+
+    /// EXT-02 / DES §7.2: IPv6 の判定（ユニークローカル・リンクローカル・ループバック・マルチキャスト・
+    /// 文書用・トンネル、IPv4 射影アドレス）を、境界を含めて確かめる。
+    #[test]
+    fn ssrf_table_ipv6_rules_and_ipv4_mapped_addresses() {
+        let table: &[(&str, bool, &str)] = &[
+            ("::", false, "未指定"),
+            ("::1", false, "ループバック"),
+            ("fc00::1", false, "ユニークローカル fc00::/7 の先頭"),
+            ("fdff:ffff::1", false, "ユニークローカル fc00::/7 の末尾"),
+            ("fe80::1", false, "リンクローカル"),
+            ("ff02::1", false, "マルチキャスト"),
+            (
+                "1fff::1",
+                false,
+                "グローバルユニキャストの範囲（2000::/3）のすぐ外（下）",
+            ),
+            (
+                "4000::1",
+                false,
+                "グローバルユニキャストの範囲のすぐ外（上）",
+            ),
+            ("2000::1", true, "グローバルユニキャストの先頭"),
+            ("3ffe::1", true, "グローバルユニキャストの範囲内"),
+            ("2001::1", false, "2001:0::/23（Teredo・特殊用途）の先頭"),
+            ("2001:1ff::1", false, "2001:0::/23 の末尾"),
+            ("2001:200::1", true, "2001:0::/23 のすぐ外"),
+            ("2001:db8::1", false, "文書用 2001:db8::/32"),
+            ("2001:db9::1", true, "2001:db8::/32 のすぐ外"),
+            ("2002::1", false, "6to4 2002::/16"),
+            ("2003::1", true, "6to4 のすぐ外"),
+            ("3fff::1", false, "文書用 3fff::/16"),
+            ("2606:4700::1111", true, "公開（Cloudflare）"),
+            ("2a00::1", true, "公開"),
+            // IPv4 射影アドレスは、IPv4 の規則で判定する。
+            ("::ffff:127.0.0.1", false, "射影: ループバック"),
+            ("::ffff:10.0.0.1", false, "射影: 10/8"),
+            ("::ffff:192.168.1.1", false, "射影: 192.168/16"),
+            ("::ffff:169.254.169.254", false, "射影: メタデータ"),
+            ("::ffff:8.8.8.8", true, "射影: 公開"),
+        ];
+        for (address, public, rule) in table {
+            assert_eq!(
+                is_public(address.parse().unwrap()),
+                *public,
+                "{address}（{rule}）は、公開={public} のはず"
+            );
+        }
+    }
+
+    /// EXT-02 / DES §7.2: URL の検査。HTTP(S) 以外、認証情報つき、公開でない IP の直書きを拒否する。
+    /// `allow_private` は、IP の検査だけを緩める（スキームと認証情報の検査は、緩めない）。
+    #[test]
+    fn ssrf_table_url_validation() {
+        let rejected = [
+            "file:///tmp/test",
+            "ftp://example.com/file.md",
+            "gopher://example.com/",
+            "data:text/plain,hello",
+            "http://user:password@example.com/",
+            "http://user@example.com/",
+            "http://:password@example.com/",
+            "http://127.0.0.1/",
+            "http://0.0.0.0/",
+            "http://10.0.0.1:8080/",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://192.168.1.1/",
+            "http://172.16.0.1/",
+            "http://[::1]/",
+            "http://[fe80::1]/",
+            "http://[::ffff:10.0.0.1]/",
+            "http://[fc00::1]/",
+        ];
+        for url in rejected {
+            assert!(
+                validate_target(&Url::parse(url).unwrap(), false).is_err(),
+                "{url} は拒否されるはず"
+            );
+        }
+        let accepted = [
+            "http://8.8.8.8/",
+            "https://example.com/doc.md",
+            "https://[2606:4700::1111]/",
+            // ホスト名は、ここでは解決しない（接続時に、解決した IP を検査する）。
+            "http://localhost/",
+        ];
+        for url in accepted {
+            assert!(
+                validate_target(&Url::parse(url).unwrap(), false).is_ok(),
+                "{url} は受理されるはず"
+            );
+        }
+        // allow_private=true は、IP の検査だけを緩める。
+        for url in ["http://127.0.0.1/", "http://[::1]/", "http://10.0.0.1/"] {
+            assert!(
+                validate_target(&Url::parse(url).unwrap(), true).is_ok(),
+                "{url} は、allow_private=true なら受理されるはず"
+            );
         }
         for url in [
             "file:///tmp/test",
-            "http://user:password@example.com",
-            "http://127.0.0.1",
+            "ftp://example.com/",
+            "http://user:password@127.0.0.1/",
         ] {
-            assert!(validate_target(&Url::parse(url).unwrap(), false).is_err());
+            assert!(
+                validate_target(&Url::parse(url).unwrap(), true).is_err(),
+                "{url} は、allow_private=true でも拒否されるはず"
+            );
         }
     }
 }

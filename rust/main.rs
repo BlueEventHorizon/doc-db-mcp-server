@@ -36,14 +36,46 @@ async fn main() {
     }
 }
 
+const USAGE: &str = "使い方: doc-db [--version | -v | --show-config | --help | -h]\n引数なしで、MCP サーバーを起動する。";
+
+#[derive(Debug, PartialEq)]
+enum Command {
+    Serve,
+    Version,
+    ShowConfig,
+    Help,
+}
+
+/// コマンドラインの引数を解釈する。未知の引数・余分な引数は、無視せず、エラーにする
+/// （`--show-confg` のような打ち間違いで、設定を表示せずにサーバーが起動するのを防ぐ）。
+fn parse_arguments(arguments: &[String]) -> Result<Command> {
+    match arguments {
+        [] => Ok(Command::Serve),
+        [argument] if argument == "--version" || argument == "-v" => Ok(Command::Version),
+        [argument] if argument == "--show-config" => Ok(Command::ShowConfig),
+        [argument] if argument == "--help" || argument == "-h" => Ok(Command::Help),
+        _ => anyhow::bail!("未知の引数です: {}\n{USAGE}", arguments.join(" ")),
+    }
+}
+
 async fn run() -> Result<()> {
-    let argument = std::env::args().nth(1);
-    if matches!(argument.as_deref(), Some("--version" | "-v")) {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    run_with(&arguments).await
+}
+
+/// 起動の本体。引数を受け取る形にして、テストから呼べるようにしてある（挙動は `run` と同じ）。
+async fn run_with(arguments: &[String]) -> Result<()> {
+    let command = parse_arguments(arguments)?;
+    if command == Command::Version {
         println!("{VERSION}");
         return Ok(());
     }
+    if command == Command::Help {
+        println!("{USAGE}");
+        return Ok(());
+    }
     let (path, cfg) = config::Config::load()?;
-    if argument.as_deref() == Some("--show-config") {
+    if command == Command::ShowConfig {
         println!("version:         {VERSION}");
         println!("config_path:     {}", path.display());
         println!("log.path:        {}", cfg.log.path);
@@ -80,11 +112,12 @@ async fn run() -> Result<()> {
         loop {
             tokio::select! {
                 _ = worker_cancel.cancelled() => break,
-                _ = timer.tick() => worker_server.sweep(true).await,
+                _ = timer.tick() => { worker_server.sweep(true).await; },
             }
         }
     });
     println!("doc-db v{VERSION} 起動 ({})", listener.local_addr()?);
+    tracing::info!(version = VERSION, addr = %listener.local_addr()?, "MCP サーバーを起動しました");
     let signal_cancel = cancellation.clone();
     let stopping_server = server.clone();
     let result = axum::serve(listener, app)
@@ -105,6 +138,7 @@ async fn run() -> Result<()> {
         tracing::warn!(%error, "回収ワーカーが異常終了しました");
     }
     server.stop_jobs().await;
+    tracing::info!("MCP サーバーを停止しました");
     result.context("MCP サーバーが終了しました")
 }
 
