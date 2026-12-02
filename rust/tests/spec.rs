@@ -898,21 +898,44 @@ async fn lex_adds_whole_query_bonus_and_id_bonus() {
     };
     assert!((lex("q1") - lex("q2") - 2.0).abs() < 1e-9, "{result}");
 
-    // ID を含む本文は、含まない本文より 10.0 以上高い。ID を含まない本文は基礎点だけ（10 未満）。
-    let chunks = vec![
-        chunk("i1", "FNC-001 spec text", [1.0, 0.0, 0.0]),
-        chunk("i2", "FNC-002 spec text", [1.0, 0.0, 0.0]),
-        chunk("i3", "unrelated words here", [1.0, 0.0, 0.0]),
-    ];
-    let result = run_search(chunks, "FNC-001 spec", "lex", 10, &[]).await;
-    let lex = |path: &str| {
-        hit(&result, path)["score_breakdown"]["lex"]
+    // ID の加点（+10.0）は、ID の個数に比例する。基礎点（BM25）と質問全体の加点（+2.0）が混ざらないよう、
+    // 3 つの chunk の長さを揃え（k1=1.5・b=0.75 のとき、tf=1 の語の正規化 tf はちょうど 1 になる）、
+    // 質問に、どの本文にも無い語を足して、質問全体が本文に含まれないようにする。
+    // すると、ID を含む chunk の lex は、idf（df=1・N=3）+ 10.0 × ID の個数 に、ちょうどなる。
+    // 検出できる破り方: 加点を +10 から変える（+8 など）／ID 1 つあたりでなく 1 回だけ加える／加点をやめる。
+    let idf = |documents_with_term: f64| {
+        let total = 3.0;
+        ((total - documents_with_term + 0.5) / (documents_with_term + 0.5) + 1.0).ln()
+    };
+    let lex_of = |result: &Value, path: &str| {
+        hit(result, path)["score_breakdown"]["lex"]
             .as_f64()
             .unwrap()
     };
-    assert!(lex("i1") - lex("i2") >= 10.0, "{result}");
-    assert!(lex("i2") < 10.0, "{result}");
-    assert_eq!(paths_of(&result)[0], "i1");
+    // 1 つの ID: FNC-001（df=1）。
+    let chunks = vec![
+        chunk("i1", "FNC-001 spec text", [1.0, 0.0, 0.0]),
+        chunk("i2", "FNC-003 spec text", [1.0, 0.0, 0.0]),
+        chunk("i3", "abc def ghi jklmn", [1.0, 0.0, 0.0]),
+    ];
+    let result = run_search(chunks, "FNC-001 zzz", "lex", 10, &[]).await;
+    assert!(
+        (lex_of(&result, "i1") - (idf(1.0) + 10.0)).abs() < 1e-9,
+        "ID 1 つ: idf + 10.0 のはず: {result}"
+    );
+    // 2 つの ID: FNC-001 と FNC-002（どちらも df=1）。加点は ID の個数だけ付く。
+    let chunks = vec![
+        chunk("j1", "FNC-001 FNC-002 x", [1.0, 0.0, 0.0]),
+        chunk("j2", "FNC-003 spec text", [1.0, 0.0, 0.0]),
+        chunk("j3", "abc def ghi jklmn", [1.0, 0.0, 0.0]),
+    ];
+    let result = run_search(chunks, "FNC-001 FNC-002 zzz", "lex", 10, &[]).await;
+    assert!(
+        (lex_of(&result, "j1") - (2.0 * idf(1.0) + 20.0)).abs() < 1e-9,
+        "ID 2 つ: 2 × idf + 20.0 のはず: {result}"
+    );
+    // ID を含まない chunk は、点を持たない（lex の候補にならない）。
+    assert!(!paths_of(&result).contains(&"j2".to_owned()), "{result}");
 }
 
 /// SC-01 / DES §6.3: hybrid は emb の順位と lex の順位を RRF（k=60）で融合する。
@@ -2173,17 +2196,54 @@ async fn rerank_sends_top_n_times_factor_candidates_and_keeps_the_rest_after_the
     assert_eq!(hit(&result, "p1")["score"], 0.9);
 }
 
-/// RR-03: Rerank に渡す本文は、文字数で切り詰める（日本語は ASCII の空白が無いので、語数では切れない）。
+/// RR-03: Rerank に渡す本文は、**文字数**で切り詰める（日本語は ASCII の空白が無いので、語数では切れない。
+/// バイト数で切ると、日本語は 3 分の 1 の文字数になる）。上限の値そのものは固定せず、次を確かめる。
+/// - 長い日本語の本文は、切り詰められる（全文が渡らない）。
+/// - 日本語と ASCII で、渡る**文字数**が同じ（バイト数や語数で切っていない）。
+/// - 渡る本文は、元の本文の先頭部分である。
+/// - 上限より短い本文は、そのまま渡る。
+/// 検出できる破り方: 切り詰めない／ASCII の空白で語数を数えて切る（日本語は切れない）／バイト数で切る（日本語が短くなる）。
 #[tokio::test]
 async fn rerank_truncates_preview_by_characters_for_japanese() {
-    let body = "あ".repeat(3000);
-    let chunks = vec![chunk("j", &body, [1.0, 0.0, 0.0])];
-    let ranking = json!({"ranking":[{"id":"0","score":0.5}]});
-    let (_, request) = run_rerank(chunks, "needle", 10, 3, &[], ranking).await;
-    let sent: Value =
-        serde_json::from_str(request["messages"][1]["content"].as_str().unwrap()).unwrap();
-    let preview = sent["candidates"][0]["preview"].as_str().unwrap();
-    assert_eq!(preview.chars().count(), 1000, "文字数で 1000 文字に切る");
+    async fn preview_of(body: &str) -> String {
+        let chunks = vec![chunk("j", body, [1.0, 0.0, 0.0])];
+        let ranking = json!({"ranking":[{"id":"0","score":0.5}]});
+        let (_, request) = run_rerank(chunks, "needle", 10, 3, &[], ranking).await;
+        let sent: Value =
+            serde_json::from_str(request["messages"][1]["content"].as_str().unwrap()).unwrap();
+        sent["candidates"][0]["preview"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+    let japanese = "あ".repeat(3000);
+    let ascii = "a".repeat(3000);
+    let japanese_preview = preview_of(&japanese).await;
+    let ascii_preview = preview_of(&ascii).await;
+
+    let sent_chars = japanese_preview.chars().count();
+    assert!(
+        0 < sent_chars && sent_chars < 3000,
+        "長い本文は切り詰められる: {sent_chars} 文字"
+    );
+    assert_eq!(
+        sent_chars,
+        ascii_preview.chars().count(),
+        "文字数で切る（日本語と ASCII で、渡る文字数が同じ）"
+    );
+    assert_eq!(
+        japanese_preview.len(),
+        sent_chars * 3,
+        "日本語は 1 文字 3 バイト（文字の途中で切っていない）"
+    );
+    assert!(
+        japanese.starts_with(&japanese_preview),
+        "元の本文の先頭部分"
+    );
+
+    // 上限より短い本文は、そのまま渡る。
+    let short = "あいうえお".repeat(2);
+    assert_eq!(preview_of(&short).await, short);
 }
 
 /// RR-04: 点を得られなかった候補・範囲外の id・範囲外の点は、黙って捨てず、warnings に記録する。
