@@ -18,7 +18,8 @@ use super::*;
 ///   存在しない KEY は `KEY_NOT_FOUND`。
 #[tokio::test]
 async fn doc_link_call_sequence_and_response_shapes_stay_compatible() {
-    let mut env = Env::new().await;
+    // 内容から決まる偽の Embedding を使う。検索の順位が、実際の Embedding と同じく、emb と lex の両方で決まる。
+    let mut env = Env::with_fake_embedding().await;
     let workspace = Workspace::new();
     let first = workspace.0.join("a.md");
     let second = workspace.0.join("b.md");

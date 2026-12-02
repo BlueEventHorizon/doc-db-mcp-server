@@ -29,6 +29,9 @@ mod ambiguity;
 // 対応表で未検証だった要件の確認（rust/tests/coverage3.rs）。
 mod compat;
 mod coverage3;
+// 内容から決まる偽の Embedding と、それを使う現実的な検索のテスト（rust/tests/fake_embed.rs・realistic.rs）。
+mod fake_embed;
+mod realistic;
 
 struct Workspace(PathBuf);
 

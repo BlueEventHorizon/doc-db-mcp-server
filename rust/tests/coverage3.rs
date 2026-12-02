@@ -5,50 +5,61 @@
 //! 起動の順序（GC-03）は、子プロセスで `run_with`（起動の本体）を動かして確かめる。
 //! 設定を 1 回だけ読むこと（CFG-02）は、確かめられる観測点が無いので、ここでは扱わない（DES-001 §11.1）。
 
+use super::fake_embed::fake_chunk;
 use super::spec::{
-    Env, child_case, chunk, doc, hit, paths_of, run_child, run_search, start_stalled_sync, wait_job,
+    Env, child_case, chunk, doc, has_signal, hit, paths_of, run_child, run_search_fake,
+    start_stalled_sync, wait_job,
 };
 use super::*;
 use crate::search::{self, Mode};
 
 // ---- GREP が、BM25 と Embedding で拾えない語を捕捉する（GRP-02） ----
 
-/// GRP-02: GREP は、BM25 と Embedding では拾えない語（記号だけの文字列。BM25 の語にならず、
-/// Embedding の類似度も 0）を、`literals` で必ず捕捉する。意味類似は解さない（無関係なチャンクは拾わない）。
+/// GRP-02: GREP は、BM25 の語にならない語（記号だけの文字列）や、低頻度の語を、`literals` で必ず捕捉する。
+/// 意味類似は解さない（その語を持たないチャンクを、grep で拾わない）。
+/// 記号だけの文字列は、BM25 の語にならず、Embedding も手がかりにならないので、grep が頼りになる。
 #[tokio::test]
 async fn grep_catches_symbol_only_terms_that_lex_and_emb_miss() {
     let chunks = || {
         vec![
-            chunk("a.md", "演算子 <<=>> の説明", [0.0, 1.0, 0.0]),
-            chunk("b.md", "別の内容", [0.0, 1.0, 0.0]),
+            fake_chunk("a.md", "演算子 <<=>> の説明"),
+            fake_chunk("b.md", "別の内容"),
         ]
     };
-    // BM25 の語にならず、Embedding も 0 なので、literals が無ければ、候補にならない。
-    for mode in ["lex", "all"] {
-        let result = run_search(chunks(), "<<=>>", mode, 10, &[]).await;
-        assert!(paths_of(&result).is_empty(), "{mode}: {result}");
+    // BM25 の語にならないので、lex は候補にならない。literals が無ければ、grep もされない。
+    let result = run_search_fake(chunks(), "<<=>>", "lex", 10, &[]).await;
+    assert!(paths_of(&result).is_empty(), "{result}");
+    let result = run_search_fake(chunks(), "<<=>>", "all", 10, &[]).await;
+    for result_hit in result["results"].as_array().unwrap() {
+        assert!(!has_signal(result_hit, "grep"), "{result}");
     }
-    // literals に指定すれば、GREP が、その語を含むチャンクだけを捕捉する。
-    let result = run_search(chunks(), "<<=>>", "all", 10, &["<<=>>"]).await;
-    assert_eq!(paths_of(&result), ["a.md"], "{result}");
-    assert_eq!(hit(&result, "a.md")["origin_signals"], json!(["grep"]));
+    // literals に指定すれば、GREP が、その語を含むチャンクを捕捉する。含まないチャンクは、grep しない。
+    let result = run_search_fake(chunks(), "<<=>>", "all", 10, &["<<=>>"]).await;
+    assert!(has_signal(hit(&result, "a.md"), "grep"), "{result}");
+    for result_hit in result["results"].as_array().unwrap() {
+        if result_hit["path"] != "a.md" {
+            assert!(!has_signal(result_hit, "grep"), "{result_hit}");
+        }
+    }
     assert_eq!(result["stage_stats"]["lex_candidates"], 0);
-    assert_eq!(result["stage_stats"]["emb_candidates"], 0);
     assert_eq!(result["stage_stats"]["grep_candidates"], 1);
 
     // 低頻度の語（1 つのチャンクにしか無い語）も、literals で捕捉する。
-    let rare = vec![
-        chunk("a.md", "ふつうの本文 zqxj", [0.0, 1.0, 0.0]),
-        chunk("b.md", "ふつうの本文", [0.0, 1.0, 0.0]),
-    ];
-    let result = run_search(rare, "ふつうの本文", "grep", 10, &[]).await;
+    let rare = || {
+        vec![
+            fake_chunk("a.md", "ふつうの本文 zqxj"),
+            fake_chunk("b.md", "ふつうの本文"),
+        ]
+    };
+    let result = run_search_fake(rare(), "ふつうの本文", "grep", 10, &[]).await;
     assert_eq!(paths_of(&result).len(), 2, "mode=grep は質問全体を探す");
-    let rare = vec![
-        chunk("a.md", "ふつうの本文 zqxj", [0.0, 1.0, 0.0]),
-        chunk("b.md", "ふつうの本文", [0.0, 1.0, 0.0]),
-    ];
-    let result = run_search(rare, "探す", "all", 10, &["zqxj"]).await;
-    assert_eq!(paths_of(&result), ["a.md"], "{result}");
+    let result = run_search_fake(rare(), "探す", "all", 10, &["zqxj"]).await;
+    assert!(has_signal(hit(&result, "a.md"), "grep"), "{result}");
+    for result_hit in result["results"].as_array().unwrap() {
+        if result_hit["path"] != "a.md" {
+            assert!(!has_signal(result_hit, "grep"), "{result_hit}");
+        }
+    }
 }
 
 // ---- 検索結果の項目（QRY-OUT-01） ----
