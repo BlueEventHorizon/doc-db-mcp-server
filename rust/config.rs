@@ -171,12 +171,52 @@ fn expand_home(path: &str, home: &Path) -> Result<String> {
 mod tests {
     use super::*;
 
-    // CFG-03
+    /// CFG-03: 未知のキーは、最上位にあっても、各節（server・embedding・rerank・chunker・bm25・fetcher・trash・log）
+    /// の中にあっても、起動時にエラーになる。エラーは、そのキー名を示す（利用者が、打ち間違いに気づける）。
+    /// 検出できる破り方: どれかの節の `deny_unknown_fields` を外す（その節の打ち間違いのキーが、黙って無視される）。
     #[test]
-    fn example_and_unknown_fields() {
+    fn example_loads_and_unknown_keys_are_rejected_naming_the_key_in_every_section() {
         let yaml = include_str!("../doc-db.yaml.example");
-        assert!(Config::parse(yaml.as_bytes(), Path::new("/home/docdb")).is_ok());
-        let unknown = format!("{yaml}\nunknown: true\n");
-        assert!(Config::parse(unknown.as_bytes(), Path::new("/home/docdb")).is_err());
+        let root = Path::new("/home/docdb");
+        assert!(Config::parse(yaml.as_bytes(), root).is_ok());
+
+        let error = Config::parse(format!("{yaml}\nzzz_unknown: true\n").as_bytes(), root)
+            .err()
+            .expect("最上位の未知のキーが受理された");
+        assert!(format!("{error:#}").contains("zzz_unknown"), "{error:#}");
+
+        for section in [
+            "server",
+            "embedding",
+            "rerank",
+            "chunker",
+            "bm25",
+            "fetcher",
+            "trash",
+            "log",
+        ] {
+            let header = format!("{section}:");
+            let mut inserted = 0;
+            let mutated = yaml
+                .lines()
+                .flat_map(|line| {
+                    if line == header {
+                        inserted += 1;
+                        vec![line, "  zzz_unknown: 1"]
+                    } else {
+                        vec![line]
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            assert_eq!(inserted, 1, "{section} の節が、設定の例に 1 つだけある");
+            let error = Config::parse(mutated.as_bytes(), root)
+                .err()
+                .unwrap_or_else(|| panic!("{section} 節の未知のキーが受理された"));
+            assert!(
+                format!("{error:#}").contains("zzz_unknown"),
+                "{section}: エラーがキー名を示さない: {error:#}"
+            );
+        }
     }
 }
