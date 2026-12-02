@@ -37,9 +37,16 @@ pub struct Index {
 pub struct Chunk {
     pub path: String,
     pub heading_path: String,
+    /// 本文。`local_path` から登録した文書では、DB に持たないため、読み出し直後は空で、`original::hydrate` が埋める。
     pub text: String,
     pub vector: Vec<f32>,
     pub series_keys: Option<Arc<[String]>>,
+    pub record_id: i64,
+    /// 実ファイルの場所。`Some` なら本文は実ファイルから復元する（SRC-01）。
+    pub local_path: Option<Arc<str>>,
+    pub index: usize,
+    /// チャンク本文の SHA-256（SRC-03）。旧版で登録したチャンクには無い。
+    pub hash: Option<String>,
 }
 
 pub enum KeyState {
@@ -79,6 +86,17 @@ impl Store {
         )?;
         if !has_trashed_column {
             tx.execute("ALTER TABLE keys ADD COLUMN trashed_at TEXT", [])?;
+        }
+        // SRC-01 / SRC-03: 実ファイルの場所と、チャンク本文のハッシュ。既存の DB にも起動時に追加する。
+        for (table, column) in [("records", "local_path"), ("chunks", "chunk_hash")] {
+            let exists: bool = tx.query_row(
+                &format!("SELECT EXISTS(SELECT 1 FROM pragma_table_info('{table}') WHERE name='{column}')"),
+                [],
+                |row| row.get(0),
+            )?;
+            if !exists {
+                tx.execute(&format!("ALTER TABLE {table} ADD COLUMN {column} TEXT"), [])?;
+            }
         }
         let invalid_dim: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM embeddings WHERE dim != ?1 OR length(vector) != dim * 4)",
@@ -196,7 +214,10 @@ pub struct MissingChunk {
     pub id: i64,
     pub index: usize,
     pub heading_path: String,
+    /// 実ファイルから登録したチャンクでは空（本文は DB に無い）。
     pub text: String,
+    /// チャンク本文の SHA-256。旧版で登録したチャンクには無い。
+    pub hash: Option<String>,
 }
 
 /// 同一 KEY・パス・内容ハッシュの record の状態。
@@ -220,16 +241,26 @@ pub fn reuse(
     series: &str,
     path: &str,
     hash: &str,
+    local_path: Option<&str>,
 ) -> Result<Reuse> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     require_writable(&tx, key)?;
     let Some(id) = record_id(&tx, key, path, hash)? else {
         return Ok(Reuse::New);
     };
+    // SRC-01: 既存の record が実ファイルを指しているときは、`local_path` から来た登録で、実ファイルの場所を最新にする
+    // （同じ内容のファイルは、どの場所にあっても同じ本文である）。
+    // 旧版で登録した record（場所を持たず、本文を DB に持つ）は、そのまま再利用する（DIF-02。Embedding を再計算しない）。
+    if let Some(local_path) = local_path {
+        tx.execute(
+            "UPDATE records SET local_path=?2 WHERE id=?1 AND local_path IS NOT NULL",
+            params![id, local_path],
+        )?;
+    }
     attach(&tx, key, series, path, id)?;
     let missing = {
         let mut stmt = tx.prepare_cached(
-            "SELECT c.id,c.chunk_index,c.heading_path,c.text FROM chunks c
+            "SELECT c.id,c.chunk_index,c.heading_path,c.text,c.chunk_hash FROM chunks c
              WHERE c.record_id=?1 AND NOT EXISTS (SELECT 1 FROM embeddings e WHERE e.chunk_id=c.id)
              ORDER BY c.chunk_index",
         )?;
@@ -239,15 +270,17 @@ pub fn reuse(
                 row.get::<_, i64>(1)?,
                 row.get::<_, String>(2)?,
                 row.get::<_, String>(3)?,
+                row.get::<_, Option<String>>(4)?,
             ))
         })?
         .map(|row| {
-            let (id, index, heading_path, text) = row?;
+            let (id, index, heading_path, text, hash) = row?;
             Ok(MissingChunk {
                 id,
                 index: usize::try_from(index)?,
                 heading_path,
                 text,
+                hash,
             })
         })
         .collect::<Result<Vec<_>>>()?
@@ -304,35 +337,61 @@ pub fn fill_vectors(
     Ok(())
 }
 
+/// 登録する文書（record）の識別と、実ファイルの場所。
+pub struct Document<'a> {
+    pub key: &'a str,
+    pub series: &'a str,
+    pub path: &'a str,
+    pub hash: &'a str,
+    /// 実ファイルの場所。`Some` なら、本文を DB に持たない（SRC-01）。
+    pub local_path: Option<&'a str>,
+}
+
 pub fn save(
     db: &mut Connection,
-    key: &str,
-    series: &str,
-    path: &str,
-    hash: &str,
+    document: &Document<'_>,
     chunks: Vec<chunker::Chunk>,
     vectors: Vec<Option<Vec<f32>>>,
 ) -> Result<()> {
+    let Document {
+        key,
+        series,
+        path,
+        hash,
+        local_path,
+    } = *document;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     require_writable(&tx, key)?;
     let timestamp = now();
     let id: i64 = tx.query_row(
-        "INSERT INTO records (key,path,content_hash,created_at,updated_at) VALUES (?1,?2,?3,?4,?4)
-         ON CONFLICT (key,path,content_hash) DO UPDATE SET updated_at=excluded.updated_at
+        "INSERT INTO records (key,path,content_hash,created_at,updated_at,local_path) VALUES (?1,?2,?3,?4,?4,?5)
+         ON CONFLICT (key,path,content_hash) DO UPDATE SET updated_at=excluded.updated_at,local_path=excluded.local_path
          RETURNING id",
-        params![key, path, hash, timestamp],
+        params![key, path, hash, timestamp, local_path],
         |row| row.get(0),
     )?;
     tx.execute("DELETE FROM chunks WHERE record_id=?1", [id])?;
     {
+        // SRC-01: 実ファイルから登録する文書は、本文を DB に持たない（text は空）。ハッシュだけを持つ（SRC-03）。
         let mut insert_chunk = tx.prepare_cached(
-            "INSERT INTO chunks (record_id,chunk_index,heading_path,text) VALUES (?1,?2,?3,?4) RETURNING id"
+            "INSERT INTO chunks (record_id,chunk_index,heading_path,text,chunk_hash) VALUES (?1,?2,?3,?4,?5) RETURNING id"
         )?;
         let mut insert_vector =
             tx.prepare_cached("INSERT INTO embeddings (chunk_id,vector,dim) VALUES (?1,?2,?3)")?;
         for (index, (chunk, vector)) in chunks.into_iter().zip(vectors).enumerate() {
+            let stored_text = if local_path.is_some() {
+                ""
+            } else {
+                &chunk.text
+            };
             let chunk_id: i64 = insert_chunk.query_row(
-                params![id, i64::try_from(index)?, chunk.heading_path, chunk.text],
+                params![
+                    id,
+                    i64::try_from(index)?,
+                    chunk.heading_path,
+                    stored_text,
+                    chunker::sha256_hex(&chunk.text)
+                ],
                 |row| row.get(0),
             )?;
             if let Some(vector) = vector {
@@ -442,25 +501,39 @@ fn read_chunks(
         .map(|(id, series)| (id, series.into()))
         .collect();
     let mut stmt = tx.prepare_cached(
-        "SELECT r.id,r.path,c.heading_path,c.text,e.vector FROM records r JOIN chunks c ON c.record_id=r.id
+        "SELECT r.id,r.path,c.heading_path,c.text,e.vector,r.local_path,c.chunk_index,c.chunk_hash
+         FROM records r JOIN chunks c ON c.record_id=r.id
          LEFT JOIN embeddings e ON e.chunk_id=c.id AND ?3
          WHERE r.key=?1 AND (?2='' OR EXISTS (SELECT 1 FROM series_keys s WHERE s.record_id=r.id AND s.series=?2))
          ORDER BY c.id"
     )?;
     let mut rows = stmt.query(params![key, series, with_vectors])?;
     let mut chunks = Vec::new();
+    let mut locations: HashMap<i64, Option<Arc<str>>> = HashMap::new();
     while let Some(row) = rows.next()? {
         let id = row.get::<_, i64>(0)?;
         let blob: Option<Vec<u8>> = row.get(4)?;
         let vector = blob.unwrap_or_default();
         let (words, remainder) = vector.as_chunks::<4>();
         ensure!(remainder.is_empty(), "Embedding BLOB の長さが不正です");
+        let local_path = match locations.get(&id) {
+            Some(shared) => shared.clone(),
+            None => {
+                let shared = row.get::<_, Option<String>>(5)?.map(Arc::<str>::from);
+                locations.insert(id, shared.clone());
+                shared
+            }
+        };
         chunks.push(Chunk {
             path: row.get(1)?,
             heading_path: row.get(2)?,
             text: row.get(3)?,
             vector: words.iter().copied().map(f32::from_le_bytes).collect(),
             series_keys: shared.get(&id).cloned(),
+            record_id: id,
+            local_path,
+            index: usize::try_from(row.get::<_, i64>(6)?)?,
+            hash: row.get(7)?,
         });
     }
     Ok(chunks)

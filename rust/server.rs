@@ -11,7 +11,6 @@ use rmcp::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     path::Path,
@@ -23,7 +22,7 @@ use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard, Semaphore, watch};
 use crate::{
     VERSION, chunker, config,
     network::{self, Fetcher, OpenAi},
-    search,
+    original, search,
     store::{self, KeyState, Reuse, Store},
 };
 
@@ -403,34 +402,33 @@ impl Server {
             source_count == 1,
             "content / url / local_path のいずれか 1 つを指定してください"
         );
+        // SRC-01: local_path から登録する文書は、実ファイルの場所を保存し、本文を DB に持たない。
+        let local = (!doc.local_path.is_empty()).then(|| doc.local_path.clone());
         let content = if !doc.url.is_empty() {
             self.0.fetcher.fetch(&doc.url).await.context("fetch")?
         } else if !doc.local_path.is_empty() {
-            tokio::task::spawn_blocking(move || network::read_local(Path::new(&doc.local_path)))
+            let local_path = doc.local_path.clone();
+            tokio::task::spawn_blocking(move || network::read_local(Path::new(&local_path)))
                 .await?
                 .context("local_path")?
         } else {
             doc.content
         };
-        let content = content
-            .strip_prefix('\u{feff}')
-            .unwrap_or(&content)
-            .replace("\r\n", "\n")
-            .replace('\r', "\n");
+        let content = original::normalize(&content);
         // 現行と同じく、クライアントの hash に依存せず正規化後の本文から算出する。
-        let mut hash = String::with_capacity(64);
-        const HEX: &[u8; 16] = b"0123456789abcdef";
-        for byte in Sha256::digest(content.as_bytes()) {
-            hash.push(char::from(HEX[usize::from(byte >> 4)]));
-            hash.push(char::from(HEX[usize::from(byte & 15)]));
-        }
+        let hash = chunker::sha256_hex(&content);
         let (key, series, path) = (key.to_owned(), series.to_owned(), doc.path);
         let existing = {
-            let (key, series, path, hash) =
-                (key.clone(), series.clone(), path.clone(), hash.clone());
+            let (key, series, path, hash, local) = (
+                key.clone(),
+                series.clone(),
+                path.clone(),
+                hash.clone(),
+                local.clone(),
+            );
             self.0
                 .store
-                .run(move |db| store::reuse(db, &key, &series, &path, &hash))
+                .run(move |db| store::reuse(db, &key, &series, &path, &hash, local.as_deref()))
                 .await?
         };
         if matches!(existing, Reuse::Complete) {
@@ -449,7 +447,12 @@ impl Server {
             && chunks.len() == total
             && missing.iter().all(|chunk| {
                 chunks.get(chunk.index).is_some_and(|new| {
-                    new.text == chunk.text && new.heading_path == chunk.heading_path
+                    // 本文を DB に持たないチャンクは、ハッシュで比べる（SRC-03）。旧版のチャンクは本文で比べる。
+                    new.heading_path == chunk.heading_path
+                        && match &chunk.hash {
+                            Some(hash) => *hash == chunker::sha256_hex(&new.text),
+                            None => new.text == chunk.text,
+                        }
                 })
             })
         {
@@ -481,7 +484,16 @@ impl Server {
         let vectors = embedded.vectors;
         self.0
             .store
-            .run(move |db| store::save(db, &key, &series, &path, &hash, chunks, vectors))
+            .run(move |db| {
+                let document = store::Document {
+                    key: &key,
+                    series: &series,
+                    path: &path,
+                    hash: &hash,
+                    local_path: local.as_deref(),
+                };
+                store::save(db, &document, chunks, vectors)
+            })
             .await?;
         Ok(UpsertOutcome::Processed(error))
     }
@@ -722,6 +734,14 @@ impl Server {
             }
             store::QueryChunks::Active(chunks) => chunks,
         };
+        // SRC-01 / SRC-02: 実ファイルから登録した文書の本文は、検索のたびに実ファイルから復元する。
+        let max_chunk_size = self.0.config.chunker.max_chunk_size;
+        let (chunks, original_warnings) =
+            tokio::task::spawn_blocking(move || original::hydrate(chunks, max_chunk_size))
+                .await
+                .map_err(|error| {
+                    internal(anyhow::Error::from(error).context("本文の復元が中断されました"))
+                })?;
         let key = input.key.clone();
         let touch_error = self
             .0
@@ -741,6 +761,7 @@ impl Server {
         )
         .await
         .map_err(internal)?;
+        result.warnings.splice(0..0, original_warnings);
         if let Some(error) = touch_error {
             tracing::warn!(%error, "最終アクセス時刻を更新できません");
             result.warnings.insert(
@@ -1046,7 +1067,7 @@ static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
     vec![
         tool::<DocumentsInput>(
             "upsert_documents",
-            "Markdown 文書を追加・更新する。各文書の content、url、local_path は排他。同一ハッシュの文書は Embedding を再利用する。",
+            "Markdown 文書を追加・更新する。各文書の content、url、local_path は排他。同一ハッシュの文書は Embedding を再利用する。local_path の文書は、本文を DB に持たず、検索のたびに実ファイルから読む。",
         ),
         tool::<DeleteInput>(
             "delete_documents",

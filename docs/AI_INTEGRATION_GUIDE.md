@@ -257,7 +257,9 @@ doc-db は 11 個の MCP ツールを提供します。詳細スキーマは `to
 
 ### 5.1 初回セットアップ
 
-3 種類の投入経路 (`content` / `url` / `local_path` は排他、exactly-one)。ローカル運用なら
+3 種類の投入経路 (`content` / `url` / `local_path` は排他、exactly-one)。`local_path` で登録した文書は、
+本文を DB にコピーせず、検索のたびに実ファイルから読む（実ファイルが消えた・変わった文書は結果から外れ、
+`warnings` に `original unavailable` が出る。再同期で直る）。ローカル運用なら
 **`local_path` (絶対パス) 推奨** — payload が小さくなり、大容量ドキュメントでも軽快:
 
 ```javascript

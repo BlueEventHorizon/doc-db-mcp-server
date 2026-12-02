@@ -339,6 +339,14 @@ claude mcp add --transport http -s user doc-db http://localhost:58080/mcp
 `local_path` は絶対パスのみ、`..` 要素を含むパスを reject、シンボリックリンク解決後の
 実パスも再検証、10MB 上限、regular file 限定。
 
+**`local_path` で登録した文書は、本文を DB にコピーしません**。DB に持つのは、ベクトル・見出し階層パス・
+チャンクのハッシュ・実ファイルの場所だけで、検索のたびに実ファイルを読んで本文を取り出します
+（`content` / `url` で登録した文書は、実ファイルが無いので、本文を DB に持ちます）。
+ブランチを切り替えても、同じ内容のファイルは Embedding を再計算しません。
+実ファイルが消えた・登録後に変わった文書は、検索結果から外れ、`warnings` に
+`original unavailable, skipped: ...` が出ます。再同期（doc-link が行う）で直ります。
+旧版で登録した文書は、そのまま検索できます（実ファイルの場所を持つ形にするには、`delete_series` してから同期し直します）。
+
 ### series による多バージョン管理
 
 `key` はインデックスの名前空間、`series` は同一 KEY 内の複数バージョン識別子。

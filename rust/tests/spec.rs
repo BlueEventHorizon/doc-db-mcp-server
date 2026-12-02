@@ -623,6 +623,10 @@ pub(super) fn chunk(path: &str, text: &str, vector: [f32; 3]) -> Chunk {
         text: text.to_owned(),
         vector: vector.to_vec(),
         series_keys: None,
+        record_id: 0,
+        local_path: None,
+        index: 0,
+        hash: None,
     }
 }
 

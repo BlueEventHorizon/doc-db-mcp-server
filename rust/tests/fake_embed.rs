@@ -58,6 +58,10 @@ pub(super) fn fake_chunk(path: &str, text: &str) -> Chunk {
         text: text.to_owned(),
         vector: embed(text),
         series_keys: None,
+        record_id: 0,
+        local_path: None,
+        index: 0,
+        hash: None,
     }
 }
 

@@ -1,4 +1,16 @@
 use anyhow::{Result, ensure};
+use sha2::{Digest, Sha256};
+
+/// 文字列の SHA-256 を、小文字の 16 進数で返す。文書の内容ハッシュ（DIF-02）と、チャンクの内容ハッシュ（SRC-03）に使う。
+pub fn sha256_hex(text: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut hash = String::with_capacity(64);
+    for byte in Sha256::digest(text.as_bytes()) {
+        hash.push(char::from(HEX[usize::from(byte >> 4)]));
+        hash.push(char::from(HEX[usize::from(byte & 15)]));
+    }
+    hash
+}
 
 pub struct Chunk {
     pub heading_path: String,

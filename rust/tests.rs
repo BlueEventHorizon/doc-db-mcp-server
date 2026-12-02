@@ -35,6 +35,8 @@ mod realistic;
 // 審査で「欠けている観点」とされた要件の側面のテスト（rust/tests/gaps.rs）。
 mod gaps;
 mod strengthen;
+// 本文をコピーして DB に置かない（rust/tests/source.rs）。
+mod source;
 
 struct Workspace(PathBuf);
 

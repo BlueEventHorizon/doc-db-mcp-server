@@ -667,6 +667,10 @@ mod tests {
             text: text.to_owned(),
             vector: Vec::new(),
             series_keys: None,
+            record_id: 0,
+            local_path: None,
+            index: 0,
+            hash: None,
         }
     }
 

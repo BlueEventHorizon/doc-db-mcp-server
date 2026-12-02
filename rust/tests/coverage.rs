@@ -266,10 +266,11 @@ async fn hash_is_computed_by_the_server_after_normalization_and_client_hash_is_n
     env.finish().await;
 }
 
-/// FNC-001 (local_path は保存されない): local_path で登録しても、DB のファイル（WAL を含む）に、
-/// サーバー上の絶対パスは書かれない。本文は同じ内容の content と同じハッシュになる。
+/// FNC-001 / SRC-01 (local_path の本文は保存されない): local_path で登録しても、DB のファイル（WAL を含む）に、
+/// 本文は書かれない。実ファイルの場所は書かれる（検索のとき、実ファイルを読むため）。
+/// 本文は同じ内容の content と同じハッシュになる。
 #[tokio::test]
-async fn local_path_is_read_but_never_stored() {
+async fn local_path_is_read_but_its_body_is_never_stored() {
     let mut env = Env::new().await;
     let directory = Workspace::new();
     let file = fs::canonicalize(&directory.0)
@@ -294,19 +295,23 @@ async fn local_path_is_read_but_never_stored() {
         .unwrap();
     assert_eq!(stored, sha256_hex(content));
 
+    let body = "body from disk".as_bytes();
+    let mut location_found = false;
     for name in [
         env.db.to_string_lossy().into_owned(),
         format!("{}-wal", env.db.display()),
     ] {
         if let Ok(bytes) = fs::read(&name) {
             assert!(
-                !bytes
-                    .windows(absolute.len())
-                    .any(|window| window == absolute.as_bytes()),
-                "{name} にサーバー上のパスが保存されている"
+                !bytes.windows(body.len()).any(|window| window == body),
+                "{name} に本文が保存されている"
             );
+            location_found |= bytes
+                .windows(absolute.len())
+                .any(|window| window == absolute.as_bytes());
         }
     }
+    assert!(location_found, "実ファイルの場所が保存されていない");
     let again = env
         .upsert("test", "feat", json!([{"path":"doc.md","content":content}]))
         .await;
