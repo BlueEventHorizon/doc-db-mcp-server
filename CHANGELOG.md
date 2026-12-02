@@ -65,6 +65,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **未知のコマンドライン引数を、無視せず、エラーにするようにした**（CLI-01）。以前は、`--show-confg` のような打ち間違いで、
+  設定を表示せずにサーバーが起動していた。`--help`（`-h`）を追加した。
 - **`delete_documents` は、指定した series に無い path を、存在しない path として扱うようにした**（DEL-02）。以前は、
   別の series にだけある path を「存在する」と数え、`deleted` に含めて、警告も出していなかった（その record 自体は消えていなかった）。
 - **自動最終処分・削除予約の回収を、運用ログ（INFO）に残すようにした**（TRS-07、NFR-06）。対象 KEY と実行日時

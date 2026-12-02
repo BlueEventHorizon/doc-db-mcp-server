@@ -255,3 +255,43 @@ fn only_the_documented_config_keys_may_be_omitted() {
         );
     }
 }
+
+// ---- コマンドラインの引数（未知の引数は無視せず、エラーにする） ----
+
+fn arguments(items: &[&str]) -> Vec<String> {
+    items.iter().map(|item| (*item).to_owned()).collect()
+}
+
+/// 未知の引数・余分な引数は、無視せず、エラーにする。
+/// `--show-confg` のような打ち間違いで、設定を表示せずにサーバーが起動することを防ぐ。
+#[test]
+fn unknown_command_line_arguments_are_rejected_instead_of_starting_the_server() {
+    use crate::{Command, parse_arguments};
+    assert_eq!(parse_arguments(&arguments(&[])).unwrap(), Command::Serve);
+    assert_eq!(
+        parse_arguments(&arguments(&["--version"])).unwrap(),
+        Command::Version
+    );
+    assert_eq!(
+        parse_arguments(&arguments(&["-v"])).unwrap(),
+        Command::Version
+    );
+    assert_eq!(
+        parse_arguments(&arguments(&["--show-config"])).unwrap(),
+        Command::ShowConfig
+    );
+    assert_eq!(
+        parse_arguments(&arguments(&["--help"])).unwrap(),
+        Command::Help
+    );
+    for bad in [
+        &["--show-confg"][..],
+        &["serve"][..],
+        &["--version", "--show-config"][..],
+    ] {
+        let error = parse_arguments(&arguments(bad)).expect_err("エラーになる");
+        let message = format!("{error:#}");
+        assert!(message.contains("未知の引数です"), "{message}");
+        assert!(message.contains("使い方: doc-db"), "{message}");
+    }
+}
