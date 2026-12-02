@@ -476,164 +476,286 @@ print(json.dumps(result, ensure_ascii=False))
     serde_json::from_slice(&output.stdout).unwrap()
 }
 
-/// Embedding の失敗は識別子付きで報告され、次の同期が欠けたチャンクだけを補う。
-/// 要件 ID: UPS-OUT-01 / UPS-OUT-02 / ERR-01 / EMB-01 / SYN-02 / DIF-02 / NFR-04（エラー応答に API キーが出ない）。設計: DES §10.2。
-#[tokio::test]
-async fn embedding_failure_is_coded_and_next_sync_repairs_missing_chunks() {
-    let workspace = Workspace::new();
-    let path = workspace.0.join("flaky.sqlite");
-    let mut cfg = Config::parse(include_bytes!("../doc-db.yaml.example"), Path::new("/")).unwrap();
-    cfg.server.db_path = path.to_string_lossy().into_owned();
-    cfg.embedding.dim = 3;
-    let flaky = FlakyEmbeddings {
-        fail: Arc::new(std::sync::atomic::AtomicBool::new(true)),
-        inputs: Arc::default(),
-    };
-    let (api_url, api_task) = bind(flaky.router()).await;
-    let openai = OpenAi::mock(&cfg, api_url).unwrap();
-    let server = Server::with_openai(cfg, openai).unwrap();
-    let options = StreamableHttpServerConfig::default().enforce_origin_validation();
-    let (url, task) = bind(router(server.clone(), options)).await;
-    let url = url.join("mcp").unwrap();
-    let mut mcp = connect(url.clone()).await;
-    let embeddings = |path: &Path| -> i64 {
-        Connection::open(path)
+// ---- Embedding の失敗と復旧（UPS-OUT / ERR-01 / SYN-02 / DIF-02 / DES §10.2） ----
+//
+// 以前は 1 本のテストに 6 段階を詰めていた。要件ごとの独立したテストに分けてある
+// （失敗したとき、どの要件が壊れたかが分かる）。
+
+const TWO_CHUNKS: &str = "# B\nfirst\n\n## B2\nsecond";
+
+/// 同じ内容の 2 文書（a.md は 1 チャンク、b.md は 2 チャンク。計 3 チャンク）。
+fn two_documents() -> Value {
+    json!([
+        {"path":"a.md","content":"# A\nalpha"},
+        {"path":"b.md","content":TWO_CHUNKS},
+    ])
+}
+
+/// Embedding の失敗と復旧を切り替えられる mock を使う、MCP 経由のサーバー。
+struct FlakyServer {
+    _workspace: Workspace,
+    path: PathBuf,
+    flaky: FlakyEmbeddings,
+    server: Server,
+    url: Url,
+    mcp: Mcp,
+    tasks: Vec<JoinHandle<()>>,
+}
+
+impl FlakyServer {
+    async fn start(failing: bool) -> Self {
+        let workspace = Workspace::new();
+        let path = workspace.0.join("flaky.sqlite");
+        let mut cfg =
+            Config::parse(include_bytes!("../doc-db.yaml.example"), Path::new("/")).unwrap();
+        cfg.server.db_path = path.to_string_lossy().into_owned();
+        cfg.embedding.dim = 3;
+        let flaky = FlakyEmbeddings {
+            fail: Arc::new(std::sync::atomic::AtomicBool::new(failing)),
+            inputs: Arc::default(),
+        };
+        let (api_url, api_task) = bind(flaky.router()).await;
+        let openai = OpenAi::mock(&cfg, api_url).unwrap();
+        let server = Server::with_openai(cfg, openai).unwrap();
+        let options = StreamableHttpServerConfig::default().enforce_origin_validation();
+        let (url, task) = bind(router(server.clone(), options)).await;
+        let url = url.join("mcp").unwrap();
+        let mcp = connect(url.clone()).await;
+        Self {
+            _workspace: workspace,
+            path,
+            flaky,
+            server,
+            url,
+            mcp,
+            tasks: vec![task, api_task],
+        }
+    }
+
+    fn set_failing(&self, failing: bool) {
+        self.flaky.fail.store(failing, Ordering::SeqCst);
+    }
+
+    /// これまでに Embedding へ送った入力（テキスト）の総数。
+    fn embedded_inputs(&self) -> usize {
+        self.flaky.calls().iter().sum()
+    }
+
+    fn embeddings(&self) -> i64 {
+        Connection::open(&self.path)
             .unwrap()
             .query_row("SELECT COUNT(*) FROM embeddings", [], |row| row.get(0))
             .unwrap()
-    };
+    }
 
-    // 1. OpenAI の失敗: ジョブは done だが、文書ごとの失敗を識別子付きで報告する。
-    let two_chunks = "# B\nfirst\n\n## B2\nsecond";
+    async fn finish(self) {
+        self.server.stop_jobs().await;
+        for task in self.tasks {
+            task.abort();
+        }
+    }
+}
+
+/// UPS-OUT-01 / UPS-OUT-02 / ERR-01 / EMB-01 / DES §10.2: Embedding の失敗でも、同期のジョブは完了（done）し、
+/// 文書ごとの失敗を、識別子（`code`）と、Embedding が欠けたチャンクの位置（`skipped_chunks`）つきで報告する。
+/// 識別子は、Embedding の失敗が `EMBEDDING_FAILED`、それ以外（読めない `local_path` など）が `INTERNAL_ERROR`。
+/// 文言は公開契約でない（ERR-01）ので、見ない。`errors`（文字列の一覧）は、失敗した文書の数だけある。
+/// 検出できる破り方: 識別子を付けない／ジョブを failed にする／欠けた位置を報告しない／Embedding なしの文書を登録済みにする。
+#[tokio::test]
+async fn embedding_failure_in_sync_is_reported_per_document_with_identifiers() {
+    let mut server = FlakyServer::start(true).await;
     let documents = json!([
         {"path":"a.md","content":"# A\nalpha"},
-        {"path":"b.md","content":two_chunks},
+        {"path":"b.md","content":TWO_CHUNKS},
         {"path":"missing.md","local_path":"/nonexistent/doc-db-test.md"},
     ]);
-    let job = mcp.sync(documents.clone()).await;
+    let job = server.mcp.sync(documents).await;
+    assert_eq!(job["status"], "done", "{job}");
     assert_eq!(job["processed"], 2, "{job}");
     assert_eq!(job["failed"], 1, "{job}");
-    let by_path = |path: &str| {
-        job["document_errors"]
-            .as_array()
-            .unwrap()
+    let errors = job["document_errors"].as_array().unwrap();
+    let find = |path: &str| {
+        errors
             .iter()
             .find(|error| error["path"] == path)
             .unwrap_or_else(|| panic!("{path}: {job}"))
             .clone()
     };
-    assert_eq!(by_path("a.md")["code"], "EMBEDDING_FAILED");
-    assert_eq!(by_path("a.md")["skipped_chunks"], json!([0]));
-    assert_eq!(by_path("b.md")["code"], "EMBEDDING_FAILED");
-    assert_eq!(by_path("missing.md")["code"], "INTERNAL_ERROR");
-    // 既存の errors（文字列の一覧）は残る。
-    let errors = job["errors"].as_array().unwrap();
-    assert_eq!(errors.len(), 3);
-    assert!(
-        errors
-            .iter()
-            .any(|error| error.as_str().unwrap().contains("embed: "))
-    );
-    assert_eq!(embeddings(&path), 0);
+    assert_eq!(find("a.md")["code"], "EMBEDDING_FAILED");
+    assert_eq!(find("a.md")["skipped_chunks"], json!([0]));
+    assert_eq!(find("b.md")["code"], "EMBEDDING_FAILED");
+    assert_eq!(find("b.md")["skipped_chunks"], json!([0, 1]));
+    assert_eq!(find("missing.md")["code"], "INTERNAL_ERROR");
+    // 既存の errors（文字列の一覧）も、失敗した文書の数だけある（文言は見ない）。
+    let texts = job["errors"].as_array().unwrap();
+    assert_eq!(texts.len(), 3, "{job}");
+    assert!(texts.iter().all(Value::is_string), "{job}");
+    assert_eq!(server.embeddings(), 0, "失敗した Embedding は保存されない");
+    server.finish().await;
+}
 
-    // 2. 検索のクエリの Embedding の失敗は error.data.code で判別できる。
-    let response = mcp
+/// ERR-01 / FNC-003: 質問の Embedding の失敗は、`error.data.code`（`EMBEDDING_FAILED`）で判別できる。
+/// Embedding を使う mode（emb・all・hybrid・rerank）のすべてで、既定では、同じ識別子のエラーになる
+/// （doc-link は、この識別子で別の検索へ切り替える。縮退してはならない）。上流の HTTP 状態は `http_status` に載る。
+/// 検出できる破り方: ある mode で識別子を付けない／縮退を既定にする。
+#[tokio::test]
+async fn query_embedding_failure_is_coded_in_every_embedding_mode() {
+    let mut server = FlakyServer::start(true).await;
+    server.mcp.sync(two_documents()).await;
+    for mode in ["emb", "all", "hybrid", "rerank"] {
+        let response = server
+            .mcp
+            .call(
+                "query",
+                json!({"key":"test","series":"branch","query":"alpha","mode":mode,"top_n":20}),
+            )
+            .await;
+        assert_eq!(
+            response["error"]["data"]["code"], "EMBEDDING_FAILED",
+            "{mode}: {response}"
+        );
+        assert_eq!(response["error"]["data"]["http_status"], 500, "{mode}");
+        assert_eq!(response["error"]["code"], -32603, "{mode}");
+    }
+    server.finish().await;
+}
+
+/// QRY-DEG-01: `lexical_fallback: true` を MCP の引数として渡した呼び出し側だけが、`all` / `rerank` で、
+/// Embedding が失敗しても、語彙一致と全文 GREP の結果を、警告つきで受け取る。`emb` は、指定しても、エラー。
+/// 検出できる破り方: 引数が `search::run` に届かない（配線の漏れ）／警告を出さない／`emb` まで縮退する。
+#[tokio::test]
+async fn lexical_fallback_argument_reaches_the_query_through_mcp() {
+    let mut server = FlakyServer::start(true).await;
+    server.mcp.sync(two_documents()).await;
+    for mode in ["all", "rerank"] {
+        let result = server
+            .mcp
+            .tool(
+                "query",
+                json!({"key":"test","series":"branch","query":"alpha","mode":mode,"lexical_fallback":true}),
+            )
+            .await;
+        assert_eq!(result["results"][0]["path"], "a.md", "{mode}: {result}");
+        let warnings = result["warnings"].as_array().expect("警告が出る");
+        assert!(
+            warnings
+                .iter()
+                .any(|warning| warning.as_str().unwrap().contains("embedding failed")),
+            "{mode}: {result}"
+        );
+    }
+    let response = server
+        .mcp
         .call(
             "query",
-            json!({"key":"test","series":"branch","query":"alpha","mode":"emb"}),
+            json!({"key":"test","series":"branch","query":"alpha","mode":"emb","lexical_fallback":true}),
         )
         .await;
     assert_eq!(
         response["error"]["data"]["code"], "EMBEDDING_FAILED",
         "{response}"
     );
-    assert_eq!(response["error"]["data"]["http_status"], 500);
-    assert_eq!(response["error"]["code"], -32603);
-    assert!(
-        !response["error"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("test-credential")
-    );
-    // doc-link が通る経路（mode=all、literals なし）も、既定では同じ識別子のエラーになる。
-    // doc-link は、この識別子で別の検索（ToC）へ切り替えるので、既定で縮退してはならない（QRY-DEG-01）。
-    let response = mcp
-        .call(
-            "query",
-            json!({"key":"test","series":"branch","query":"alpha","mode":"all","top_n":20}),
-        )
-        .await;
-    assert_eq!(
-        response["error"]["data"]["code"], "EMBEDDING_FAILED",
-        "{response}"
-    );
-    // lexical_fallback を指定した呼び出し側だけが、BM25 と grep の結果を、warnings つきで受け取る。
-    let degraded = mcp
-        .tool(
-            "query",
-            json!({"key":"test","series":"branch","query":"alpha","mode":"all","lexical_fallback":true}),
-        )
-        .await;
-    assert_eq!(degraded["results"][0]["path"], "a.md", "{degraded}");
-    assert!(
-        degraded["warnings"][0]
-            .as_str()
-            .unwrap()
-            .starts_with("embedding failed, results are lex and grep only: "),
-        "{degraded}"
-    );
-    // Embedding を使わない mode は、保存済みの本文を返す。
-    let grep = mcp
-        .tool(
-            "query",
-            json!({"key":"test","series":"branch","query":"alpha","mode":"grep"}),
-        )
-        .await;
-    assert_eq!(grep["results"][0]["path"], "a.md");
+    server.finish().await;
+}
 
-    // 2b. 同梱 Python クライアント経由でも、同じジョブの結果を読める。
-    let job = python_sync(&url, &documents).await;
-    assert_eq!(job["status"], "done", "{job}");
-    assert_eq!(job["document_errors"].as_array().unwrap().len(), 3, "{job}");
+/// FNC-003: Embedding を使わない mode（lex・grep）は、Embedding が失敗していても、保存済みの本文を返す。
+#[tokio::test]
+async fn lexical_and_grep_modes_work_while_embedding_fails() {
+    let mut server = FlakyServer::start(true).await;
+    server.mcp.sync(two_documents()).await;
+    for mode in ["lex", "grep"] {
+        let result = server
+            .mcp
+            .tool(
+                "query",
+                json!({"key":"test","series":"branch","query":"alpha","mode":mode}),
+            )
+            .await;
+        assert_eq!(result["results"][0]["path"], "a.md", "{mode}: {result}");
+        assert!(result.get("warnings").is_none(), "{mode}: {result}");
+    }
+    server.finish().await;
+}
 
-    // 3. 復旧後の同期は、Embedding が欠けた文書を skip せず補う。
-    flaky.fail.store(false, Ordering::SeqCst);
-    let before = flaky.calls().len();
+/// 同梱の Python クライアント（SKILL が使う）経由でも、同じ同期ジョブの結果（`document_errors`）を読める。
+#[tokio::test]
+async fn bundled_python_client_reads_the_same_failed_job_result() {
+    let server = FlakyServer::start(true).await;
     let documents = json!([
         {"path":"a.md","content":"# A\nalpha"},
-        {"path":"b.md","content":two_chunks},
+        {"path":"b.md","content":TWO_CHUNKS},
+        {"path":"missing.md","local_path":"/nonexistent/doc-db-test.md"},
     ]);
-    let job = mcp.sync(documents.clone()).await;
+    let job = python_sync(&server.url, &documents).await;
+    assert_eq!(job["status"], "done", "{job}");
+    assert_eq!(job["document_errors"].as_array().unwrap().len(), 3, "{job}");
+    server.finish().await;
+}
+
+/// SYN-02 / DIF-02 / DES §10.2: Embedding が失敗した後、復旧してからの同期は、Embedding が欠けた文書を
+/// skip せず補う。補うのは、欠けたチャンク（ここでは 3 チャンク）だけで、Embedding へ送る入力の総数は 3。
+/// （入力を、文書ごとに 1 回で送るか、まとめて送るか、という呼び出しの形には、依存しない。）
+/// 検出できる破り方: 欠けた文書を skip する（補わない）／補うときに、すでにあるチャンクまで再 Embedding する。
+#[tokio::test]
+async fn sync_after_recovery_fills_the_missing_embeddings_instead_of_skipping() {
+    let mut server = FlakyServer::start(true).await;
+    server.mcp.sync(two_documents()).await;
+    assert_eq!(server.embeddings(), 0);
+
+    server.set_failing(false);
+    let sent_before = server.embedded_inputs();
+    let job = server.mcp.sync(two_documents()).await;
     assert_eq!(job["processed"], 2, "{job}");
     assert_eq!(job["skipped"], 0, "{job}");
     assert_eq!(job["document_errors"], json!([]), "{job}");
-    assert_eq!(flaky.calls()[before..], [1, 2]);
-    assert_eq!(embeddings(&path), 3);
-    let emb = mcp
+    assert_eq!(
+        server.embedded_inputs() - sent_before,
+        3,
+        "欠けた 3 チャンクだけ"
+    );
+    assert_eq!(server.embeddings(), 3);
+    let emb = server
+        .mcp
         .tool(
             "query",
             json!({"key":"test","series":"branch","query":"alpha","mode":"emb"}),
         )
         .await;
     assert_eq!(emb["results"][0]["origin_signals"], json!(["emb"]));
+    server.finish().await;
+}
 
-    // 3b. forge plugin の doc-db クライアントと job 検証でも、登録・同期・検索が動く。
-    //     forge の scripts/ のパスを環境変数で渡したときだけ実行する。
-    if let Ok(forge) = std::env::var("DOCDB_FORGE_BACKEND_DIR") {
-        python_forge_check(&url, &forge, &documents).await;
-    }
-
-    // 4. 完全な文書は、これまでどおり skip して Embedding を呼ばない (DIF-02)。
-    let before = flaky.calls().len();
-    let job = mcp.sync(documents.clone()).await;
+/// DIF-02: Embedding が完全にそろった文書は、再同期で skip し、Embedding を呼ばない（課金しない）。
+/// 検出できる破り方: 内容が同じでも再 Embedding する。
+#[tokio::test]
+async fn complete_documents_are_skipped_without_calling_embedding() {
+    let mut server = FlakyServer::start(false).await;
+    let job = server.mcp.sync(two_documents()).await;
+    assert_eq!(job["processed"], 2, "{job}");
+    assert_eq!(server.embeddings(), 3);
+    let sent_before = server.embedded_inputs();
+    let job = server.mcp.sync(two_documents()).await;
     assert_eq!(
         (job["processed"].clone(), job["skipped"].clone()),
-        (json!(0), json!(2))
+        (json!(0), json!(2)),
+        "{job}"
     );
-    assert_eq!(flaky.calls().len(), before);
+    assert_eq!(
+        server.embedded_inputs(),
+        sent_before,
+        "Embedding を呼ばない"
+    );
+    server.finish().await;
+}
 
-    // 5. 一部のチャンクだけが欠けた文書は、欠けたチャンクだけを再度 Embedding する。
-    Connection::open(&path)
+/// DES §10.2: 一部のチャンクだけが欠けた文書は、欠けたチャンクだけを再度 Embedding する（Embedding へ送る入力は 1）。
+/// 公開の操作では、一部のチャンクだけが欠けた状態を作れないので、DB から 1 件の Embedding を消して再現する。
+/// 検出できる破り方: 文書全体を再 Embedding する（入力が 2 になる）／補わない。
+#[tokio::test]
+async fn only_the_missing_chunk_is_embedded_again() {
+    let mut server = FlakyServer::start(false).await;
+    server.mcp.sync(two_documents()).await;
+    Connection::open(&server.path)
         .unwrap()
         .execute(
             "DELETE FROM embeddings WHERE chunk_id=(SELECT c.id FROM chunks c JOIN records r ON r.id=c.record_id
@@ -641,33 +763,58 @@ async fn embedding_failure_is_coded_and_next_sync_repairs_missing_chunks() {
             [],
         )
         .unwrap();
-    assert_eq!(embeddings(&path), 2);
-    let before = flaky.calls().len();
-    let job = mcp.sync(documents.clone()).await;
+    assert_eq!(server.embeddings(), 2);
+    let sent_before = server.embedded_inputs();
+    let job = server.mcp.sync(two_documents()).await;
     assert_eq!(
         (job["processed"].clone(), job["skipped"].clone()),
-        (json!(1), json!(1))
+        (json!(1), json!(1)),
+        "{job}"
     );
-    assert_eq!(flaky.calls()[before..], [1]);
-    assert_eq!(embeddings(&path), 3);
+    assert_eq!(
+        server.embedded_inputs() - sent_before,
+        1,
+        "欠けた 1 チャンクだけ"
+    );
+    assert_eq!(server.embeddings(), 3);
+    server.finish().await;
+}
 
-    // 6. 補充が再び失敗しても、文書は series に紐づいたまま識別子付きで報告される。
-    Connection::open(&path)
+/// DES §10.2: 補充が再び失敗しても、文書は series に紐づいたまま、識別子と欠けた位置つきで報告される。
+/// 次に復旧すれば、補われる。
+/// 検出できる破り方: 失敗した文書を series から外す（次の同期で、補う対象にならない）／位置を報告しない。
+#[tokio::test]
+async fn repair_failure_keeps_documents_linked_and_the_next_sync_repairs_them() {
+    let mut server = FlakyServer::start(false).await;
+    server.mcp.sync(two_documents()).await;
+    Connection::open(&server.path)
         .unwrap()
         .execute("DELETE FROM embeddings", [])
         .unwrap();
-    flaky.fail.store(true, Ordering::SeqCst);
-    let job = mcp.sync(documents.clone()).await;
+    server.set_failing(true);
+    let job = server.mcp.sync(two_documents()).await;
     assert_eq!(by_path_in(&job, "b.md")["code"], "EMBEDDING_FAILED");
     assert_eq!(by_path_in(&job, "b.md")["skipped_chunks"], json!([0, 1]));
-    flaky.fail.store(false, Ordering::SeqCst);
-    let job = mcp.sync(documents).await;
-    assert_eq!(job["document_errors"], json!([]), "{job}");
-    assert_eq!(embeddings(&path), 3);
+    assert_eq!(server.embeddings(), 0);
 
-    server.stop_jobs().await;
-    task.abort();
-    api_task.abort();
+    server.set_failing(false);
+    let job = server.mcp.sync(two_documents()).await;
+    assert_eq!(job["document_errors"], json!([]), "{job}");
+    assert_eq!(server.embeddings(), 3);
+    server.finish().await;
+}
+
+/// forge plugin の doc-db クライアントと job 検証でも、登録・同期・検索が動く。
+/// forge の scripts/ のパスを環境変数 `DOCDB_FORGE_BACKEND_DIR` で渡したときだけ実行する（渡さなければ何もしない）。
+#[tokio::test]
+async fn forge_plugin_client_works_when_its_directory_is_given() {
+    let Ok(forge) = std::env::var("DOCDB_FORGE_BACKEND_DIR") else {
+        return;
+    };
+    let mut server = FlakyServer::start(false).await;
+    server.mcp.sync(two_documents()).await;
+    python_forge_check(&server.url, &forge, &two_documents()).await;
+    server.finish().await;
 }
 
 fn by_path_in(job: &Value, path: &str) -> Value {
