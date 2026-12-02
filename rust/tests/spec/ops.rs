@@ -165,8 +165,8 @@ async fn reservation_sweep_is_recorded_with_key_series_path_and_time() {
     env.finish().await;
 }
 
-/// NFR-06: サーバーの処理状況を、INFO ログに出す。初期化・登録（upsert）・同期（sync）の完了で、
-/// KEY・series・件数を含める。
+/// NFR-06 / TRS-07: サーバーの処理状況を、INFO ログに出す。初期化・登録（upsert）・同期（sync）の完了で、
+/// KEY・series・件数を含める。自動最終処分・削除予約の回収は、対象 KEY・実行日時を含める。
 ///
 /// 実際にログへ書かれることを確かめるので、子プロセスで動かす。子プロセスは、ほかのテストと
 /// 切り離されていて、ログの出力先（グローバルな subscriber）を、そのテスト 1 つだけが使う。
@@ -185,6 +185,20 @@ fn processing_status_is_logged_for_startup_upsert_and_sync() {
     );
     let text = std::fs::read_to_string(&log).unwrap();
     info_line(&text, &["初期化"]);
+    // TRS-07: 自動最終処分と削除予約の回収は、対象 KEY（と series）・実行日時を、運用ログに残す。
+    let line = info_line(&text, &["最終処分", "key=gone"]);
+    assert!(
+        line.contains("executed_at=") && line.contains("trashed_at="),
+        "{line}"
+    );
+    let line = info_line(&text, &["削除予約を回収", "key=reserved", "series=main"]);
+    assert!(line.contains("executed_at="), "{line}");
+    assert!(
+        !text
+            .lines()
+            .any(|line| line.contains("最終処分") && line.contains("key=kept")),
+        "保持期間内の KEY は、処分していない:\n{text}"
+    );
     let line = info_line(&text, &["登録", "key=test", "series=main"]);
     assert!(line.contains("processed=1"), "{line}");
     let line = info_line(&text, &["同期", "key=test", "series=branch"]);
@@ -194,7 +208,7 @@ fn processing_status_is_logged_for_startup_upsert_and_sync() {
     );
 }
 
-/// 子プロセス側。処理状況を出す操作（初期化・upsert・sync）を行い、ログをファイルへ書く。
+/// 子プロセス側。処理状況を出す操作（初期化・upsert・sync・最終処分・削除予約の回収）を行い、ログをファイルへ書く。
 /// 単独で実行したときは何もしない。
 #[tokio::test]
 async fn child_processing_log() {
@@ -224,6 +238,25 @@ async fn child_processing_log() {
         .await;
     let job_id = job["job_id"].as_str().unwrap().to_owned();
     assert_eq!(wait_job(&mut env.mcp, &job_id).await["status"], "done");
+
+    // 期限切れのゴミ箱の KEY（gone）と、保持期間内の KEY（kept）、期限切れの削除予約（reserved）を作って、回収する。
+    for key in ["gone", "kept"] {
+        env.upsert(key, "main", json!([doc("a.md", &format!("{key} body"))]))
+            .await;
+        env.mcp.tool("trash_index", json!({"key":key})).await;
+    }
+    env.exec("UPDATE keys SET trashed_at='2000-01-01T00:00:00Z' WHERE key='gone'");
+    env.upsert("reserved", "main", json!([doc("a.md", "reserved body")]))
+        .await;
+    env.mcp
+        .tool(
+            "schedule_delete_series",
+            json!({"key":"reserved","series":"main"}),
+        )
+        .await;
+    env.expire_reservations();
+    env.server.sweep(true).await;
+
     env.finish().await;
     println!("CHILD-OK");
 }
