@@ -2009,3 +2009,35 @@ async fn quoted_phrase_in_question_is_grepped_without_literals() {
         );
     }
 }
+
+/// SPC-01: 質問の中の、英字と数字が混在する語（SHA256 など）は、literals を指定しなくても GREP される。
+/// 数字だけの語（2026）は、一般語として、GREP されない。
+#[tokio::test]
+async fn letter_digit_word_in_question_is_grepped_without_literals() {
+    let chunks = || {
+        vec![
+            chunk(
+                "a.md",
+                "ハッシュには SHA256 を使う。2026 年版。",
+                [0.0, 1.0, 0.0],
+            ),
+            chunk("b.md", "別の内容", [0.0, 1.0, 0.0]),
+        ]
+    };
+    let result = run_search(chunks(), "SHA256 の使い方", "all", 10, &[]).await;
+    let origins = hit(&result, "a.md")["origin_signals"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert!(origins.contains(&json!("grep")), "{result}");
+    assert!(!paths_of(&result).contains(&"b.md".to_owned()), "{result}");
+
+    let digits_only = run_search(chunks(), "2026 のこと", "all", 10, &[]).await;
+    for result_hit in digits_only["results"].as_array().unwrap() {
+        let origins = result_hit["origin_signals"].as_array().unwrap();
+        assert!(
+            !origins.contains(&json!("grep")),
+            "数字だけの語は GREP しない: {digits_only}"
+        );
+    }
+}
