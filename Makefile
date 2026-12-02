@@ -8,7 +8,7 @@ SHELL := /bin/bash
 VERSION := $(shell tr -d '\n' < VERSION)
 BIN     := doc-db
 
-.PHONY: build version test test-go clean verify verify-version verify-tag help show-config show-log server-status server-stop server-start server-restart test-scripts eval
+.PHONY: build version test test-go clean verify verify-version verify-tag help show-config show-log server-status server-stop server-start server-restart test-scripts eval spec-matrix spec-matrix-check
 
 help:
 	@echo "doc-db build targets:"
@@ -16,8 +16,10 @@ help:
 	@echo "  make version          - VERSION ファイルの値を表示"
 	@echo "  make test             - cargo test --locked"
 	@echo "  make test-go          - 移植前の Go 版の比較用テスト"
-	@echo "  make test-scripts     - scripts/doc_db_server.sh の回帰テスト（実機の doc-db には触れない）"
+	@echo "  make test-scripts     - scripts/ の回帰テスト（doc_db_server.sh は実機の doc-db に触れない。spec_test_matrix.py）"
 	@echo "  make eval             - 検索品質の評価（要 make build と OPENAI_API_DOCDB_KEY。QLT-02/03。scripts/eval/）"
+	@echo "  make spec-matrix      - 要件・設計とテストの対応表を生成して DES-001 §11.1 に書く（VER-02。書いたあとに dprint fmt）"
+	@echo "  make spec-matrix-check - DES-001 §11.1 の対応表が、テストのコメントから生成した表と一致するか確かめる"
 	@echo "  make verify           - verify-version + verify-tag を順に実行"
 	@echo "  make verify-version   - CHANGELOG / .version-config.yaml / Formula tag の整合性検証"
 	@echo "  make verify-tag       - main の第1親履歴とタグ時点のバージョン、Formula の固定 SHA を検証"
@@ -45,11 +47,19 @@ test-go:
 
 test-scripts:
 	@bash scripts/doc_db_server_test.sh
+	@python3 scripts/spec_test_matrix_test.py
 
 # 検索品質の評価。このリポジトリの文書をコーパスにして、質問ごとの文書再現率を測る（scripts/eval/）。
 # 追加のオプション（--min-recall 0.95 --max-avg-chunks 40 など）は EVAL_ARGS で渡す。
 eval:
 	@python3 scripts/eval/run_eval.py --binary ./$(BIN) $(EVAL_ARGS)
+
+# 要件・設計とテストの対応表（APP-001 VER-02）。テストのコメントに書いた要件 ID から生成する。
+spec-matrix:
+	@python3 scripts/spec_test_matrix.py --write
+
+spec-matrix-check:
+	@python3 scripts/spec_test_matrix.py --check
 
 verify: verify-version verify-tag
 

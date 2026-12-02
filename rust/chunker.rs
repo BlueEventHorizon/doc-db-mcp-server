@@ -113,6 +113,7 @@ fn append_section(
 mod tests {
     use super::*;
 
+    // CHK-01 / CHK-03
     #[test]
     fn unicode_split_and_heading_context() {
         let chunks = split("# 見出し\n## 詳細\nあいうえお", 6).unwrap();

@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ラベルが未登録のまま、設定のポートで doc-db が動いているときは、`stop` が警告して失敗にする。
   LaunchAgent 管理外の doc-db は表示するだけで止めない。
 
+- **要件・設計とテストの対応表を、スクリプトで生成できるようにした**（VER-02）。`make spec-matrix` が、要件定義書の要件 ID と、
+  Rust のテストのコメントに書かれた要件 ID から、DES-001 §11.1 の対応表（要件 ID・要旨・テスト・状態）を生成し、
+  `make spec-matrix-check` が、表が最新かを確かめる。状態は、確認済み・未検証・未達（`#[ignore]` だけ）・評価で確認・手動。
+  未検証の要件 ID は、表の末尾の一覧に残る。
+
 ### Changed
 
 - **要件定義書（APP-001）・設計書（DES-001）を改訂した**。

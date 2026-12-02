@@ -184,6 +184,7 @@ async fn mcp_body(response: Response) -> Value {
     serde_json::from_str(data).unwrap()
 }
 
+/// 要件 ID（HTTP 越しの一通りの契約）: PRE-02 / NFR-03（MCP の HTTP transport での初期化と tools/list）、DIF-02（同一内容の再 upsert は Embedding を呼ばない）、SYN-01 / SYN-03（空の desired-state の受理と、欠落 path の即時切り離し）、QRY-OUT-03、RR-01、GC-01、MNG-02 / TRS-02 / TRS-05 / ERR-01（ゴミ箱への投入・KEY_TRASHED・復活）。
 #[tokio::test]
 async fn streamable_http_preserves_go_database_and_sync_contract() {
     let workspace = Workspace::new();
@@ -469,6 +470,7 @@ print(json.dumps(result, ensure_ascii=False))
 }
 
 /// Embedding の失敗は識別子付きで報告され、次の同期が欠けたチャンクだけを補う。
+/// 要件 ID: UPS-OUT-01 / UPS-OUT-02 / ERR-01 / EMB-01 / SYN-02 / DIF-02 / NFR-04（エラー応答に API キーが出ない）。設計: DES §10.2。
 #[tokio::test]
 async fn embedding_failure_is_coded_and_next_sync_repairs_missing_chunks() {
     let workspace = Workspace::new();
@@ -688,6 +690,7 @@ print('forge-ok')
 
 /// all は emb と lex の候補を合算して返す（top_n で切らない）。grep は literals に指定した語だけ。
 /// rerank が失敗しても score は 0 にならず、警告は実際の動作（合算順の維持）を述べる。
+/// 要件 ID: PHIL-01 / PHIL-02 / ALL-01 / GRP-01 / SPC-03 / RR-02。
 #[tokio::test]
 async fn all_returns_merged_pool_and_greps_only_literals() {
     let workspace = Workspace::new();

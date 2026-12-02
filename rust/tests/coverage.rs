@@ -191,7 +191,7 @@ async fn identical_content_is_embedded_once_per_key_and_path() {
     env.finish().await;
 }
 
-/// FNC-001 / DIF-01 / DIF-02: 内容のハッシュは、BOM を除き、CRLF・CR を LF にそろえた本文から、
+/// FNC-001 / DIF-01 / DIF-02 / DOC-03: 内容のハッシュは、BOM を除き、CRLF・CR を LF にそろえた本文から、
 /// サーバーが SHA-256 で算出する。改行コードや BOM だけが違う本文は同一内容として扱われ、再 Embedding されない
 /// （壊れると Embedding の課金が増える）。クライアントが渡す `hash` は、ハッシュの算出にも dedup にも使われない。
 #[tokio::test]
@@ -794,6 +794,7 @@ async fn changed_content_after_reservation_collects_the_old_record_before_releas
 
 /// DES §4.5 / §8.5: delete_series は、その series 全体の予約（path が空）だけを除く。path 単位の予約と、他の series の予約は残る。
 /// KEY の最終処分（DeleteKey）は、その KEY の予約をすべて除き、他の KEY の予約には触れない。
+/// 要件 ID: GC-02 / TRS-06。
 #[tokio::test]
 async fn delete_series_clears_only_its_series_reservation_while_key_disposal_clears_all() {
     let mut env = Env::new().await;
