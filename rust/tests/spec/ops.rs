@@ -5,65 +5,25 @@
 
 use super::*;
 use crate::store;
-use tracing_subscriber::fmt::MakeWriter;
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
-/// テスト中の tracing の出力を溜める。
-#[derive(Clone, Default)]
-struct LogBuffer(Arc<std::sync::Mutex<Vec<u8>>>);
-
-impl std::io::Write for LogBuffer {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(buf);
-        Ok(buf.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
+/// ログの本文から、指定の語をすべて含む INFO ログの行を探す。
+fn info_line(text: &str, words: &[&str]) -> String {
+    text.lines()
+        .find(|line| line.contains(" INFO ") && words.iter().all(|word| line.contains(word)))
+        .unwrap_or_else(|| panic!("{words:?} を含む INFO ログがない:\n{text}"))
+        .to_owned()
 }
 
-impl<'a> MakeWriter<'a> for LogBuffer {
-    type Writer = LogBuffer;
-
-    fn make_writer(&'a self) -> Self::Writer {
-        self.clone()
-    }
-}
-
-impl LogBuffer {
-    fn text(&self) -> String {
-        String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
-    }
-
-    /// 指定の語をすべて含む INFO ログの行を探す。
-    fn info_line(&self, words: &[&str]) -> String {
-        let text = self.text();
-        text.lines()
-            .find(|line| line.contains(" INFO ") && words.iter().all(|word| line.contains(word)))
-            .unwrap_or_else(|| panic!("{words:?} を含む INFO ログがない:\n{text}"))
-            .to_owned()
-    }
-}
-
-static LOGS: std::sync::OnceLock<LogBuffer> = std::sync::OnceLock::new();
-
-/// テストバイナリ全体で 1 つの subscriber を、最初に 1 回だけ、グローバルに入れて、INFO 以上を捕捉する。
-/// テストごとにスレッド単位で差し替えると、ほかのテストが同時に出すログで、tracing の出力の有効・無効の
-/// 判定（グローバルにキャッシュされる）が揺れ、ときどき行が捕捉できなくなる（不安定になる）。
-/// すべてのテストのログが 1 つの buffer に入るので、各テストは、そのテスト固有の語（KEY 名・job_id・DB のパス）で
-/// 行を探す。
-fn capture_logs() -> (LogBuffer, ()) {
-    let buffer = LOGS.get_or_init(|| {
-        let buffer = LogBuffer::default();
-        let subscriber = tracing_subscriber::fmt()
-            .with_ansi(false)
-            .with_max_level(tracing::Level::INFO)
-            .with_writer(buffer.clone())
-            .finish();
-        let _ = tracing::subscriber::set_global_default(subscriber);
-        buffer
-    });
-    (buffer.clone(), ())
+/// 実行日時が、RFC 3339 で、直近（1 分以内）であること。
+fn assert_executed_just_now(executed_at: &str) {
+    let at = OffsetDateTime::parse(executed_at, &Rfc3339)
+        .unwrap_or_else(|error| panic!("{executed_at}: {error}"));
+    let age = (OffsetDateTime::now_utc() - at).whole_seconds();
+    assert!(
+        (0..60).contains(&age),
+        "{executed_at} は直近ではない（{age} 秒前）"
+    );
 }
 
 // ---- query はロックを待たない（QRY-LCK-01、設計 §5.3 / §5.7 / §4.6） ----
@@ -140,88 +100,132 @@ async fn query_reads_key_state_and_chunks_in_one_snapshot() {
     env.finish().await;
 }
 
-// ---- 運用ログ（TRS-07 / NFR-06） ----
+// ---- 運用の記録（TRS-07 / NFR-06） ----
+//
+// 記録の内容は、`Server::sweep` の戻り値（`SweepReport`）で確かめる。ログに書く部分（`SweepReport::log`）は、
+// 戻り値を書き出すだけの薄い部分で、グローバルなログの経路を通さずに、記録の内容を確かめられる。
 
 /// TRS-07 / NFR-06 / 設計 §8.5: 自動最終処分（保持期間を過ぎたゴミ箱の KEY の物理削除）は、
-/// 対象 KEY と実行日時を INFO ログに残す。保持期間内の KEY は、記録しない（消していないため）。
+/// 対象 KEY と実行日時を記録する。保持期間内の KEY は、記録しない（消していないため）。
 #[tokio::test]
-async fn final_disposal_of_a_trashed_key_is_logged_with_key_and_time() {
-    let (logs, _guard) = capture_logs();
+async fn final_disposal_of_a_trashed_key_is_recorded_with_key_and_time() {
     let mut env = Env::new().await;
-    for key in ["dispose-gone", "dispose-kept"] {
+    for key in ["gone", "kept"] {
         env.upsert(key, "main", json!([doc("a.md", &format!("{key} body"))]))
             .await;
         env.mcp.tool("trash_index", json!({"key":key})).await;
     }
-    env.exec("UPDATE keys SET trashed_at='2000-01-01T00:00:00Z' WHERE key='dispose-gone'");
+    env.exec("UPDATE keys SET trashed_at='2000-01-01T00:00:00Z' WHERE key='gone'");
 
-    env.server.sweep(true).await;
+    let report = env.server.sweep(true).await;
 
-    let line = logs.info_line(&["最終処分", "key=dispose-gone"]);
-    assert!(line.contains("executed_at="), "{line}");
-    assert!(
-        logs.text()
-            .lines()
-            .filter(|line| line.contains("最終処分"))
-            .all(|line| !line.contains("key=dispose-kept")),
-        "保持期間内の KEY は処分していない:\n{}",
-        logs.text()
-    );
+    assert_eq!(report.disposed_keys.len(), 1, "{report:?}");
+    let disposed = &report.disposed_keys[0];
+    assert_eq!(disposed.key, "gone");
+    assert_eq!(disposed.trashed_at, "2000-01-01T00:00:00Z");
+    assert_executed_just_now(&disposed.executed_at);
+    assert!(report.reclaimed_reservations.is_empty(), "{report:?}");
+    // 保持期間内の KEY は、処分していない（記録に無く、データも残っている）。
+    assert_eq!(env.count("SELECT COUNT(*) FROM keys WHERE key='gone'"), 0);
+    assert_eq!(env.count("SELECT COUNT(*) FROM keys WHERE key='kept'"), 1);
     env.finish().await;
 }
 
 /// TRS-07 / GC-02: 削除予約の回収（どの series からも参照されない orphan record の物理削除）も、
-/// 対象 KEY・series と実行日時を INFO ログに残す。
+/// 対象 KEY・series・path（series 全体の予約は空）と実行日時を記録する。
 #[tokio::test]
-async fn reservation_sweep_is_logged_with_key_and_time() {
-    let (logs, _guard) = capture_logs();
+async fn reservation_sweep_is_recorded_with_key_series_path_and_time() {
     let mut env = Env::new().await;
-    env.upsert("sweeplog", "main", json!([doc("a.md", "a body")]))
+    env.upsert("test", "main", json!([doc("a.md", "a body")]))
         .await;
     env.mcp
         .tool(
             "schedule_delete_series",
-            json!({"key":"sweeplog","series":"main"}),
+            json!({"key":"test","series":"main"}),
         )
         .await;
     env.expire_reservations();
 
-    env.server.sweep(false).await;
+    let report = env.server.sweep(false).await;
 
     assert_eq!(env.records_with("a body"), 0);
-    let line = logs.info_line(&["削除予約", "key=sweeplog", "series=main"]);
-    assert!(line.contains("executed_at="), "{line}");
+    assert_eq!(report.reclaimed_reservations.len(), 1, "{report:?}");
+    let reclaimed = &report.reclaimed_reservations[0];
+    assert_eq!(
+        (
+            &reclaimed.key[..],
+            &reclaimed.series[..],
+            &reclaimed.path[..]
+        ),
+        // series 全体の予約（schedule_delete_series）は、path が空で記録される。
+        ("test", "main", "")
+    );
+    assert_executed_just_now(&reclaimed.executed_at);
+    assert!(report.disposed_keys.is_empty(), "{report:?}");
     env.finish().await;
 }
 
 /// NFR-06: サーバーの処理状況を、INFO ログに出す。初期化・登録（upsert）・同期（sync）の完了で、
 /// KEY・series・件数を含める。
-#[tokio::test]
-async fn processing_status_is_logged_for_startup_upsert_and_sync() {
-    let (logs, _guard) = capture_logs();
-    let mut env = Env::new().await;
-    logs.info_line(&["初期化", &env.db.to_string_lossy()]);
-
-    env.upsert("statuslog", "main", json!([doc("a.md", "a body")]))
-        .await;
-    let line = logs.info_line(&["登録", "key=statuslog", "series=main"]);
+///
+/// 実際にログへ書かれることを確かめるので、子プロセスで動かす。子プロセスは、ほかのテストと
+/// 切り離されていて、ログの出力先（グローバルな subscriber）を、そのテスト 1 つだけが使う。
+/// （同じプロセスの中で、ほかのテストと出力先を共有すると、結果が、同時に動くほかのテストに左右される）
+#[test]
+fn processing_status_is_logged_for_startup_upsert_and_sync() {
+    let workspace = Workspace::new();
+    let log = std::fs::canonicalize(&workspace.0)
+        .unwrap()
+        .join("processing.log");
+    run_child(
+        "tests::spec::ops::child_processing_log",
+        "nfr06",
+        &[("DOCDB_PROCESSING_LOG", &log.to_string_lossy())],
+        &[],
+    );
+    let text = std::fs::read_to_string(&log).unwrap();
+    info_line(&text, &["初期化"]);
+    let line = info_line(&text, &["登録", "key=test", "series=main"]);
     assert!(line.contains("processed=1"), "{line}");
-
-    let job = env
-        .mcp
-        .tool(
-            "sync_documents",
-            json!({"key":"statuslog","series":"branch","documents":[doc("a.md","a body"),doc("b.md","b body")]}),
-        )
-        .await;
-    let job_id = job["job_id"].as_str().unwrap().to_owned();
-    assert_eq!(wait_job(&mut env.mcp, &job_id).await["status"], "done");
-    let line = logs.info_line(&["同期", "key=statuslog", "series=branch", &job_id]);
+    let line = info_line(&text, &["同期", "key=test", "series=branch"]);
     assert!(
         line.contains("processed=") && line.contains("skipped=") && line.contains("failed="),
         "{line}"
     );
+}
+
+/// 子プロセス側。処理状況を出す操作（初期化・upsert・sync）を行い、ログをファイルへ書く。
+/// 単独で実行したときは何もしない。
+#[tokio::test]
+async fn child_processing_log() {
+    let Some(case) = child_case() else {
+        return;
+    };
+    assert_eq!(case, "nfr06");
+    let file = std::fs::File::create(std::env::var("DOCDB_PROCESSING_LOG").unwrap()).unwrap();
+    tracing::subscriber::set_global_default(
+        tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_max_level(tracing::Level::INFO)
+            .with_writer(std::sync::Mutex::new(file))
+            .finish(),
+    )
+    .unwrap();
+
+    let mut env = Env::new().await;
+    env.upsert("test", "main", json!([doc("a.md", "a body")]))
+        .await;
+    let job = env
+        .mcp
+        .tool(
+            "sync_documents",
+            json!({"key":"test","series":"branch","documents":[doc("a.md","a body"),doc("b.md","b body")]}),
+        )
+        .await;
+    let job_id = job["job_id"].as_str().unwrap().to_owned();
+    assert_eq!(wait_job(&mut env.mcp, &job_id).await["status"], "done");
     env.finish().await;
+    println!("CHILD-OK");
 }
 
 // ---- 同期ジョブの上限（SYN-09）と状態の形（SYN-06） ----

@@ -112,7 +112,7 @@ async fn run_with(arguments: &[String]) -> Result<()> {
         loop {
             tokio::select! {
                 _ = worker_cancel.cancelled() => break,
-                _ = timer.tick() => worker_server.sweep(true).await,
+                _ = timer.tick() => { worker_server.sweep(true).await; },
             }
         }
     });

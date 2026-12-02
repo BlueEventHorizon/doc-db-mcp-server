@@ -863,17 +863,23 @@ impl Server {
         Ok(json!({"indexes": indexes}))
     }
 
-    pub async fn sweep(&self, include_trash: bool) {
+    /// 保持期間を過ぎたゴミ箱の KEY と、削除予約を回収する。実際に物理削除したものを返す（TRS-07）。
+    /// 運用ログは、この戻り値を `SweepReport::log` で書き出す。
+    pub async fn sweep(&self, include_trash: bool) -> SweepReport {
+        let mut report = SweepReport::default();
         let cutoff = OffsetDateTime::now_utc().unix_timestamp()
             - i64::from(self.0.config.trash.retention_days) * 86_400;
         if include_trash {
             match self.0.store.read(|db| store::trashed(db)).await {
                 Ok(entries) => {
                     for (key, at) in entries {
-                        if is_expired(&at, cutoff)
-                            && let Err(error) = self.sweep_key(key, at).await
-                        {
-                            tracing::warn!(%error, "ゴミ箱の回収に失敗しました");
+                        if !is_expired(&at, cutoff) {
+                            continue;
+                        }
+                        match self.sweep_key(key, at).await {
+                            Ok(Some(disposed)) => report.disposed_keys.push(disposed),
+                            Ok(None) => {}
+                            Err(error) => tracing::warn!(%error, "ゴミ箱の回収に失敗しました"),
                         }
                     }
                 }
@@ -883,19 +889,24 @@ impl Server {
         match self.0.store.read(|db| store::pending(db)).await {
             Ok(entries) => {
                 for entry in entries {
-                    if is_expired(&entry.marked_at, cutoff)
-                        && let Err(error) = self.sweep_entry(entry).await
-                    {
-                        tracing::warn!(%error, "削除予約の回収に失敗しました");
+                    if !is_expired(&entry.marked_at, cutoff) {
+                        continue;
+                    }
+                    match self.sweep_entry(entry).await {
+                        Ok(Some(reclaimed)) => report.reclaimed_reservations.push(reclaimed),
+                        Ok(None) => {}
+                        Err(error) => tracing::warn!(%error, "削除予約の回収に失敗しました"),
                     }
                 }
             }
             Err(error) => tracing::warn!(%error, "削除予約一覧を取得できません"),
         }
+        report.log();
+        report
     }
 
-    /// 保持期間を過ぎたゴミ箱の KEY を物理削除し、対象 KEY と実行日時を INFO ログに残す（TRS-07）。
-    async fn sweep_key(&self, key: String, at: String) -> Result<()> {
+    /// 保持期間を過ぎたゴミ箱の KEY を物理削除する。削除したときは、対象 KEY と実行日時を返す（TRS-07）。
+    async fn sweep_key(&self, key: String, at: String) -> Result<Option<DisposedKey>> {
         let _guard = self.key_lock(&key).await?;
         let target = key.clone();
         let trashed_at = at.clone();
@@ -904,20 +915,16 @@ impl Server {
             .store
             .run(move |db| store::delete_trashed(db, &target, &trashed_at))
             .await?;
-        if deleted {
-            tracing::info!(
-                key = %key,
-                trashed_at = %at,
-                executed_at = %executed_at(),
-                "ゴミ箱の KEY を最終処分しました（物理削除）"
-            );
-        }
-        Ok(())
+        Ok(deleted.then(|| DisposedKey {
+            key,
+            trashed_at: at,
+            executed_at: executed_at(),
+        }))
     }
 
-    /// 削除予約を回収し（どの series からも参照されない orphan record を物理削除する）、
-    /// 対象 KEY・series・path と実行日時を INFO ログに残す（TRS-07）。
-    async fn sweep_entry(&self, entry: store::Pending) -> Result<()> {
+    /// 削除予約を回収する（どの series からも参照されない orphan record を物理削除する）。
+    /// 回収したときは、対象 KEY・series・path と実行日時を返す（TRS-07）。
+    async fn sweep_entry(&self, entry: store::Pending) -> Result<Option<ReclaimedReservation>> {
         let _guard = self.key_lock(&entry.key).await?;
         let (key, series, path) = (entry.key.clone(), entry.series.clone(), entry.path.clone());
         let swept = self
@@ -925,16 +932,12 @@ impl Server {
             .store
             .run(move |db| store::sweep_pending(db, entry))
             .await?;
-        if swept {
-            tracing::info!(
-                key = %key,
-                series = %series,
-                path = %path,
-                executed_at = %executed_at(),
-                "削除予約を回収しました（orphan record を物理削除）"
-            );
-        }
-        Ok(())
+        Ok(swept.then(|| ReclaimedReservation {
+            key,
+            series,
+            path,
+            executed_at: executed_at(),
+        }))
     }
 
     pub fn begin_shutdown(&self) {
@@ -958,6 +961,54 @@ impl Server {
 }
 
 /// 運用ログに残す、処理を実行した日時（RFC 3339、UTC）。
+/// 最終処分したゴミ箱の KEY の記録（TRS-07）。
+#[derive(Debug, PartialEq, Eq)]
+pub struct DisposedKey {
+    pub key: String,
+    pub trashed_at: String,
+    pub executed_at: String,
+}
+
+/// 回収した削除予約の記録（TRS-07）。
+#[derive(Debug, PartialEq, Eq)]
+pub struct ReclaimedReservation {
+    pub key: String,
+    pub series: String,
+    pub path: String,
+    pub executed_at: String,
+}
+
+/// `Server::sweep` が、実際に物理削除したものの記録（TRS-07）。
+/// データを返す部分と、ログに書く部分（`log`）を分けてあるので、記録の内容は、ログを通さずに確かめられる。
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct SweepReport {
+    pub disposed_keys: Vec<DisposedKey>,
+    pub reclaimed_reservations: Vec<ReclaimedReservation>,
+}
+
+impl SweepReport {
+    /// 記録を、運用ログ（INFO）に書き出す。
+    fn log(&self) {
+        for disposed in &self.disposed_keys {
+            tracing::info!(
+                key = %disposed.key,
+                trashed_at = %disposed.trashed_at,
+                executed_at = %disposed.executed_at,
+                "ゴミ箱の KEY を最終処分しました（物理削除）"
+            );
+        }
+        for reclaimed in &self.reclaimed_reservations {
+            tracing::info!(
+                key = %reclaimed.key,
+                series = %reclaimed.series,
+                path = %reclaimed.path,
+                executed_at = %reclaimed.executed_at,
+                "削除予約を回収しました（orphan record を物理削除）"
+            );
+        }
+    }
+}
+
 fn executed_at() -> String {
     OffsetDateTime::now_utc()
         .format(&Rfc3339)
