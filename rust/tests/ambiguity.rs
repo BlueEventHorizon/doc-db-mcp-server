@@ -72,6 +72,7 @@ async fn fetch_accepts_a_response_without_content_type() {
     );
     let (url, task) = bind(app).await;
     let fetcher = Fetcher::new(&FetcherConfig {
+        enabled: true,
         timeout_seconds: 5,
         allow_private: true,
     })
@@ -269,7 +270,7 @@ fn without_key(yaml: &str, section: &str, key: &str) -> String {
 }
 
 /// CFG-03: 設定の項目は、省略できるものを除いて必須で、欠けると起動を中止する（fail-fast）。
-/// 省略できるのは、`log`・`trash`（節ごと、および各項目）・`bm25.b`・`fetcher.allow_private` だけ。
+/// 省略できるのは、`log`・`trash`（節ごと、および各項目）・`bm25.b`・`fetcher.enabled`・`fetcher.allow_private` だけ。
 #[test]
 fn only_the_documented_config_keys_may_be_omitted() {
     let yaml = include_str!("../../doc-db.yaml.example");
@@ -294,6 +295,7 @@ fn only_the_documented_config_keys_may_be_omitted() {
     }
     for (section, key) in [
         ("bm25", "b"),
+        ("fetcher", "enabled"),
         ("fetcher", "allow_private"),
         ("trash", "retention_days"),
         ("trash", "interval_seconds"),

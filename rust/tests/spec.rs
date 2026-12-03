@@ -1131,6 +1131,7 @@ fn bm25_b_defaults_to_075_when_omitted() {
 
 fn fetcher(allow_private: bool, timeout_seconds: u64) -> Fetcher {
     Fetcher::new(&FetcherConfig {
+        enabled: true,
         timeout_seconds,
         allow_private,
     })
@@ -1435,7 +1436,11 @@ fn read_local_enforces_absolute_path_no_parent_regular_file_and_size_limit() {
 #[tokio::test]
 async fn upsert_url_and_local_path_sources_continue_past_failures() {
     let server = doc_server().await;
-    let mut env = Env::with(|cfg| cfg.fetcher.allow_private = true).await;
+    let mut env = Env::with(|cfg| {
+        cfg.fetcher.enabled = true;
+        cfg.fetcher.allow_private = true;
+    })
+    .await;
     let dir = std::env::current_dir()
         .unwrap()
         .join(&env.db)
@@ -1486,7 +1491,7 @@ async fn upsert_url_and_local_path_sources_continue_past_failures() {
 #[tokio::test]
 async fn upsert_refuses_a_private_url_by_default() {
     let server = doc_server().await;
-    let mut env = Env::new().await;
+    let mut env = Env::with(|cfg| cfg.fetcher.enabled = true).await;
     let result = env
         .upsert(
             "test",
@@ -1506,6 +1511,55 @@ async fn upsert_refuses_a_private_url_by_default() {
     assert_eq!(server.hits.load(Ordering::SeqCst), 0);
     server.task.abort();
     env.finish().await;
+}
+
+/// EXT-03: URL からの取得は、既定で無効。`url` を指定した文書は、ネットワークに出ずに、その文書だけが失敗する
+/// （設定の項目名を含む案内が付く）。`content`・`local_path` の文書は登録できる。
+/// 設定ファイルは、`fetcher.enabled` を省略すれば無効、`true` なら有効になる。
+#[tokio::test]
+async fn url_fetching_is_disabled_by_default_and_never_touches_the_network() {
+    let server = doc_server().await;
+    // 既定（サンプルの設定）では無効。private を許可していても、`enabled` が無ければ取得しない。
+    let mut env = Env::with(|cfg| cfg.fetcher.allow_private = true).await;
+    let result = env
+        .upsert(
+            "test",
+            "main",
+            json!([
+                {"path":"u.md","url":server.at("md")},
+                doc("c.md", "c body"),
+            ]),
+        )
+        .await;
+    assert_eq!(result["processed"], 1, "{result}");
+    assert_eq!(result["failed"], 1, "{result}");
+    assert_eq!(result["errors"][0]["file_id"], "u.md", "{result}");
+    assert!(
+        result["errors"][0]["error"]
+            .as_str()
+            .unwrap()
+            .contains("fetcher.enabled"),
+        "{result}"
+    );
+    assert_eq!(
+        server.hits.load(Ordering::SeqCst),
+        0,
+        "無効のとき、取得しに行かない"
+    );
+    assert_eq!(env.grep(None, "c body").await, ["c.md"]);
+    server.task.abort();
+    env.finish().await;
+
+    let example = example_yaml();
+    assert!(!parse_yaml(&example).unwrap().fetcher.enabled);
+    let without = example
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("enabled:"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(!parse_yaml(&without).unwrap().fetcher.enabled);
+    let enabled = example.replace("  enabled: false ", "  enabled: true ");
+    assert!(parse_yaml(&enabled).unwrap().fetcher.enabled);
 }
 
 // ---- 設定と起動（CFG-01 / CFG-03 / PRE-01） ----

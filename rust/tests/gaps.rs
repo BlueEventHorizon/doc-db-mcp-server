@@ -895,6 +895,7 @@ async fn redirecting_to_a_non_http_scheme_is_refused() {
         );
     let (url, task) = bind(app).await;
     let fetcher = Fetcher::new(&FetcherConfig {
+        enabled: true,
         timeout_seconds: 5,
         allow_private: true,
     })
@@ -960,6 +961,7 @@ async fn redirecting_to_a_url_with_credentials_is_refused() {
         );
     let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let fetcher = Fetcher::new(&FetcherConfig {
+        enabled: true,
         timeout_seconds: 5,
         allow_private: true,
     })

@@ -390,7 +390,11 @@ async fn invalid_utf8_server() -> (Url, JoinHandle<()>) {
 #[tokio::test]
 async fn invalid_utf8_body_is_reported_as_a_failure_not_replaced() {
     let (bad_url, task) = invalid_utf8_server().await;
-    let mut env = Env::with(|cfg| cfg.fetcher.allow_private = true).await;
+    let mut env = Env::with(|cfg| {
+        cfg.fetcher.enabled = true;
+        cfg.fetcher.allow_private = true;
+    })
+    .await;
     let dir = std::env::current_dir()
         .unwrap()
         .join(&env.db)

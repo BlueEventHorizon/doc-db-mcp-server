@@ -455,6 +455,11 @@ impl Server {
             source_count == 1,
             "content / url / local_path のいずれか 1 つを指定してください"
         );
+        // EXT-03: URL からの取得は、設定で有効にしたときだけ行う（既定は無効）。無効なら、ネットワークに出ない。
+        ensure!(
+            doc.url.is_empty() || self.0.config.fetcher.enabled,
+            "url からの取得は無効です。doc-db.yaml の fetcher.enabled を true にすると有効になります"
+        );
         // SRC-01: local_path から登録する文書は、実ファイルの場所を保存し、本文を DB に持たない。
         let local = (!doc.local_path.is_empty()).then(|| doc.local_path.clone());
         let content = if !doc.url.is_empty() {
@@ -1124,7 +1129,7 @@ static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
     vec![
         tool::<DocumentsInput>(
             "upsert_documents",
-            "Markdown 文書を追加・更新する。各文書は file_id（path でもよい）で識別する。content、url、local_path は排他。同一ハッシュの文書は Embedding を再利用する。local_path の文書は、本文を DB に持たず、検索のたびに実ファイルから読む。",
+            "Markdown 文書を追加・更新する。各文書は file_id（path でもよい）で識別する。content、url、local_path は排他。url は、設定 fetcher.enabled を true にしたときだけ使える（既定は無効）。同一ハッシュの文書は Embedding を再利用する。local_path の文書は、本文を DB に持たず、検索のたびに実ファイルから読む。",
         ),
         tool::<DeleteInput>(
             "delete_documents",

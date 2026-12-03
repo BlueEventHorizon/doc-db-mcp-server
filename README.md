@@ -199,6 +199,7 @@ bm25:
   k1: 1.5
   b: 0.75
 fetcher:
+  enabled: false # URL からの文書取得（url 指定）を有効にする。省略時は無効
   timeout_seconds: 30
   allow_private: false
 trash:
@@ -211,7 +212,7 @@ log:
 
 原則として全項目必須・未知キー禁止・値域外で fail-fast（CFG-03）。**例外（省略可）**:
 `log` セクション（省略時は `path: ~/.doc-db/doc-db.log` / `level: info` が適用される。v0.1.12+）、
-`bm25.b`（省略時 0.75）、`fetcher.allow_private`（省略時 false）、`trash` セクション
+`bm25.b`（省略時 0.75）、`fetcher.enabled`（省略時 false。URL 取得は既定で無効）、`fetcher.allow_private`（省略時 false）、`trash` セクション
 （省略時は `retention_days: 3` / `interval_seconds: 3600`）。
 
 ### 2. API キー設定と起動

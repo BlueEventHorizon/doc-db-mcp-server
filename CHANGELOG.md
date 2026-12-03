@@ -34,6 +34,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   本文を DB に持ったまま、そのまま検索できる。実ファイルの場所を持つ形にしたい場合は、`delete_series` してから同期し直す。
   あわせて、旧版の登録のコードブロック内の `#` を見出しと見なす古い分割（Issue #17）も、この手順で新しい分割になる。
   `local_path` を保存しない、としていた FNC-001 の記述は、「場所は保存し、本文は保存しない」に変更した。
+- **URL からの文書取得を、既定で無効にした**（EXT-03）。`url` を指定した文書は、設定 `fetcher.enabled: true` にしたときだけ取得する。
+  無効のとき（既定）は、ネットワークに出ず、その文書だけが失敗する（`fetcher.enabled` を案内する）。`content`・`local_path` の文書は、
+  今までどおり登録できる。`url` で登録している場合は、`~/.doc-db/doc-db.yaml` の `fetcher` に `enabled: true` を足す。
+  設定ファイルに `enabled` が無くても、起動は失敗しない（省略時は無効）。
 - **文書の識別子の正式な名前を `file_id` にした**（FID-01〜03）。`path` は、既存の呼び出し側（doc-link など）のための別名として残る。
   入力は `file_id` と `path` のどちらの名前でも受け付け（両方を指定するなら同じ値。違えばその文書が失敗）、`delete_documents` も
   `file_ids` と `paths` のどちらでもよい。出力（検索結果・`errors`・`document_errors`）は、同じ値を両方の名前で返す。
