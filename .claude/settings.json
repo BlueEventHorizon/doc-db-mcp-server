@@ -187,7 +187,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/usr/bin/afplay --volume 0.3 /System/Library/Sounds/Glass.aiff"
+            "command": "/usr/bin/afplay --volume 0.3 /System/Library/Sounds/Glass.aiff || true"
           },
           {
             "type": "command",
