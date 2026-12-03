@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **同じ内容の文書を複数のワークツリー（series）が持つとき、一方のファイルの編集や削除が、もう一方の検索を壊す不具合を修正した**: 実ファイルの場所を、record に 1 つではなく series ごとに持つ（SRC-05）。従来は、後から同期した series の場所だけが残り、その series のファイルを再同期の前に編集すると、他の series の検索が、結果なし（警告）になっていた。既存の DB は、起動時に `series_keys.local_path` 列が追加され、record の場所で埋められる（旧版の doc-db に戻すときは、この列は無視される）。
+
 ## [0.5.1] - 2026-12-03
 
 ### Added

@@ -88,7 +88,13 @@ impl Store {
             tx.execute("ALTER TABLE keys ADD COLUMN trashed_at TEXT", [])?;
         }
         // SRC-01 / SRC-03: 実ファイルの場所と、チャンク本文のハッシュ。既存の DB にも起動時に追加する。
-        for (table, column) in [("records", "local_path"), ("chunks", "chunk_hash")] {
+        // SRC-05: 実ファイルの場所は series ごとに持つ（`series_keys.local_path`）。
+        // 追加した時点の既存の行は、record の場所（`records.local_path`）を引き継ぐ。
+        for (table, column) in [
+            ("records", "local_path"),
+            ("chunks", "chunk_hash"),
+            ("series_keys", "local_path"),
+        ] {
             let exists: bool = tx.query_row(
                 &format!("SELECT EXISTS(SELECT 1 FROM pragma_table_info('{table}') WHERE name='{column}')"),
                 [],
@@ -96,6 +102,12 @@ impl Store {
             )?;
             if !exists {
                 tx.execute(&format!("ALTER TABLE {table} ADD COLUMN {column} TEXT"), [])?;
+                if table == "series_keys" {
+                    tx.execute(
+                        "UPDATE series_keys SET local_path=(SELECT local_path FROM records WHERE records.id=series_keys.record_id)",
+                        [],
+                    )?;
+                }
             }
         }
         // FID-01: 文書の識別子の列名を `path` から `file_id` に変える。既存の DB も、起動時に一度だけ変える。
@@ -273,7 +285,20 @@ pub fn reuse(
             params![id, local_path],
         )?;
     }
-    attach(&tx, key, series, file_id, id)?;
+    // SRC-05: series の場所は、実ファイルを指す record にだけ記録する。旧版の record（本文を DB に持つ）には記録しない。
+    let located: bool = tx.query_row(
+        "SELECT local_path IS NOT NULL FROM records WHERE id=?1",
+        [id],
+        |row| row.get(0),
+    )?;
+    attach(
+        &tx,
+        key,
+        series,
+        file_id,
+        id,
+        local_path.filter(|_| located),
+    )?;
     let missing = {
         let mut stmt = tx.prepare_cached(
             "SELECT c.id,c.chunk_index,c.heading_path,c.text,c.chunk_hash FROM chunks c
@@ -424,15 +449,24 @@ pub fn save(
          ON CONFLICT(key) DO UPDATE SET last_updated_at=excluded.last_updated_at",
         params![key, timestamp],
     )?;
-    attach(&tx, key, series, file_id, id)?;
+    attach(&tx, key, series, file_id, id, local_path)?;
     tx.commit()?;
     Ok(())
 }
 
-fn attach(tx: &Transaction<'_>, key: &str, series: &str, file_id: &str, id: i64) -> Result<()> {
+/// record を series へ紐づける。`local_path` があれば、その series の実ファイルの場所として記録する（SRC-05）。
+fn attach(
+    tx: &Transaction<'_>,
+    key: &str,
+    series: &str,
+    file_id: &str,
+    id: i64,
+    local_path: Option<&str>,
+) -> Result<()> {
     tx.execute(
-        "INSERT OR IGNORE INTO series_keys (record_id,series) VALUES (?1,?2)",
-        params![id, series],
+        "INSERT INTO series_keys (record_id,series,local_path) VALUES (?1,?2,?3)
+         ON CONFLICT (record_id,series) DO UPDATE SET local_path=COALESCE(excluded.local_path,series_keys.local_path)",
+        params![id, series, local_path],
     )?;
     tx.execute(
         "DELETE FROM series_keys WHERE series=?3 AND record_id IN
@@ -517,8 +551,10 @@ fn read_chunks(
         .map(|(id, series)| (id, series.into()))
         .collect();
     let mut stmt = tx.prepare_cached(
-        "SELECT r.id,r.file_id,c.heading_path,c.text,e.vector,r.local_path,c.chunk_index,c.chunk_hash
+        // SRC-05: 問い合わせの series の場所を使う。series の指定が無いとき（または場所が無いとき）は、record の場所。
+        "SELECT r.id,r.file_id,c.heading_path,c.text,e.vector,COALESCE(sk.local_path,r.local_path),c.chunk_index,c.chunk_hash
          FROM records r JOIN chunks c ON c.record_id=r.id
+         LEFT JOIN series_keys sk ON sk.record_id=r.id AND sk.series=?2
          LEFT JOIN embeddings e ON e.chunk_id=c.id AND ?3
          WHERE r.key=?1 AND (?2='' OR EXISTS (SELECT 1 FROM series_keys s WHERE s.record_id=r.id AND s.series=?2))
          ORDER BY c.id"

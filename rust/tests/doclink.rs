@@ -349,6 +349,88 @@ async fn a_file_document_returns_the_same_chunks_as_the_same_text_registered_inl
     env.finish().await;
 }
 
+/// SRC-05: 実ファイルの場所は series ごとに持つ。同じ内容の文書を 2 つのワークツリー（series）が持つと record は 1 つになるが、
+/// 場所は series ごとに残る。一方のファイルだけを再同期の前に編集しても、もう一方の series の検索は、自分のファイルから本文を復元する。
+/// 編集した側は、登録時と内容が違うので、本文を返さず警告する（取りこぼしを黙って出さない）。
+#[tokio::test]
+async fn two_series_sharing_one_record_each_keep_their_own_file_location() {
+    let mut env = Env::new().await;
+    let workspace = Workspace::new();
+    let base = root(&workspace);
+    let content = "# T\nshared sentence in both worktrees";
+    let a = write(&base, "wt_a/doc.md", content);
+    let b = write(&base, "wt_b/doc.md", content);
+    sync(&mut env, "wt-a", json!([{"path":"doc.md","local_path":a}])).await;
+    sync(&mut env, "wt-b", json!([{"path":"doc.md","local_path":b}])).await;
+
+    fs::write(&b, "# T\nedited only in worktree b").unwrap();
+    let untouched = search(&mut env, "wt-a", "grep", "shared sentence").await;
+    assert_eq!(hits(&untouched), [pair("doc.md", content)], "{untouched}");
+    assert!(no_warnings(&untouched), "{untouched}");
+    let edited = search(&mut env, "wt-b", "grep", "shared sentence").await;
+    assert!(hits(&edited).is_empty(), "{edited}");
+    assert!(!no_warnings(&edited), "{edited}");
+
+    // 逆に、wt-a のファイルが消えても、wt-b（内容が戻っていれば）は自分のファイルから復元される。
+    fs::write(&b, content).unwrap();
+    fs::remove_file(&a).unwrap();
+    let restored = search(&mut env, "wt-b", "grep", "shared sentence").await;
+    assert_eq!(hits(&restored), [pair("doc.md", content)], "{restored}");
+    assert!(no_warnings(&restored), "{restored}");
+    env.finish().await;
+}
+
+/// SRC-05: series ごとの場所の列が無い旧版の DB は、起動時に列が追加され、場所は、record の場所を引き継ぐ。
+/// 追加は一度だけで、次に開いたときに、series の場所を上書きしない。
+#[test]
+fn a_database_of_an_older_version_keeps_its_locations_per_series() {
+    let workspace = Workspace::new();
+    let db = workspace.0.join("legacy.sqlite");
+    seed_legacy_sqlite(&db, "# 見出し\n旧版の本文");
+    let connection = Connection::open(&db).unwrap();
+    // 旧版の DB には、series の場所の列が無い（record の場所の列は、あった版もある）。
+    connection
+        .execute_batch(
+            "ALTER TABLE records ADD COLUMN local_path TEXT;
+             UPDATE records SET local_path='/old/place.md';",
+        )
+        .unwrap();
+    drop(connection);
+
+    let locations = || -> Vec<Option<String>> {
+        let connection = Connection::open(&db).unwrap();
+        let mut statement = connection
+            .prepare("SELECT local_path FROM series_keys ORDER BY record_id,series")
+            .unwrap();
+        statement
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    drop(crate::store::Store::open(db.to_str().unwrap(), 3).unwrap());
+    let migrated = locations();
+    assert!(!migrated.is_empty(), "旧版の series の紐づけが残っている");
+    assert!(
+        migrated
+            .iter()
+            .all(|location| location.as_deref() == Some("/old/place.md")),
+        "{migrated:?}"
+    );
+
+    Connection::open(&db)
+        .unwrap()
+        .execute("UPDATE series_keys SET local_path='/new/place.md'", [])
+        .unwrap();
+    drop(crate::store::Store::open(db.to_str().unwrap(), 3).unwrap());
+    assert!(
+        locations()
+            .iter()
+            .all(|location| location.as_deref() == Some("/new/place.md")),
+        "二度目の起動で series の場所を上書きしてはならない"
+    );
+}
+
 /// CMP-01 / DOC-06: doc-link は、`os.path.abspath` で作った絶対パス（シンボリックリンクを解決しない）を渡し、
 /// 検索結果の `path` を、同期した path と完全一致させて対応づける。日本語・空白・`/` を含む path と series と、
 /// リンクを経由した `local_path` でも、結果の `path` は一致し、本文は復元される。同じ内容の再同期は何も再計算しない。
