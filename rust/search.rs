@@ -571,7 +571,12 @@ fn lexical_scores(
         .iter()
         .map(|chunk| normalize(&format!("{}\n{}", chunk.heading_path, chunk.text)))
         .collect();
-    let paths: Vec<_> = chunks.iter().map(|chunk| normalize(&chunk.path)).collect();
+    // 文書パスは、実ファイルの場所（`local_path`）があればそれ。`path` は呼び出し側が付ける識別子で、
+    // ファイル名とは限らない（DLID などもありうる）。実ファイルが無い文書（`content`・`url`）は `path` を使う。
+    let paths: Vec<_> = chunks
+        .iter()
+        .map(|chunk| normalize(chunk.local_path.as_deref().unwrap_or(&chunk.path)))
+        .collect();
     // mode=grep は質問文全体を探す（呼び出し側が grep を選んだ場合）。
     // all / rerank は、質問から検出した特殊な語（SPC-01）と、呼び出し側（AI）が literals に
     // 追加指定した語だけを探す。一般語を自動で grep すると、ほぼ全チャンクが一致して

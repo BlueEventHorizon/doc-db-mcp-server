@@ -1970,6 +1970,36 @@ async fn file_name_in_question_finds_the_file_even_when_body_lacks_the_name() {
     }
 }
 
+/// LEX-03: 文書パスは、実ファイルの場所（`local_path`）があればそれ。`path` は識別子（DLID など）でよく、
+/// ファイル名を含まなくても、質問に書かれたファイル名で、そのファイルのチャンクが候補になる。
+/// `local_path` を持たない文書（`content`・`url`）は、`path` で一致する。
+#[tokio::test]
+async fn file_name_is_matched_against_the_real_location_not_the_identifier() {
+    let mut by_file = fake_chunk("DLID-aaaa", "色の命名規則");
+    by_file.local_path = Some(Arc::from("/work/rules/layer/ui/design_token.md"));
+    let mut other = fake_chunk("DLID-bbbb", "別の内容");
+    other.local_path = Some(Arc::from("/work/rules/other.md"));
+    let by_identifier = fake_chunk("inline/palette_guide.md", "配色の指針");
+    let result = run_search_fake(
+        vec![by_file, other, by_identifier],
+        "design_token.md と palette_guide.md に定義されている色を知りたい",
+        "all",
+        10,
+        &[],
+    )
+    .await;
+    assert!(has_signal(hit(&result, "DLID-aaaa"), "grep"), "{result}");
+    assert!(
+        has_signal(hit(&result, "inline/palette_guide.md"), "grep"),
+        "{result}"
+    );
+    for result_hit in result["results"].as_array().unwrap() {
+        if result_hit["path"] == "DLID-bbbb" {
+            assert!(!has_signal(result_hit, "grep"), "{result_hit}");
+        }
+    }
+}
+
 /// LEX-03: 見出し階層パスも BM25 の対象になる（本文に無い語でも、見出しにあれば当たる）。
 #[tokio::test]
 async fn heading_path_is_searched_by_lex() {
