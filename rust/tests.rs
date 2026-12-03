@@ -35,6 +35,10 @@ mod realistic;
 // 審査で「欠けている観点」とされた要件の側面のテスト（rust/tests/gaps.rs）。
 mod gaps;
 mod strengthen;
+// 本文をコピーして DB に置かない（rust/tests/source.rs）。
+mod doclink;
+mod fileid;
+mod source;
 
 struct Workspace(PathBuf);
 
@@ -771,7 +775,7 @@ async fn only_the_missing_chunk_is_embedded_again() {
         .unwrap()
         .execute(
             "DELETE FROM embeddings WHERE chunk_id=(SELECT c.id FROM chunks c JOIN records r ON r.id=c.record_id
-             WHERE r.path='b.md' AND c.chunk_index=1)",
+             WHERE r.file_id='b.md' AND c.chunk_index=1)",
             [],
         )
         .unwrap();

@@ -53,11 +53,15 @@ pub(super) fn embed(text: &str) -> Vec<f32> {
 /// 本文から、偽の Embedding を付けたチャンク（`search::run` を直接呼ぶテスト用）。
 pub(super) fn fake_chunk(path: &str, text: &str) -> Chunk {
     Chunk {
-        path: path.to_owned(),
+        file_id: path.to_owned(),
         heading_path: String::new(),
         text: text.to_owned(),
         vector: embed(text),
         series_keys: None,
+        record_id: 0,
+        local_path: None,
+        index: 0,
+        hash: None,
     }
 }
 

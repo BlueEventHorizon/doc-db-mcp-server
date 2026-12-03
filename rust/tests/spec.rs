@@ -243,7 +243,7 @@ async fn content_change_moves_only_that_series_and_removes_unreferenced_record()
     assert_eq!(env.series_of("v1 body"), ["feat"]);
     assert_eq!(env.series_of("v2 body"), ["main"]);
     assert_eq!(
-        env.count("SELECT COUNT(*) FROM records WHERE path='a.md'"),
+        env.count("SELECT COUNT(*) FROM records WHERE file_id='a.md'"),
         2
     );
     let after_change = env.embed_calls.load(Ordering::SeqCst);
@@ -502,7 +502,7 @@ async fn scheduled_series_is_deleted_after_retention_and_shared_records_survive(
         "予約しただけでは何も消えない（GC-01）"
     );
     assert_eq!(
-        env.count("SELECT COUNT(*) FROM pending_deletions WHERE path=''"),
+        env.count("SELECT COUNT(*) FROM pending_deletions WHERE file_id=''"),
         1
     );
 
@@ -543,7 +543,7 @@ async fn sync_reservations_heal_on_resync_and_sweep_collects_only_orphans() {
     );
     assert_eq!(env.records_with("b body"), 1, "その場では物理削除しない");
     assert_eq!(
-        env.count("SELECT COUNT(*) FROM pending_deletions WHERE path='b.md'"),
+        env.count("SELECT COUNT(*) FROM pending_deletions WHERE file_id='b.md'"),
         1
     );
 
@@ -560,7 +560,7 @@ async fn sync_reservations_heal_on_resync_and_sweep_collects_only_orphans() {
 
     // 参照が残る record に古い予約が残っていても、回収は record に触れずに予約だけを消す。
     env.exec(
-        "INSERT INTO pending_deletions (key,series,path,marked_at) VALUES ('test','branch','b.md','2000-01-01T00:00:00Z')",
+        "INSERT INTO pending_deletions (key,series,file_id,marked_at) VALUES ('test','branch','b.md','2000-01-01T00:00:00Z')",
     );
     env.server.sweep(false).await;
     assert_eq!(env.records_with("b body"), 1);
@@ -618,11 +618,15 @@ async fn sweep_defers_reservations_of_a_trashed_key_until_restored() {
 
 pub(super) fn chunk(path: &str, text: &str, vector: [f32; 3]) -> Chunk {
     Chunk {
-        path: path.to_owned(),
+        file_id: path.to_owned(),
         heading_path: String::new(),
         text: text.to_owned(),
         vector: vector.to_vec(),
         series_keys: None,
+        record_id: 0,
+        local_path: None,
+        index: 0,
+        hash: None,
     }
 }
 
@@ -1127,6 +1131,7 @@ fn bm25_b_defaults_to_075_when_omitted() {
 
 fn fetcher(allow_private: bool, timeout_seconds: u64) -> Fetcher {
     Fetcher::new(&FetcherConfig {
+        enabled: true,
         timeout_seconds,
         allow_private,
     })
@@ -1431,7 +1436,11 @@ fn read_local_enforces_absolute_path_no_parent_regular_file_and_size_limit() {
 #[tokio::test]
 async fn upsert_url_and_local_path_sources_continue_past_failures() {
     let server = doc_server().await;
-    let mut env = Env::with(|cfg| cfg.fetcher.allow_private = true).await;
+    let mut env = Env::with(|cfg| {
+        cfg.fetcher.enabled = true;
+        cfg.fetcher.allow_private = true;
+    })
+    .await;
     let dir = std::env::current_dir()
         .unwrap()
         .join(&env.db)
@@ -1470,7 +1479,7 @@ async fn upsert_url_and_local_path_sources_continue_past_failures() {
     assert_eq!(env.grep(None, "local body").await, ["l.md"]);
     assert_eq!(env.grep(None, "c body").await, ["c.md"]);
     assert_eq!(
-        env.count("SELECT COUNT(*) FROM records WHERE path IN ('bad.md','both.md')"),
+        env.count("SELECT COUNT(*) FROM records WHERE file_id IN ('bad.md','both.md')"),
         0
     );
     server.task.abort();
@@ -1482,7 +1491,7 @@ async fn upsert_url_and_local_path_sources_continue_past_failures() {
 #[tokio::test]
 async fn upsert_refuses_a_private_url_by_default() {
     let server = doc_server().await;
-    let mut env = Env::new().await;
+    let mut env = Env::with(|cfg| cfg.fetcher.enabled = true).await;
     let result = env
         .upsert(
             "test",
@@ -1502,6 +1511,55 @@ async fn upsert_refuses_a_private_url_by_default() {
     assert_eq!(server.hits.load(Ordering::SeqCst), 0);
     server.task.abort();
     env.finish().await;
+}
+
+/// EXT-03: URL からの取得は、既定で無効。`url` を指定した文書は、ネットワークに出ずに、その文書だけが失敗する
+/// （設定の項目名を含む案内が付く）。`content`・`local_path` の文書は登録できる。
+/// 設定ファイルは、`fetcher.enabled` を省略すれば無効、`true` なら有効になる。
+#[tokio::test]
+async fn url_fetching_is_disabled_by_default_and_never_touches_the_network() {
+    let server = doc_server().await;
+    // 既定（サンプルの設定）では無効。private を許可していても、`enabled` が無ければ取得しない。
+    let mut env = Env::with(|cfg| cfg.fetcher.allow_private = true).await;
+    let result = env
+        .upsert(
+            "test",
+            "main",
+            json!([
+                {"path":"u.md","url":server.at("md")},
+                doc("c.md", "c body"),
+            ]),
+        )
+        .await;
+    assert_eq!(result["processed"], 1, "{result}");
+    assert_eq!(result["failed"], 1, "{result}");
+    assert_eq!(result["errors"][0]["file_id"], "u.md", "{result}");
+    assert!(
+        result["errors"][0]["error"]
+            .as_str()
+            .unwrap()
+            .contains("fetcher.enabled"),
+        "{result}"
+    );
+    assert_eq!(
+        server.hits.load(Ordering::SeqCst),
+        0,
+        "無効のとき、取得しに行かない"
+    );
+    assert_eq!(env.grep(None, "c body").await, ["c.md"]);
+    server.task.abort();
+    env.finish().await;
+
+    let example = example_yaml();
+    assert!(!parse_yaml(&example).unwrap().fetcher.enabled);
+    let without = example
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("enabled:"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(!parse_yaml(&without).unwrap().fetcher.enabled);
+    let enabled = example.replace("  enabled: false ", "  enabled: true ");
+    assert!(parse_yaml(&enabled).unwrap().fetcher.enabled);
 }
 
 // ---- 設定と起動（CFG-01 / CFG-03 / PRE-01） ----
@@ -1961,6 +2019,36 @@ async fn file_name_in_question_finds_the_file_even_when_body_lacks_the_name() {
     assert!(has_signal(hit(&result, file), "grep"), "{result}");
     for result_hit in result["results"].as_array().unwrap() {
         if result_hit["path"] != file {
+            assert!(!has_signal(result_hit, "grep"), "{result_hit}");
+        }
+    }
+}
+
+/// LEX-03: 文書パスは、実ファイルの場所（`local_path`）があればそれ。`path` は識別子（DLID など）でよく、
+/// ファイル名を含まなくても、質問に書かれたファイル名で、そのファイルのチャンクが候補になる。
+/// `local_path` を持たない文書（`content`・`url`）は、`path` で一致する。
+#[tokio::test]
+async fn file_name_is_matched_against_the_real_location_not_the_identifier() {
+    let mut by_file = fake_chunk("DLID-aaaa", "色の命名規則");
+    by_file.local_path = Some(Arc::from("/work/rules/layer/ui/design_token.md"));
+    let mut other = fake_chunk("DLID-bbbb", "別の内容");
+    other.local_path = Some(Arc::from("/work/rules/other.md"));
+    let by_identifier = fake_chunk("inline/palette_guide.md", "配色の指針");
+    let result = run_search_fake(
+        vec![by_file, other, by_identifier],
+        "design_token.md と palette_guide.md に定義されている色を知りたい",
+        "all",
+        10,
+        &[],
+    )
+    .await;
+    assert!(has_signal(hit(&result, "DLID-aaaa"), "grep"), "{result}");
+    assert!(
+        has_signal(hit(&result, "inline/palette_guide.md"), "grep"),
+        "{result}"
+    );
+    for result_hit in result["results"].as_array().unwrap() {
+        if result_hit["path"] == "DLID-bbbb" {
             assert!(!has_signal(result_hit, "grep"), "{result_hit}");
         }
     }

@@ -11,7 +11,6 @@ use rmcp::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     path::Path,
@@ -23,7 +22,7 @@ use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard, Semaphore, watch};
 use crate::{
     VERSION, chunker, config,
     network::{self, Fetcher, OpenAi},
-    search,
+    original, search,
     store::{self, KeyState, Reuse, Store},
 };
 
@@ -69,6 +68,8 @@ struct Job {
 /// 同期ジョブの文書ごとの失敗。機械で読む形式（文言は `errors` にある）。
 #[derive(Clone, Serialize)]
 struct JobDocumentError {
+    file_id: String,
+    /// `file_id` と同じ値（互換のための別名。FID-01）。
     path: String,
     code: &'static str,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -77,7 +78,11 @@ struct JobDocumentError {
 
 #[derive(Deserialize, JsonSchema)]
 struct Document {
-    /// KEY と series の中で文書を識別する path。
+    /// KEY と series の中で文書を識別する ID（FID-01）。`path` と同じ意味で、どちらを指定してもよい（両方なら同じ値）。
+    #[serde(default)]
+    file_id: String,
+    /// `file_id` の別名（互換のため）。
+    #[serde(default)]
     path: String,
     /// Markdown 本文。url と local_path とは排他。
     #[serde(default)]
@@ -90,6 +95,41 @@ struct Document {
     local_path: String,
     #[serde(default, rename = "hash")]
     _hash: String,
+}
+
+impl Document {
+    /// 文書の ID（FID-01）。`file_id` と `path` は同じ識別子の 2 つの名前で、どちらを指定してもよい。
+    /// 両方を指定するなら、同じ値でなければならない。どちらも無い（空）のはエラー。
+    fn resolve_file_id(&self) -> Result<String> {
+        ensure!(
+            self.file_id.is_empty() || self.path.is_empty() || self.file_id == self.path,
+            "file_id と path は同じ識別子の別名です。異なる値は指定できません"
+        );
+        let file_id = self.file_id_or_path();
+        ensure!(!file_id.is_empty(), "file_id（または path）は必須です");
+        Ok(file_id)
+    }
+
+    /// エラーの報告や一覧の突き合わせに使う ID。検証はしない（`file_id` を優先し、無ければ `path`）。
+    fn file_id_or_path(&self) -> String {
+        if self.file_id.is_empty() {
+            self.path.clone()
+        } else {
+            self.file_id.clone()
+        }
+    }
+}
+
+/// `file_ids` と `paths`（同じ意味の 2 つの名前）から、切り離す ID の一覧を決める。
+fn resolve_file_ids(file_ids: &[String], paths: &[String]) -> Result<Vec<String>, &'static str> {
+    if !file_ids.is_empty() && !paths.is_empty() && file_ids != paths {
+        return Err("file_ids と paths は同じ意味の別名です。異なる値は指定できません");
+    }
+    let chosen = if file_ids.is_empty() { paths } else { file_ids };
+    if chosen.is_empty() {
+        return Err("file_ids（または paths）は必須です");
+    }
+    Ok(chosen.to_vec())
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -114,6 +154,11 @@ struct SeriesInput {
 struct DeleteInput {
     key: String,
     series: String,
+    /// 切り離す文書の ID（FID-01）。`paths` と同じ意味で、どちらを指定してもよい（両方なら同じ値）。
+    #[serde(default)]
+    file_ids: Vec<String>,
+    /// `file_ids` の別名（互換のため）。
+    #[serde(default)]
     paths: Vec<String>,
 }
 
@@ -167,6 +212,8 @@ struct UpsertResult {
 
 #[derive(Serialize)]
 struct DocumentError {
+    file_id: String,
+    /// `file_id` と同じ値（互換のための別名。FID-01）。
     path: String,
     error: String,
     /// 失敗の識別子（`EMBEDDING_FAILED` / `INTERNAL_ERROR`）。
@@ -184,9 +231,14 @@ struct Embedded {
 
 impl Embedded {
     /// 失敗があれば文書の失敗として返す。`chunk_index` は入力の位置をチャンクの番号へ変える。
-    fn failure(&self, path: &str, chunk_index: impl Fn(usize) -> usize) -> Option<DocumentError> {
+    fn failure(
+        &self,
+        file_id: &str,
+        chunk_index: impl Fn(usize) -> usize,
+    ) -> Option<DocumentError> {
         (!self.failed.is_empty()).then(|| DocumentError {
-            path: path.to_owned(),
+            file_id: file_id.to_owned(),
+            path: file_id.to_owned(),
             error: self.error.clone(),
             code: EMBEDDING_FAILED,
             skipped_chunks: self
@@ -394,7 +446,7 @@ impl Server {
     }
 
     async fn upsert_one(&self, key: &str, series: &str, doc: Document) -> Result<UpsertOutcome> {
-        ensure!(!doc.path.is_empty(), "path は必須です");
+        let file_id = doc.resolve_file_id()?;
         let source_count = [&doc.content, &doc.url, &doc.local_path]
             .iter()
             .filter(|value| !value.is_empty())
@@ -403,34 +455,38 @@ impl Server {
             source_count == 1,
             "content / url / local_path のいずれか 1 つを指定してください"
         );
+        // EXT-03: URL からの取得は、設定で有効にしたときだけ行う（既定は無効）。無効なら、ネットワークに出ない。
+        ensure!(
+            doc.url.is_empty() || self.0.config.fetcher.enabled,
+            "url からの取得は無効です。doc-db.yaml の fetcher.enabled を true にすると有効になります"
+        );
+        // SRC-01: local_path から登録する文書は、実ファイルの場所を保存し、本文を DB に持たない。
+        let local = (!doc.local_path.is_empty()).then(|| doc.local_path.clone());
         let content = if !doc.url.is_empty() {
             self.0.fetcher.fetch(&doc.url).await.context("fetch")?
         } else if !doc.local_path.is_empty() {
-            tokio::task::spawn_blocking(move || network::read_local(Path::new(&doc.local_path)))
+            let local_path = doc.local_path.clone();
+            tokio::task::spawn_blocking(move || network::read_local(Path::new(&local_path)))
                 .await?
                 .context("local_path")?
         } else {
             doc.content
         };
-        let content = content
-            .strip_prefix('\u{feff}')
-            .unwrap_or(&content)
-            .replace("\r\n", "\n")
-            .replace('\r', "\n");
+        let content = original::normalize(&content);
         // 現行と同じく、クライアントの hash に依存せず正規化後の本文から算出する。
-        let mut hash = String::with_capacity(64);
-        const HEX: &[u8; 16] = b"0123456789abcdef";
-        for byte in Sha256::digest(content.as_bytes()) {
-            hash.push(char::from(HEX[usize::from(byte >> 4)]));
-            hash.push(char::from(HEX[usize::from(byte & 15)]));
-        }
-        let (key, series, path) = (key.to_owned(), series.to_owned(), doc.path);
+        let hash = chunker::sha256_hex(&content);
+        let (key, series) = (key.to_owned(), series.to_owned());
         let existing = {
-            let (key, series, path, hash) =
-                (key.clone(), series.clone(), path.clone(), hash.clone());
+            let (key, series, file_id, hash, local) = (
+                key.clone(),
+                series.clone(),
+                file_id.clone(),
+                hash.clone(),
+                local.clone(),
+            );
             self.0
                 .store
-                .run(move |db| store::reuse(db, &key, &series, &path, &hash))
+                .run(move |db| store::reuse(db, &key, &series, &file_id, &hash, local.as_deref()))
                 .await?
         };
         if matches!(existing, Reuse::Complete) {
@@ -449,7 +505,12 @@ impl Server {
             && chunks.len() == total
             && missing.iter().all(|chunk| {
                 chunks.get(chunk.index).is_some_and(|new| {
-                    new.text == chunk.text && new.heading_path == chunk.heading_path
+                    // 本文を DB に持たないチャンクは、ハッシュで比べる（SRC-03）。旧版のチャンクは本文で比べる。
+                    new.heading_path == chunk.heading_path
+                        && match &chunk.hash {
+                            Some(hash) => *hash == chunker::sha256_hex(&new.text),
+                            None => new.text == chunk.text,
+                        }
                 })
             })
         {
@@ -458,7 +519,7 @@ impl Server {
                 .map(|chunk| chunks[chunk.index].embed_text.as_str())
                 .collect();
             let embedded = self.embed_texts(&input).await;
-            let error = embedded.failure(&path, |position| missing[position].index);
+            let error = embedded.failure(&file_id, |position| missing[position].index);
             let filled: Vec<_> = missing
                 .iter()
                 .zip(embedded.vectors)
@@ -477,11 +538,20 @@ impl Server {
             .map(|chunk| chunk.embed_text.as_str())
             .collect();
         let embedded = self.embed_texts(&input).await;
-        let error = embedded.failure(&path, |position| position);
+        let error = embedded.failure(&file_id, |position| position);
         let vectors = embedded.vectors;
         self.0
             .store
-            .run(move |db| store::save(db, &key, &series, &path, &hash, chunks, vectors))
+            .run(move |db| {
+                let document = store::Document {
+                    key: &key,
+                    series: &series,
+                    file_id: &file_id,
+                    hash: &hash,
+                    local_path: local.as_deref(),
+                };
+                store::save(db, &document, chunks, vectors)
+            })
             .await?;
         Ok(UpsertOutcome::Processed(error))
     }
@@ -509,7 +579,7 @@ impl Server {
     }
 
     async fn upsert_into(&self, key: &str, series: &str, doc: Document, result: &mut UpsertResult) {
-        let path = doc.path.clone();
+        let file_id = doc.file_id_or_path();
         match self.upsert_one(key, series, doc).await {
             Ok(UpsertOutcome::Skipped) => result.skipped += 1,
             Ok(UpsertOutcome::Processed(error)) => {
@@ -520,7 +590,8 @@ impl Server {
                 tracing::warn!(%error, "文書の登録に失敗しました");
                 result.failed += 1;
                 result.errors.push(DocumentError {
-                    path,
+                    path: file_id.clone(),
+                    file_id,
                     error: format!("{error:#}"),
                     code: error_code(&error),
                     skipped_chunks: Vec::new(),
@@ -635,7 +706,7 @@ impl Server {
         let desired = input
             .documents
             .iter()
-            .map(|doc| doc.path.clone())
+            .map(Document::file_id_or_path)
             .collect::<HashSet<_>>();
         for doc in input.documents {
             self.upsert_into(&input.key, &input.series, doc, &mut result)
@@ -646,9 +717,10 @@ impl Server {
                 job.failed = result.failed;
                 for error in result.errors.drain(..) {
                     job.errors
-                        .push(format!("path {:?}: {}", error.path, error.error));
+                        .push(format!("file_id {:?}: {}", error.file_id, error.error));
                     job.document_errors.push(JobDocumentError {
-                        path: error.path,
+                        path: error.file_id.clone(),
+                        file_id: error.file_id,
                         code: error.code,
                         skipped_chunks: error.skipped_chunks,
                     });
@@ -658,7 +730,7 @@ impl Server {
         let marked = self
             .0
             .store
-            .run(move |db| store::sync_paths(db, &input.key, &input.series, &desired))
+            .run(move |db| store::sync_file_ids(db, &input.key, &input.series, &desired))
             .await?;
         self.update_job(id, |job| job.deleted_paths_marked = marked)
     }
@@ -722,6 +794,14 @@ impl Server {
             }
             store::QueryChunks::Active(chunks) => chunks,
         };
+        // SRC-01 / SRC-02: 実ファイルから登録した文書の本文は、検索のたびに実ファイルから復元する。
+        let max_chunk_size = self.0.config.chunker.max_chunk_size;
+        let (chunks, original_warnings) =
+            tokio::task::spawn_blocking(move || original::hydrate(chunks, max_chunk_size))
+                .await
+                .map_err(|error| {
+                    internal(anyhow::Error::from(error).context("本文の復元が中断されました"))
+                })?;
         let key = input.key.clone();
         let touch_error = self
             .0
@@ -741,6 +821,7 @@ impl Server {
         )
         .await
         .map_err(internal)?;
+        result.warnings.splice(0..0, original_warnings);
         if let Some(error) = touch_error {
             tracing::warn!(%error, "最終アクセス時刻を更新できません");
             result.warnings.insert(
@@ -753,14 +834,12 @@ impl Server {
 
     async fn delete_documents(&self, input: DeleteInput) -> ToolResult {
         require_series(&input.key, &input.series)?;
-        if input.paths.is_empty() {
-            return Err(invalid("paths は必須です"));
-        }
+        let file_ids = resolve_file_ids(&input.file_ids, &input.paths).map_err(invalid)?;
         let _guard = self.mutation(&input.key).await?;
         let (deleted, missing) = self
             .0
             .store
-            .run(move |db| store::delete_paths(db, &input.key, &input.series, &input.paths))
+            .run(move |db| store::delete_file_ids(db, &input.key, &input.series, &file_ids))
             .await
             .map_err(internal)?;
         if missing.is_empty() {
@@ -768,7 +847,7 @@ impl Server {
         } else {
             let warnings: Vec<_> = missing
                 .iter()
-                .map(|path| format!("path {path:?} は存在しないためスキップ"))
+                .map(|file_id| format!("file_id {file_id:?} は存在しないためスキップ"))
                 .collect();
             Ok(json!({"deleted": deleted, "warnings": warnings}))
         }
@@ -923,10 +1002,14 @@ impl Server {
     }
 
     /// 削除予約を回収する（どの series からも参照されない orphan record を物理削除する）。
-    /// 回収したときは、対象 KEY・series・path と実行日時を返す（TRS-07）。
+    /// 回収したときは、対象 KEY・series・file_id と実行日時を返す（TRS-07）。
     async fn sweep_entry(&self, entry: store::Pending) -> Result<Option<ReclaimedReservation>> {
         let _guard = self.key_lock(&entry.key).await?;
-        let (key, series, path) = (entry.key.clone(), entry.series.clone(), entry.path.clone());
+        let (key, series, file_id) = (
+            entry.key.clone(),
+            entry.series.clone(),
+            entry.file_id.clone(),
+        );
         let swept = self
             .0
             .store
@@ -935,7 +1018,7 @@ impl Server {
         Ok(swept.then(|| ReclaimedReservation {
             key,
             series,
-            path,
+            file_id,
             executed_at: executed_at(),
         }))
     }
@@ -974,7 +1057,7 @@ pub struct DisposedKey {
 pub struct ReclaimedReservation {
     pub key: String,
     pub series: String,
-    pub path: String,
+    pub file_id: String,
     pub executed_at: String,
 }
 
@@ -1001,7 +1084,7 @@ impl SweepReport {
             tracing::info!(
                 key = %reclaimed.key,
                 series = %reclaimed.series,
-                path = %reclaimed.path,
+                file_id = %reclaimed.file_id,
                 executed_at = %reclaimed.executed_at,
                 "削除予約を回収しました（orphan record を物理削除）"
             );
@@ -1046,11 +1129,11 @@ static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
     vec![
         tool::<DocumentsInput>(
             "upsert_documents",
-            "Markdown 文書を追加・更新する。各文書の content、url、local_path は排他。同一ハッシュの文書は Embedding を再利用する。",
+            "Markdown 文書を追加・更新する。各文書は file_id（path でもよい）で識別する。content、url、local_path は排他。url は、設定 fetcher.enabled を true にしたときだけ使える（既定は無効）。同一ハッシュの文書は Embedding を再利用する。local_path の文書は、本文を DB に持たず、検索のたびに実ファイルから読む。",
         ),
         tool::<DeleteInput>(
             "delete_documents",
-            "指定の path を series から切り離す。どの series からも参照されなくなった対象レコードは物理削除する。",
+            "指定の file_id（path でもよい）を series から切り離す。どの series からも参照されなくなった対象レコードは物理削除する。",
         ),
         tool::<SeriesInput>(
             "delete_series",
@@ -1069,7 +1152,7 @@ static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
         tool::<KeyInput>("restore_index", "ゴミ箱からインデックスを復活する"),
         tool::<DocumentsInput>(
             "sync_documents",
-            "KEY と series に属する文書の完全な一覧を非同期で同期する。一覧にない path はその series から切り離す。空一覧を指定すると全 path を切り離す。返された job_id で進捗を確認する。",
+            "KEY と series に属する文書の完全な一覧を非同期で同期する。一覧にない file_id（path でもよい）はその series から切り離す。空一覧を指定すると全文書を切り離す。返された job_id で進捗を確認する。",
         ),
         tool::<JobInput>("get_sync_status", "同期ジョブの進捗を取得する"),
         tool::<SeriesInput>(

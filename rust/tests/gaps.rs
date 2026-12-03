@@ -526,7 +526,10 @@ async fn a_document_with_an_empty_path_or_two_sources_fails_only_that_document()
             .unwrap()
             .to_owned()
     };
-    assert!(message("").contains("path は必須"), "{result}");
+    assert!(
+        message("").contains("file_id（または path）は必須"),
+        "{result}"
+    );
     assert!(message("two.md").contains("いずれか 1 つ"), "{result}");
     assert_eq!(
         found(&mut env, None, "valid document body").await,
@@ -892,6 +895,7 @@ async fn redirecting_to_a_non_http_scheme_is_refused() {
         );
     let (url, task) = bind(app).await;
     let fetcher = Fetcher::new(&FetcherConfig {
+        enabled: true,
         timeout_seconds: 5,
         allow_private: true,
     })
@@ -957,6 +961,7 @@ async fn redirecting_to_a_url_with_credentials_is_refused() {
         );
     let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let fetcher = Fetcher::new(&FetcherConfig {
+        enabled: true,
         timeout_seconds: 5,
         allow_private: true,
     })

@@ -199,6 +199,7 @@ bm25:
   k1: 1.5
   b: 0.75
 fetcher:
+  enabled: false # URL からの文書取得（url 指定）を有効にする。省略時は無効
   timeout_seconds: 30
   allow_private: false
 trash:
@@ -211,7 +212,7 @@ log:
 
 原則として全項目必須・未知キー禁止・値域外で fail-fast（CFG-03）。**例外（省略可）**:
 `log` セクション（省略時は `path: ~/.doc-db/doc-db.log` / `level: info` が適用される。v0.1.12+）、
-`bm25.b`（省略時 0.75）、`fetcher.allow_private`（省略時 false）、`trash` セクション
+`bm25.b`（省略時 0.75）、`fetcher.enabled`（省略時 false。URL 取得は既定で無効）、`fetcher.allow_private`（省略時 false）、`trash` セクション
 （省略時は `retention_days: 3` / `interval_seconds: 3600`）。
 
 ### 2. API キー設定と起動
@@ -297,7 +298,7 @@ claude mcp add --transport http -s user doc-db http://localhost:58080/mcp
 | ツール                   | 説明                                                                                                                                                 |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `upsert_documents`       | ドキュメントを登録・更新。`content` / `url` / `local_path` の 3 経路（排他）                                                                         |
-| `delete_documents`       | 指定 series の特定 path ドキュメントを削除                                                                                                           |
+| `delete_documents`       | 指定 series の特定 file_id（別名 path）のドキュメントを削除                                                                                          |
 | `delete_series`          | KEY 内の全 record から指定 series を一括除去（v0.1.9+、branch cleanup 用）                                                                           |
 | `query`                  | 3 signal 検索（Embedding + BM25 + GREP。GREP は特殊な語の自動検出と `literals`）＋任意 Rerank                                                        |
 | `list_indexes`           | 登録済み KEY 一覧を取得（chunk 数を含む。ゴミ箱状態の KEY は除外）                                                                                   |
@@ -338,6 +339,14 @@ claude mcp add --transport http -s user doc-db http://localhost:58080/mcp
 
 `local_path` は絶対パスのみ、`..` 要素を含むパスを reject、シンボリックリンク解決後の
 実パスも再検証、10MB 上限、regular file 限定。
+
+**`local_path` で登録した文書は、本文を DB にコピーしません**。DB に持つのは、ベクトル・見出し階層パス・
+チャンクのハッシュ・実ファイルの場所だけで、検索のたびに実ファイルを読んで本文を取り出します
+（`content` / `url` で登録した文書は、実ファイルが無いので、本文を DB に持ちます）。
+ブランチを切り替えても、同じ内容のファイルは Embedding を再計算しません。
+実ファイルが消えた・登録後に変わった文書は、検索結果から外れ、`warnings` に
+`original unavailable, skipped: ...` が出ます。再同期（doc-link が行う）で直ります。
+旧版で登録した文書は、そのまま検索できます（実ファイルの場所を持つ形にするには、`delete_series` してから同期し直します）。
 
 ### series による多バージョン管理
 

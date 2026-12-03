@@ -94,7 +94,7 @@ async fn missing_or_empty_inputs_are_rejected_without_changing_data() {
         (
             "delete_documents",
             json!({"key":"test","series":"main","paths":[]}),
-            "paths は必須",
+            "file_ids（または paths）は必須",
         ),
         (
             "delete_series",
@@ -266,10 +266,11 @@ async fn hash_is_computed_by_the_server_after_normalization_and_client_hash_is_n
     env.finish().await;
 }
 
-/// FNC-001 (local_path は保存されない): local_path で登録しても、DB のファイル（WAL を含む）に、
-/// サーバー上の絶対パスは書かれない。本文は同じ内容の content と同じハッシュになる。
+/// FNC-001 / SRC-01 (local_path の本文は保存されない): local_path で登録しても、DB のファイル（WAL を含む）に、
+/// 本文は書かれない。実ファイルの場所は書かれる（検索のとき、実ファイルを読むため）。
+/// 本文は同じ内容の content と同じハッシュになる。
 #[tokio::test]
-async fn local_path_is_read_but_never_stored() {
+async fn local_path_is_read_but_its_body_is_never_stored() {
     let mut env = Env::new().await;
     let directory = Workspace::new();
     let file = fs::canonicalize(&directory.0)
@@ -294,19 +295,23 @@ async fn local_path_is_read_but_never_stored() {
         .unwrap();
     assert_eq!(stored, sha256_hex(content));
 
+    let body = "body from disk".as_bytes();
+    let mut location_found = false;
     for name in [
         env.db.to_string_lossy().into_owned(),
         format!("{}-wal", env.db.display()),
     ] {
         if let Ok(bytes) = fs::read(&name) {
             assert!(
-                !bytes
-                    .windows(absolute.len())
-                    .any(|window| window == absolute.as_bytes()),
-                "{name} にサーバー上のパスが保存されている"
+                !bytes.windows(body.len()).any(|window| window == body),
+                "{name} に本文が保存されている"
             );
+            location_found |= bytes
+                .windows(absolute.len())
+                .any(|window| window == absolute.as_bytes());
         }
     }
+    assert!(location_found, "実ファイルの場所が保存されていない");
     let again = env
         .upsert("test", "feat", json!([{"path":"doc.md","content":content}]))
         .await;
@@ -394,7 +399,7 @@ async fn delete_documents_reports_counts_and_removes_every_chunk_embedding_and_l
     )
     .await;
     let chunks_of_b = env.count(
-        "SELECT COUNT(*) FROM chunks c JOIN records r ON r.id=c.record_id WHERE r.path='b.md'",
+        "SELECT COUNT(*) FROM chunks c JOIN records r ON r.id=c.record_id WHERE r.file_id='b.md'",
     );
     assert!(env.count("SELECT COUNT(*) FROM chunks") > chunks_of_b + 1);
 
@@ -415,7 +420,7 @@ async fn delete_documents_reports_counts_and_removes_every_chunk_embedding_and_l
         );
     }
     assert_eq!(
-        env.count("SELECT COUNT(*) FROM records WHERE path='a.md'"),
+        env.count("SELECT COUNT(*) FROM records WHERE file_id='a.md'"),
         0
     );
     assert_eq!(env.count("SELECT COUNT(*) FROM chunks"), chunks_of_b);
@@ -710,7 +715,7 @@ async fn writes_waiting_on_the_lock_are_rejected_when_the_key_is_trashed_meanwhi
     );
     assert_eq!(env.records_with("rejected sync text"), 0);
     assert_eq!(
-        env.count("SELECT COUNT(*) FROM pending_deletions WHERE path=''"),
+        env.count("SELECT COUNT(*) FROM pending_deletions WHERE file_id=''"),
         0,
         "拒否された schedule_delete_series は予約しない"
     );
@@ -735,7 +740,7 @@ async fn reservation_is_kept_when_the_path_fails_and_released_when_it_succeeds()
     let status = env.mcp.sync(json!([])).await;
     assert_eq!(status["deleted_paths_marked"], 1, "{status}");
     assert_eq!(
-        env.count("SELECT COUNT(*) FROM pending_deletions WHERE path='a.md'"),
+        env.count("SELECT COUNT(*) FROM pending_deletions WHERE file_id='a.md'"),
         1
     );
 
@@ -746,7 +751,7 @@ async fn reservation_is_kept_when_the_path_fails_and_released_when_it_succeeds()
         .await;
     assert_eq!(status["failed"], 1, "{status}");
     assert_eq!(
-        env.count("SELECT COUNT(*) FROM pending_deletions WHERE path='a.md'"),
+        env.count("SELECT COUNT(*) FROM pending_deletions WHERE file_id='a.md'"),
         1,
         "処理が失敗した path の予約は解除しない"
     );
@@ -813,7 +818,7 @@ async fn delete_series_clears_only_its_series_reservation_while_key_disposal_cle
         ("other", "main", ""),
     ] {
         env.exec(&format!(
-            "INSERT INTO pending_deletions (key,series,path,marked_at) VALUES ('{key}','{series}','{path}',{now})"
+            "INSERT INTO pending_deletions (key,series,file_id,marked_at) VALUES ('{key}','{series}','{path}',{now})"
         ));
     }
     assert_eq!(env.count("SELECT COUNT(*) FROM pending_deletions"), 5);
@@ -825,13 +830,13 @@ async fn delete_series_clears_only_its_series_reservation_while_key_disposal_cle
     assert_eq!(result["removed_records"], 1, "{result}");
     assert_eq!(
         env.count(
-            "SELECT COUNT(*) FROM pending_deletions WHERE key='test' AND series='main' AND path=''"
+            "SELECT COUNT(*) FROM pending_deletions WHERE key='test' AND series='main' AND file_id=''"
         ),
         0,
         "その series 全体の予約は消える"
     );
     assert_eq!(
-        env.count("SELECT COUNT(*) FROM pending_deletions WHERE key='test' AND series='main' AND path='a.md'"),
+        env.count("SELECT COUNT(*) FROM pending_deletions WHERE key='test' AND series='main' AND file_id='a.md'"),
         1,
         "path 単位の予約は残る"
     );
@@ -904,7 +909,7 @@ async fn one_failing_disposal_does_not_stop_the_others_and_is_retried_next_time(
             "DELETE FROM series_keys WHERE record_id IN (SELECT id FROM records WHERE key='{key}')"
         ));
         env.exec(&format!(
-            "INSERT INTO pending_deletions (key,series,path,marked_at) VALUES ('{key}','main','a.md','2000-01-01T00:00:00Z')"
+            "INSERT INTO pending_deletions (key,series,file_id,marked_at) VALUES ('{key}','main','a.md','2000-01-01T00:00:00Z')"
         ));
     }
     env.exec(

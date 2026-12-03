@@ -65,6 +65,9 @@ fn default_bm25_b() -> f64 {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Fetcher {
+    /// URL からの文書取得（`url` を指定した登録）を有効にするか（EXT-03）。省略時は無効。
+    #[serde(default)]
+    pub enabled: bool,
     pub timeout_seconds: u64,
     #[serde(default)]
     pub allow_private: bool,

@@ -155,7 +155,7 @@ async fn reservation_sweep_is_recorded_with_key_series_path_and_time() {
         (
             &reclaimed.key[..],
             &reclaimed.series[..],
-            &reclaimed.path[..]
+            &reclaimed.file_id[..]
         ),
         // series 全体の予約（schedule_delete_series）は、path が空で記録される。
         ("test", "main", "")
@@ -390,7 +390,11 @@ async fn invalid_utf8_server() -> (Url, JoinHandle<()>) {
 #[tokio::test]
 async fn invalid_utf8_body_is_reported_as_a_failure_not_replaced() {
     let (bad_url, task) = invalid_utf8_server().await;
-    let mut env = Env::with(|cfg| cfg.fetcher.allow_private = true).await;
+    let mut env = Env::with(|cfg| {
+        cfg.fetcher.enabled = true;
+        cfg.fetcher.allow_private = true;
+    })
+    .await;
     let dir = std::env::current_dir()
         .unwrap()
         .join(&env.db)
@@ -422,7 +426,7 @@ async fn invalid_utf8_body_is_reported_as_a_failure_not_replaced() {
         );
     }
     assert_eq!(
-        env.count("SELECT COUNT(*) FROM records WHERE path IN ('u.md','l.md')"),
+        env.count("SELECT COUNT(*) FROM records WHERE file_id IN ('u.md','l.md')"),
         0
     );
     assert_eq!(
