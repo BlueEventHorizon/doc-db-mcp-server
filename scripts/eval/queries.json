@@ -1,0 +1,405 @@
+{
+  "kinds": {
+    "A": "日本語の長文",
+    "B": "日本語の短い語",
+    "C": "特殊な語を含む日本語の文章",
+    "D": "英語"
+  },
+  "queries": [
+    {
+      "id": "A1",
+      "kind": "A",
+      "query": "同じ文書を別のブランチ名で登録し直したのに、OpenAI への課金が増えてしまうことがある。どんな場合に埋め込みが再計算されるのか、パスの書き方の変更や内容の差分との関係を教えてほしい。",
+      "truth": [
+        "docs/AI_INTEGRATION_GUIDE.md"
+      ]
+    },
+    {
+      "id": "A2",
+      "kind": "A",
+      "query": "ログイン時に doc-db を自動で起動させたいが、シェルの設定ファイルに書いた環境変数は起動エージェントには渡らないと聞いた。API キーはどうやって渡せばよく、設定ファイルに直接書く場合の注意点は何か。",
+      "truth": [
+        "docs/doc-db-mac-autostart.md"
+      ]
+    },
+    {
+      "id": "A3",
+      "kind": "A",
+      "query": "リリース作業で、Formula の revision を最初は 0 で埋めておき、タグを打ってから本物のコミット識別子に書き換える理由を知りたい。タグを付け直す方法ではいけない理由も教えてほしい。",
+      "truth": [
+        ".claude/skills/setup-homebrew-formula/references/release_workflow.md",
+        "CLAUDE.md"
+      ]
+    },
+    {
+      "id": "A4",
+      "kind": "A",
+      "query": "字句検索だけに頼ると何を取りこぼし、意味検索だけだと何が弱いのか。要件書や設計書を探す場面を例に、両方を併用する意味を整理した資料を探している。",
+      "truth": [
+        "docs/要件定義書・設計書を見落とさないための検索技術.md",
+        "docs/AI_INTEGRATION_GUIDE.md"
+      ]
+    },
+    {
+      "id": "A5",
+      "kind": "A",
+      "query": "TTL や LRU による自動削除をやめたと聞いた。投入したばかりのデータが警告なしで消えた事故があったらしいが、原因は何で、代わりにどんな方式を採ったのか。",
+      "truth": [
+        "docs/specs/base/design/ADR-003_ttl_lru_replaced_by_user_driven_trash.md",
+        "docs/specs/base/requirements/APP-001_doc_db_mcp_server_requirements.md"
+      ]
+    },
+    {
+      "id": "A6",
+      "kind": "A",
+      "query": "新しい機能を追加するとき、要件定義書を新規に作ったかどうかだけで、別ディレクトリで管理する追加機能として扱うか、既存文書への追記で済ませるかを決めてよいのか。判定の基準を知りたい。",
+      "truth": [
+        "docs/specs/base/design/ADR-001_feature_split_criteria_for_additive_changes.md"
+      ]
+    },
+    {
+      "id": "A7",
+      "kind": "A",
+      "query": "Swift で書いたコマンドを Homebrew の Formula でビルドしたところ、サンドボックスのエラーで失敗した。どのように直せばよいのか知りたい。",
+      "truth": [
+        ".claude/skills/setup-homebrew-formula/references/language_traps.md",
+        ".claude/skills/setup-homebrew-formula/references/adapters/swift.md"
+      ]
+    },
+    {
+      "id": "A8",
+      "kind": "A",
+      "query": "Go のバイナリにバージョン文字列を埋め込みたいが、リポジトリ直下の VERSION ファイルを埋め込もうとするとビルドが失敗する。回避策にはどんなものがあり、このプロジェクトではどれを採用したのか。",
+      "truth": [
+        ".claude/skills/setup-homebrew-formula/references/language_traps.md",
+        ".claude/skills/setup-homebrew-formula/references/version_canonical_strategies.md",
+        "docs/specs/install/design/DES-002_install_design.md"
+      ]
+    },
+    {
+      "id": "A9",
+      "kind": "A",
+      "query": "brew test がタイムアウトするまで固まってしまう。設定ファイルや API キーが無い環境で何が起きているのか、起動時の処理の順序をどう直せばよいのかを知りたい。",
+      "truth": [
+        ".claude/skills/setup-homebrew-formula/references/language_traps.md",
+        ".claude/skills/setup-homebrew-formula/SKILL.md",
+        "docs/specs/install/requirements/APP-002_install_requirements.md"
+      ]
+    },
+    {
+      "id": "A10",
+      "kind": "A",
+      "query": "同じ種類の OSS には何があり、このサーバーとどこが違うのか。特に、ブランチ単位で版を管理する点や、grep を独立した信号として扱う点について比べた資料を探している。",
+      "truth": [
+        "COMPETITORS.md"
+      ]
+    },
+    {
+      "id": "B1",
+      "kind": "B",
+      "query": "競合他社の比較",
+      "truth": [
+        "COMPETITORS.md"
+      ]
+    },
+    {
+      "id": "B2",
+      "kind": "B",
+      "query": "字句検索の強みと弱み",
+      "truth": [
+        "docs/要件定義書・設計書を見落とさないための検索技術.md"
+      ]
+    },
+    {
+      "id": "B3",
+      "kind": "B",
+      "query": "追加機能の判定基準",
+      "truth": [
+        "docs/specs/base/design/ADR-001_feature_split_criteria_for_additive_changes.md"
+      ]
+    },
+    {
+      "id": "B4",
+      "kind": "B",
+      "query": "起動設定ファイルの書き方",
+      "truth": [
+        "docs/doc-db-mac-autostart.md"
+      ]
+    },
+    {
+      "id": "B5",
+      "kind": "B",
+      "query": "ボトル配布",
+      "truth": [
+        "docs/specs/install/requirements/APP-002_install_requirements.md",
+        "docs/specs/install/design/DES-002_install_design.md",
+        ".claude/skills/setup-homebrew-formula/SKILL.md"
+      ]
+    },
+    {
+      "id": "B6",
+      "kind": "B",
+      "query": "言語別トラップ集",
+      "truth": [
+        ".claude/skills/setup-homebrew-formula/references/language_traps.md"
+      ]
+    },
+    {
+      "id": "B7",
+      "kind": "B",
+      "query": "埋め込みモデルのコスト比較",
+      "truth": [
+        "docs/specs/base/design/DES-001_doc_db_mcp_server_design.md"
+      ]
+    },
+    {
+      "id": "B8",
+      "kind": "B",
+      "query": "削除予約のセンチネル値",
+      "truth": [
+        "docs/specs/base/design/DES-001_doc_db_mcp_server_design.md"
+      ]
+    },
+    {
+      "id": "B9",
+      "kind": "B",
+      "query": "遅延相互作用",
+      "truth": [
+        "docs/要件定義書・設計書を見落とさないための検索技術.md"
+      ]
+    },
+    {
+      "id": "B10",
+      "kind": "B",
+      "query": "BM25 とは何か",
+      "truth": [
+        "docs/要件定義書・設計書を見落とさないための検索技術.md"
+      ]
+    },
+    {
+      "id": "C1",
+      "kind": "C",
+      "query": "FML-06 では、Formula の test で何を確認することになっているのか教えて。",
+      "truth": [
+        "docs/specs/install/requirements/APP-002_install_requirements.md",
+        "docs/specs/install/design/DES-002_install_design.md",
+        "README.md"
+      ],
+      "literals": [
+        "FML-06"
+      ]
+    },
+    {
+      "id": "C2",
+      "kind": "C",
+      "query": "VER-09 では、タグについて何を検証するのか知りたい。",
+      "truth": [
+        "docs/specs/install/requirements/APP-002_install_requirements.md",
+        "docs/specs/install/design/DES-002_install_design.md",
+        "CLAUDE.md",
+        "README.md"
+      ],
+      "literals": [
+        "VER-09"
+      ]
+    },
+    {
+      "id": "C3",
+      "kind": "C",
+      "query": "GRP-02 は、GREP の信号に何を求めているのか教えて。",
+      "truth": [
+        "docs/specs/base/requirements/APP-001_doc_db_mcp_server_requirements.md",
+        "docs/specs/base/design/DES-001_doc_db_mcp_server_design.md"
+      ],
+      "literals": [
+        "GRP-02"
+      ]
+    },
+    {
+      "id": "C4",
+      "kind": "C",
+      "query": "make server-restart は、brew upgrade の後にどうしても必要なのか。plist を変えた場合はどうすればよいのか。",
+      "truth": [
+        "docs/doc-db-mac-autostart.md",
+        "README.md"
+      ],
+      "literals": [
+        "make server-restart"
+      ]
+    },
+    {
+      "id": "C5",
+      "kind": "C",
+      "query": "docdb_client.py の sync-start と sync-status を分けて使うのはなぜなのか知りたい。",
+      "truth": [
+        "docs/AI_INTEGRATION_GUIDE.md",
+        ".claude/skills/README.md"
+      ],
+      "literals": [
+        "docdb_client.py",
+        "sync-start"
+      ]
+    },
+    {
+      "id": "C6",
+      "kind": "C",
+      "query": "Formula は同梱の doc-db.yaml.example を、どのディレクトリに配置するのか。",
+      "truth": [
+        "docs/specs/install/requirements/APP-002_install_requirements.md",
+        "docs/specs/install/design/DES-002_install_design.md",
+        "CLAUDE.md"
+      ],
+      "literals": [
+        "doc-db.yaml.example"
+      ]
+    },
+    {
+      "id": "C7",
+      "kind": "C",
+      "query": "pending_deletions の path='' は、何を表しているのか教えて。",
+      "truth": [
+        "docs/specs/base/design/DES-001_doc_db_mcp_server_design.md"
+      ],
+      "literals": [
+        "pending_deletions"
+      ]
+    },
+    {
+      "id": "C8",
+      "kind": "C",
+      "query": "keys.trashed_at が NULL を許容するのはなぜか。IsTrashed はどうやって判定しているのか。",
+      "truth": [
+        "docs/specs/base/design/DES-001_doc_db_mcp_server_design.md"
+      ],
+      "literals": [
+        "keys.trashed_at",
+        "IsTrashed"
+      ]
+    },
+    {
+      "id": "C9",
+      "kind": "C",
+      "query": "ck (BeaconBay) の blake3 によるチャンク変更検出は、このサーバーの重複排除と何が違うのか。",
+      "truth": [
+        "COMPETITORS.md"
+      ],
+      "literals": [
+        "blake3"
+      ]
+    },
+    {
+      "id": "C10",
+      "kind": "C",
+      "query": "verify_release_tag.sh を、タグを作る前に実行すると失敗するのは仕様なのか。",
+      "truth": [
+        ".claude/skills/setup-homebrew-formula/references/language_traps.md",
+        ".claude/skills/setup-homebrew-formula/references/release_workflow.md"
+      ],
+      "literals": [
+        "verify_release_tag.sh"
+      ]
+    },
+    {
+      "id": "C11",
+      "kind": "C",
+      "query": "StandardOutPath の /tmp/doc-db.log と、doc-db.yaml の log.path で決まる通常ログは、何が違うのか。",
+      "truth": [
+        "docs/doc-db-mac-autostart.md"
+      ],
+      "literals": [
+        "StandardOutPath",
+        "log.path"
+      ]
+    },
+    {
+      "id": "D1",
+      "kind": "D",
+      "query": "How do I make a LaunchAgent start doc-db automatically when I log in on macOS?",
+      "truth": [
+        "docs/doc-db-mac-autostart.md"
+      ]
+    },
+    {
+      "id": "D2",
+      "kind": "D",
+      "query": "What is the difference between BM25 and embedding-based retrieval, and why would you combine them?",
+      "truth": [
+        "docs/要件定義書・設計書を見落とさないための検索技術.md",
+        "docs/AI_INTEGRATION_GUIDE.md"
+      ]
+    },
+    {
+      "id": "D3",
+      "kind": "D",
+      "query": "Why was the TTL and LRU automatic deletion removed in favor of a trash can?",
+      "truth": [
+        "docs/specs/base/design/ADR-003_ttl_lru_replaced_by_user_driven_trash.md",
+        "docs/specs/base/requirements/APP-001_doc_db_mcp_server_requirements.md"
+      ]
+    },
+    {
+      "id": "D4",
+      "kind": "D",
+      "query": "How should I decide whether a change counts as an additive feature that needs its own directory?",
+      "truth": [
+        "docs/specs/base/design/ADR-001_feature_split_criteria_for_additive_changes.md"
+      ]
+    },
+    {
+      "id": "D5",
+      "kind": "D",
+      "query": "Which competing open-source tools offer hybrid search over Markdown with MCP support?",
+      "truth": [
+        "COMPETITORS.md"
+      ]
+    },
+    {
+      "id": "D6",
+      "kind": "D",
+      "query": "How can I embed the version string into a Go binary when go:embed cannot read files outside the package?",
+      "truth": [
+        ".claude/skills/setup-homebrew-formula/references/language_traps.md",
+        ".claude/skills/setup-homebrew-formula/references/version_canonical_strategies.md",
+        "docs/specs/install/design/DES-002_install_design.md"
+      ]
+    },
+    {
+      "id": "D7",
+      "kind": "D",
+      "query": "My Homebrew build of a Swift package fails with a sandbox error. What should I change?",
+      "truth": [
+        ".claude/skills/setup-homebrew-formula/references/language_traps.md",
+        ".claude/skills/setup-homebrew-formula/references/adapters/swift.md"
+      ]
+    },
+    {
+      "id": "D8",
+      "kind": "D",
+      "query": "Which error codes does the server return when the OpenAI embedding call fails?",
+      "truth": [
+        "docs/AI_INTEGRATION_GUIDE.md",
+        "docs/specs/base/design/DES-001_doc_db_mcp_server_design.md",
+        "docs/specs/base/requirements/APP-001_doc_db_mcp_server_requirements.md"
+      ]
+    },
+    {
+      "id": "D9",
+      "kind": "D",
+      "query": "Why does brew test hang, and how should the version flag be handled at startup?",
+      "truth": [
+        ".claude/skills/setup-homebrew-formula/references/language_traps.md",
+        ".claude/skills/setup-homebrew-formula/SKILL.md",
+        "docs/specs/install/requirements/APP-002_install_requirements.md"
+      ]
+    },
+    {
+      "id": "D10",
+      "kind": "D",
+      "query": "How does the manifest let the generic document skill keep accumulating files without detaching earlier ones?",
+      "truth": [
+        ".claude/skills/build-doc-db/SKILL.md",
+        "CLAUDE.md"
+      ]
+    }
+  ]
+}

@@ -10,11 +10,11 @@ CREATE TABLE IF NOT EXISTS keys (
 CREATE TABLE IF NOT EXISTS records (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     key          TEXT NOT NULL,
-    path         TEXT NOT NULL,
+    file_id         TEXT NOT NULL,
     content_hash TEXT NOT NULL,
     created_at   TEXT NOT NULL,
     updated_at   TEXT NOT NULL,
-    UNIQUE(key, path, content_hash)
+    UNIQUE(key, file_id, content_hash)
 );
 
 CREATE TABLE IF NOT EXISTS series_keys (
@@ -42,16 +42,16 @@ CREATE TABLE IF NOT EXISTS embeddings (
 );
 
 -- 削除予約テーブル（DES-001 §4.1、SYN-03/GC-01/GC-02）。
--- path = '' は「series 全体の削除予約」を表すセンチネル（GC-01 由来）。
--- path が非空の行は「当該 path の orphan record（どの series からも参照されない record）を
+-- file_id = '' は「series 全体の削除予約」を表すセンチネル（GC-01 由来）。
+-- file_id が非空の行は「当該 file_id の orphan record（どの series からも参照されない record）を
 -- 起動時スイープで物理削除せよ」という予約（SYN-03 由来）。
 -- SQLite の PRIMARY KEY は NULL の重複を許容するため、NULL ではなく空文字列で区別する。
 CREATE TABLE IF NOT EXISTS pending_deletions (
     key       TEXT NOT NULL,
     series    TEXT NOT NULL,
-    path      TEXT NOT NULL DEFAULT '',
+    file_id      TEXT NOT NULL DEFAULT '',
     marked_at TEXT NOT NULL,
-    PRIMARY KEY (key, series, path)
+    PRIMARY KEY (key, series, file_id)
 );
 
 -- bm25_stats / bm25_df は廃止された（v0.1.2 で削除）。

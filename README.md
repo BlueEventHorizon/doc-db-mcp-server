@@ -36,20 +36,37 @@ LLM Rerank は **ranking 最適化のためのオプション**であり、recal
 
 詳細: [`docs/AI_INTEGRATION_GUIDE.md`](docs/AI_INTEGRATION_GUIDE.md)
 
+## 検索の仕組み（どの技術が何を担当するか）
+
+1 回の `query` で、次の方法を**並行して**使い、見つかった候補を 1 つにまとめて返す。どの方法で見つけたかは、各チャンクの `origin_signals` に入る。
+
+| 方法                              | 何をするか                                                               | 得意                                     | 苦手                                   | 使う入力                              |
+| --------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------- | -------------------------------------- | ------------------------------------- |
+| Embedding（`emb`）                | 質問とチャンクを、意味を表すベクトルにして、近さで探す                   | 言い換え・自然な文章・英語と日本語の違い | ID・ファイル名・低頻度の語             | 質問の文章全体                        |
+| BM25（`lex`）                     | 質問の語が本文に出る回数で点を付ける（よく出る語は低く、珍しい語は高く） | 用語・名詞                               | 意味の言い換え                         | 質問の文章（サーバーが語に分ける）    |
+| 全文 GREP（`grep`）               | 指定した文字列が、本文・見出し・文書パスに、そのまま入っているかを探す   | ID・ファイル名・識別子                   | 意味の近さ（一般語を探すと、あふれる） | 質問から検出した特殊な語 + `literals` |
+| LLM Rerank（`mode=rerank`、任意） | 集まった候補を、LLM が質問との関連度で並べ替える                         | 順位の精度                               | 候補を増やすこと（できない）           | 候補の先頭 `top_n × rerank.factor` 件 |
+
+- **日本語**: 日本語は語の区切りがないので、BM25 は、字種の切れ目（漢字 2 文字以上・カタカナ 3 文字以上の連続）で語に分け、長い連続は 2 文字ずつの語も数える。ひらがな（助詞など）は語にしない。質問は、日本語・英語のどんな文章でもよい。そのものを探したい語句（ひらがなを含む固有の語句など）は、質問の中で `「」` や `` ` `` で囲むと、全文 GREP で探す。
+- **ID・ファイル名・識別子**: 質問の中に、`FNC-001`、`design_token.md`、`max_chunk_size`、`StreamManager` のような語があれば、サーバーが形で見分けて GREP する。多数のチャンクに出る語（一致が `max(top_n × 3, 30)` 件を超える語）は、GREP の対象から外し、BM25 に任せる。形では見分けられない固有名（日本語の固有名詞など）は、呼び出し側が `literals` に追加する。
+- **候補の集め方**: emb と lex は、チャンクの上位 `top_n` 件に加えて、上位 `top_n` 件の文書それぞれの最良のチャンクを候補にする。チャンクを多数持つ文書が上位を占めても、ほかの文書が押し出されない。
+- **失敗したとき**: 質問の Embedding に失敗すると、既定では `EMBEDDING_FAILED` のエラーを返す（呼び出し側が、OpenAI の失敗を見落とさないため）。`lexical_fallback: true` を指定した呼び出し側には、`all` / `rerank` が、BM25 と GREP の結果を返し、`warnings` に知らせる。Rerank に失敗したら、並べ替えずに合算した順序で返し、`warnings` に知らせる。
+- **最終判定**: 本サーバーは、取りこぼしのない候補を返すことに責任を持つ。必要な文書かどうかの判定は、呼び出し側の AI が、`origin_signals`・見出し・本文を見て行う。
+
 ## 主な特徴
 
-| 特徴                    | 説明                                                                                                                |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| **3 signal 並列検索**   | Embedding / BM25 / 全文 GREP を並列実行し `origin_signals` を各 chunk に付与（GREP は `literals` に指定した語のみ） |
-| **ID パターン対応**     | `FNC-001` / `DES-028` のような規格 ID は BM25 の ID 加点で拾い、`literals` に渡せば GREP でも確実にマッチ           |
-| **LLM Rerank（任意）**  | 3 signal で集めた候補を gpt-4o-mini 等で再ランク（`mode=rerank`）                                                   |
-| **local_path 経路**     | 大容量 Markdown は本文送信なしでサーバー側から絶対パスで読み込み可（v0.1.8+）                                       |
-| **重複 Embedding 排除** | 同一内容は hash で検出し Embedding を共有。branch/series を低コストで多重管理                                       |
-| **series 削除**         | branch 単位で `delete_series` により record から除去（v0.1.9+）                                                     |
-| **desired-state 同期**  | `sync_documents` で削除ファイルにも追従（欠落 path を即時切り離し。v0.2.0+）                                        |
-| **シングルバイナリ**    | Rust と同梱 SQLite。Homebrew tap で 1 コマンド導入                                                                  |
-| **ゴミ箱経由の削除**    | KEY 削除は即時物理削除せずゴミ箱投入。保持期間（デフォルト 3 日）経過後に自動最終処分。期間内は復活可能             |
-| **SSRF 防御**           | URL 登録はプライベート IP をデフォルトで拒否                                                                        |
+| 特徴                    | 説明                                                                                                                                                    |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **3 signal 並列検索**   | Embedding / BM25 / 全文 GREP を並列実行し `origin_signals` を各 chunk に付与（GREP は、質問から検出した特殊な語と `literals` の語を探す）               |
+| **ID・ファイル名対応**  | `FNC-001` のような ID、`design_token.md` のようなファイル名、`StreamManager` のような識別子は、質問の文章から自動で検出して GREP する（文書パスも対象） |
+| **LLM Rerank（任意）**  | 3 signal で集めた候補を gpt-4o-mini 等で再ランク（`mode=rerank`）                                                                                       |
+| **local_path 経路**     | 大容量 Markdown は本文送信なしでサーバー側から絶対パスで読み込み可（v0.1.8+）                                                                           |
+| **重複 Embedding 排除** | 同一内容は hash で検出し Embedding を共有。branch/series を低コストで多重管理                                                                           |
+| **series 削除**         | branch 単位で `delete_series` により record から除去（v0.1.9+）                                                                                         |
+| **desired-state 同期**  | `sync_documents` で削除ファイルにも追従（欠落 path を即時切り離し。v0.2.0+）                                                                            |
+| **シングルバイナリ**    | Rust と同梱 SQLite。Homebrew tap で 1 コマンド導入                                                                                                      |
+| **ゴミ箱経由の削除**    | KEY 削除は即時物理削除せずゴミ箱投入。保持期間（デフォルト 3 日）経過後に自動最終処分。期間内は復活可能                                                 |
+| **SSRF 防御**           | URL 登録はプライベート IP をデフォルトで拒否                                                                                                            |
 
 ## アーキテクチャ
 
@@ -86,7 +103,7 @@ flowchart TD
 flowchart LR
     Query(["クエリ"]) --> Emb["Embedding 検索<br/>(ベクトル類似度)"]
     Query --> Lex["BM25 検索<br/>(語彙頻度)"]
-    Query -->|"literals のみ"| Grep["全文 GREP<br/>(literal 一致)"]
+    Query -->|"特殊な語 + literals"| Grep["全文 GREP<br/>(literal 一致)"]
 
     Emb --> Merge["候補プール統合<br/>(origin_signals 付与)"]
     Lex --> Merge
@@ -123,6 +140,20 @@ brew test blueeventhorizon/doc-db/doc-db
 ```
 
 `brew test` はバイナリのバージョンと同梱の設定ファイルを検証します。Rust 版では、一時データベースを使った MCP 初期化も確認します。
+
+#### アップデート（Homebrew）
+
+```bash
+brew update                                    # tap（Formula）を最新にする
+brew upgrade blueeventhorizon/doc-db/doc-db    # 新しい版をビルドして入れ替える
+doc-db --version                               # インストールされた版を確認
+```
+
+- `brew upgrade` が入れ替えるのはバイナリだけです。**動いている doc-db は、起動した時点の古い版のままです。** アップデート後に再起動してください。
+  - LaunchAgent で自動起動している場合: [macOS での自動起動](#macos-での自動起動任意)の「アップデート後の再起動」を参照。
+  - 手動で起動している場合: プロセスを止めて、`doc-db` を起動し直す。
+- `brew upgrade` は `~/.doc-db/` 配下（設定ファイル・SQLite・ログ）を変更しません（Formula が配置するのはバイナリと設定例だけです）。
+- 設定項目の追加や DB の再構築が必要な変更は、[CHANGELOG.md](CHANGELOG.md) に書かれます。アップデート前に確認してください。
 
 ### ソースからビルド
 
@@ -168,18 +199,21 @@ bm25:
   k1: 1.5
   b: 0.75
 fetcher:
+  enabled: false # URL からの文書取得（url 指定）を有効にする。省略時は無効
   timeout_seconds: 30
   allow_private: false
 trash:
   retention_days: 3 # ゴミ箱投入から自動最終処分までの保持日数
-  interval_seconds: 3600 # internal/trash.Worker のチェック間隔
+  interval_seconds: 3600 # 自動最終処分ワーカーのチェック間隔
 log:
   path: "~/.doc-db/doc-db.log" # 省略可（省略時デフォルト値と同じ）。"stdout"/"stderr" も指定可
   level: "info" # debug/info/warn/error
 ```
 
-全項目必須・未知キー禁止・値域外で fail-fast（CFG-03）。**例外**: `log` セクションは省略可
-（省略時は `path: ~/.doc-db/doc-db.log` / `level: info` が適用される。v0.1.12+）。
+原則として全項目必須・未知キー禁止・値域外で fail-fast（CFG-03）。**例外（省略可）**:
+`log` セクション（省略時は `path: ~/.doc-db/doc-db.log` / `level: info` が適用される。v0.1.12+）、
+`bm25.b`（省略時 0.75）、`fetcher.enabled`（省略時 false。URL 取得は既定で無効）、`fetcher.allow_private`（省略時 false）、`trash` セクション
+（省略時は `retention_days: 3` / `interval_seconds: 3600`）。
 
 ### 2. API キー設定と起動
 
@@ -208,6 +242,35 @@ Mac へのログイン時に doc-db を自動起動する場合は、LaunchAgent
 API キーの渡し方、起動確認、設定変更・停止の手順は、
 [macOS 自動起動手順](docs/doc-db-mac-autostart.md)を参照。
 
+手順書の plist は、ラベルを `com.local.doc-db` としています。これは**例示名**です。別のラベル
+（例: `com.blueeventhorizon.doc-db`）で登録している場合は、以下のコマンドでそのラベルを指定します。
+
+#### アップデート後の再起動
+
+`brew upgrade` の後に、新しい版で動かし直します。
+
+- **このリポジトリを clone している場合**: 作業ディレクトリで `make` を使う（`scripts/doc_db_server.sh`）。
+
+  ```bash
+  make server-status     # 動いているプロセス、待受ポート、インストール済みの版を表示（古い版のままなら警告）
+  make server-restart    # 再起動
+  make server-stop       # 登録を外して止める（kill だけでは KeepAlive で再起動してしまう）
+  make server-start      # 登録して起動する
+  ```
+
+  ラベルが `com.local.doc-db` でない場合は、環境変数 `DOCDB_LAUNCH_LABEL` を付ける。plist のパスが
+  標準（`~/Library/LaunchAgents/<ラベル>.plist`）でない場合は `DOCDB_LAUNCH_PLIST` も付ける。
+
+  ```bash
+  DOCDB_LAUNCH_LABEL=com.blueeventhorizon.doc-db make server-restart
+  ```
+
+  ラベルが違うと `エラー: plist がありません: ~/Library/LaunchAgents/com.local.doc-db.plist` で失敗します。
+  登録済みのラベルは、`launchctl list | grep -i doc-db` で確認できます。
+
+- **Homebrew だけで入れた場合**: `make` と `scripts/` は Homebrew で配布されません。手順書の
+  「4. 設定を変更した場合」の `launchctl bootout` → `launchctl bootstrap` で、登録し直してください。
+
 ### 3. MCP クライアントへの登録
 
 Streamable HTTP transport のため **URL 形式**で登録する（subprocess `command` は使わない）。
@@ -235,9 +298,9 @@ claude mcp add --transport http -s user doc-db http://localhost:58080/mcp
 | ツール                   | 説明                                                                                                                                                 |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `upsert_documents`       | ドキュメントを登録・更新。`content` / `url` / `local_path` の 3 経路（排他）                                                                         |
-| `delete_documents`       | 指定 series の特定 path ドキュメントを削除                                                                                                           |
+| `delete_documents`       | 指定 series の特定 file_id（別名 path）のドキュメントを削除                                                                                          |
 | `delete_series`          | KEY 内の全 record から指定 series を一括除去（v0.1.9+、branch cleanup 用）                                                                           |
-| `query`                  | 3 signal 検索（Embedding + BM25 + GREP。GREP は `literals` 指定のみ）＋任意 Rerank                                                                   |
+| `query`                  | 3 signal 検索（Embedding + BM25 + GREP。GREP は特殊な語の自動検出と `literals`）＋任意 Rerank                                                        |
 | `list_indexes`           | 登録済み KEY 一覧を取得（chunk 数を含む。ゴミ箱状態の KEY は除外）                                                                                   |
 | `trash_index`            | KEY をゴミ箱投入（即時物理削除はしない。保持期間経過後に自動最終処分。`delete_index` を置換）                                                        |
 | `list_trashed_indexes`   | 現在ゴミ箱に入っている KEY 一覧と自動最終処分までの残り時間を取得                                                                                    |
@@ -260,10 +323,11 @@ claude mcp add --transport http -s user doc-db http://localhost:58080/mcp
 各 hit は `origin_signals: ["emb","lex","grep"]` を含み、どの signal で拾われたかを
 上位 agent が判定できる（QRY-OUT-03）。
 
-**v0.5.0 から**: `all` / `rerank` は query を自動で GREP せず、呼び出し側が `literals` に指定した語
-（固有 ID・関数名・特殊用語）だけを GREP する。一般語を GREP するとほぼ全 chunk に一致して候補が
-膨らむだけのため。また、`all` / `rerank` は emb と lex の各 `top_n` 件と GREP の全件を合算して返し、
-**返却件数は `top_n` を超える**（合算後に切ると、1 文書が他の文書を押し出して取りこぼすため）。
+`all` / `rerank` は、次のように候補を集めて合算する（仕組みの全体は「検索の仕組み」を参照）。
+
+- emb と lex は、それぞれ「チャンクの上位 `top_n` 件」と「文書の順位が上位 `top_n` 件に入る文書の最良のチャンク」を集める。
+- GREP は、質問から検出した特殊な語（ID・ファイル名・識別子）と、呼び出し側が `literals` に追加した語に一致したチャンクを、全件集める。一般語は自動では GREP しない（ほぼ全チャンクに一致して、候補があふれるため）。
+- 合算後は切らないので、**返却件数は `top_n` を超える**（合算後に切ると、1 文書が他の文書を押し出して取りこぼすため）。
 
 ### `upsert_documents` の 3 経路
 
@@ -275,6 +339,14 @@ claude mcp add --transport http -s user doc-db http://localhost:58080/mcp
 
 `local_path` は絶対パスのみ、`..` 要素を含むパスを reject、シンボリックリンク解決後の
 実パスも再検証、10MB 上限、regular file 限定。
+
+**`local_path` で登録した文書は、本文を DB にコピーしません**。DB に持つのは、ベクトル・見出し階層パス・
+チャンクのハッシュ・実ファイルの場所だけで、検索のたびに実ファイルを読んで本文を取り出します
+（`content` / `url` で登録した文書は、実ファイルが無いので、本文を DB に持ちます）。
+ブランチを切り替えても、同じ内容のファイルは Embedding を再計算しません。
+実ファイルが消えた・登録後に変わった文書は、検索結果から外れ、`warnings` に
+`original unavailable, skipped: ...` が出ます。再同期（doc-link が行う）で直ります。
+旧版で登録した文書は、そのまま検索できます（実ファイルの場所を持つ形にするには、`delete_series` してから同期し直します）。
 
 ### series による多バージョン管理
 
@@ -323,8 +395,8 @@ branch cleanup は `delete_series` (v0.1.9+) または SKILL `/delete-db-series 
 `upsert_documents` は追加専用のため、クライアント側で削除されたファイルには追従できない。
 `sync_documents` に **完全な現在のファイル一覧** を渡すと、一覧に無い既存 path が series
 から即時に切り離され、当該 series 指定の検索から直ちに消える。切り離しで orphan になった
-record は物理削除予約として記録され、保持期間（`trash.retention_days`、デフォルト 3 日）
-経過後に起動時スイープまたは `internal/trash.Worker` の定期実行で物理削除される（それまでは
+record は物理削除予約として記録され、保持期間（`trash.retention_days`。設定例は 3 日）
+経過後に起動時スイープまたは自動最終処分ワーカーの定期実行で物理削除される（それまでは
 同一内容の再 sync で Embedding 再計算なしに復元できる = 自己修復）。branch 削除の検知時は
 `schedule_delete_series` で series 全体を予約できる（即時削除しない・再 sync で取り消し可能）。
 
@@ -380,6 +452,9 @@ doc-db は「クライアント側が自分の文書一覧を管理し、サー�
 make build                 # Rust 版のバイナリビルド
 make test                  # Rust 版の単体・MCP 統合テスト（Python 3 が必要）
 make test-go               # 移植前の Go 版の比較用テスト
+make test-scripts          # scripts/ の回帰テスト（doc_db_server.sh、spec_test_matrix.py）
+make spec-matrix           # 要件・設計とテストの対応表を生成して DES-001 §11.1 に書く（書いたあとに dprint fmt）
+make spec-matrix-check     # 対応表が最新かを確かめる（テストのコメントに書いた要件 ID から生成）
 cargo audit --deny unsound --deny yanked
 make verify-version        # VERSION / CHANGELOG / .version-config.yaml / Formula tag 整合性
 make verify-tag            # main の第1親履歴、タグ時点の VERSION / Formula、固定 SHA を検証

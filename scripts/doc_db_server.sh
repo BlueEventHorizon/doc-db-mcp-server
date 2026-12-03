@@ -1,0 +1,273 @@
+#!/usr/bin/env bash
+# doc-db サーバー（macOS の LaunchAgent）の状態確認・停止・起動・再起動。
+#
+# 使い方: scripts/doc_db_server.sh <status|stop|start|restart> [--dry-run]
+#   status   動いているすべての doc-db プロセスと、インストール済みのバージョンを表示する
+#   stop     LaunchAgent の登録を外して止める（KeepAlive により kill だけでは再起動されてしまうため）
+#   start    LaunchAgent を登録して起動する
+#   restart  止めて起動し直す（brew upgrade の後に、新しいバイナリで動かすために使う）
+#   --dry-run  launchctl を実行せず、実行するコマンドだけを表示する
+#
+# LaunchAgent の決め方（上から順に採用する）:
+#   1. 環境変数 DOCDB_LAUNCH_LABEL（plist は DOCDB_LAUNCH_PLIST、なければ <LaunchAgents>/<ラベル>.plist）
+#   2. 環境変数 DOCDB_LAUNCH_PLIST だけ（ラベルは plist の Label から）
+#   3. ~/Library/LaunchAgents の plist のうち、ProgramArguments[0] が doc-db のもの（1 件のときだけ。複数なら候補を表示して止まる）
+#   4. 見つからなければ com.local.doc-db（docs/doc-db-mac-autostart.md の例の名前）
+#
+# 環境変数:
+#   DOCDB_LAUNCH_LABEL  LaunchAgent のラベル
+#   DOCDB_LAUNCH_PLIST  plist のパス
+#   DOCDB_LAUNCH_DIR    plist を探すディレクトリ（既定: ~/Library/LaunchAgents）
+#   DOCDB_BIN           インストール済みの doc-db（既定: /opt/homebrew/bin/doc-db）
+#
+# plist には API キーが含まれるため、この script は plist の Label と ProgramArguments[0] の 2 つのキーだけを
+# plutil で取り出す（EnvironmentVariables など、他のキーは読まない）。
+# LaunchAgent が管理していない doc-db プロセスは、表示するだけで止めない（止める場合は kill <PID>）。
+
+set -Eeuo pipefail
+# 想定外の失敗を、黙って終了させない（どの行で失敗したかを必ず表示する）。
+trap 'echo "エラー: scripts/doc_db_server.sh の ${LINENO} 行目で失敗しました（終了コード $?）" >&2' ERR
+
+DEFAULT_LABEL="com.local.doc-db"
+LAUNCH_DIR="${DOCDB_LAUNCH_DIR:-$HOME/Library/LaunchAgents}"
+BIN="${DOCDB_BIN:-/opt/homebrew/bin/doc-db}"
+LABEL=""
+PLIST=""
+DETECTED=0
+AMBIGUOUS=0
+CANDIDATES=""  # 検出した plist のパス（改行区切り。bash 3.2 でも動くよう、配列は使わない）
+DOMAIN="gui/$(id -u)"
+DRY_RUN=0
+
+usage() {
+	sed -n '2,/^[^#]/{/^#/p;}' "$0" | sed 's/^# \{0,1\}//'
+}
+
+# plist から 1 つのキーの値だけを取り出す（API キーを含む EnvironmentVariables などは読まない）。
+plist_key() {
+	plutil -extract "$2" raw -o - "$1" 2>/dev/null || true
+}
+
+# 操作する LaunchAgent（LABEL と PLIST）を決める。決め方は、ファイル先頭のコメントを参照。
+resolve_agent() {
+	if [[ -n ${DOCDB_LAUNCH_LABEL:-} ]]; then
+		LABEL="$DOCDB_LAUNCH_LABEL"
+		PLIST="${DOCDB_LAUNCH_PLIST:-$LAUNCH_DIR/$LABEL.plist}"
+		return 0
+	fi
+	if [[ -n ${DOCDB_LAUNCH_PLIST:-} ]]; then
+		PLIST="$DOCDB_LAUNCH_PLIST"
+		LABEL="$(plist_key "$PLIST" Label)"
+		[[ -n $LABEL ]] || LABEL="$DEFAULT_LABEL"
+		return 0
+	fi
+	local count=0 f first=""
+	if command -v plutil >/dev/null 2>&1; then
+		for f in "$LAUNCH_DIR"/*.plist; do
+			if [[ -f $f && "$(basename "$(plist_key "$f" ProgramArguments.0)")" == "$(basename "$BIN")" ]]; then
+				count=$((count + 1))
+				CANDIDATES="${CANDIDATES}${f}"$'\n'
+				[[ -n $first ]] || first="$f"
+			fi
+		done
+	fi
+	if [[ $count -eq 1 ]]; then
+		PLIST="$first"
+		LABEL="$(plist_key "$PLIST" Label)"
+		[[ -n $LABEL ]] || LABEL="$DEFAULT_LABEL"
+		DETECTED=1
+		return 0
+	fi
+	LABEL="$DEFAULT_LABEL"
+	PLIST="$LAUNCH_DIR/$LABEL.plist"
+	if [[ $count -gt 1 ]]; then
+		AMBIGUOUS=1
+	fi
+}
+
+# 検出した LaunchAgent と、複数候補の警告を表示する。status 以外で複数候補なら止まる。
+report_agent() {
+	if [[ $DETECTED -eq 1 ]]; then
+		echo "検出した LaunchAgent: ${LABEL}（${PLIST}）"
+	fi
+	if [[ $AMBIGUOUS -eq 1 ]]; then
+		echo "警告: doc-db の LaunchAgent が複数あります。DOCDB_LAUNCH_LABEL（または DOCDB_LAUNCH_PLIST）で指定してください:" >&2
+		printf '%s' "$CANDIDATES" | while IFS= read -r line; do
+			[[ -z $line ]] || echo "  $line" >&2
+		done
+		[[ $1 == status ]] || exit 1
+	fi
+}
+
+# plist がなければ、原因に気付けるように、候補と指定方法を表示して止まる。
+need_plist() {
+	[[ -f $PLIST ]] && return 0
+	echo "エラー: plist がありません: ${PLIST}" >&2
+	local found
+	found="$(ls "$LAUNCH_DIR" 2>/dev/null | grep -i 'doc-db' || true)"
+	if [[ -n $found ]]; then
+		echo "  ${LAUNCH_DIR} にある、doc-db らしいファイル:" >&2
+		printf '%s\n' "$found" | while IFS= read -r line; do
+			echo "    $line" >&2
+		done
+	fi
+	echo "  別のラベルで登録している場合は、DOCDB_LAUNCH_LABEL（または DOCDB_LAUNCH_PLIST）で指定してください（docs/doc-db-mac-autostart.md を参照）" >&2
+	exit 1
+}
+
+run() {
+	if [[ $DRY_RUN -eq 1 ]]; then
+		echo "[dry-run] $*"
+	else
+		"$@"
+	fi
+}
+
+# LaunchAgent が登録されているか（launchctl print が成功するか）。
+registered() {
+	launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1
+}
+
+# 設定ファイルの待受ポートを返す（--show-config は API キーを表示しない）。
+configured_port() {
+	[[ -x $BIN ]] || return 0
+	"$BIN" --show-config 2>/dev/null | sed -n 's/^server\.port:[[:space:]]*//p' | head -n 1 || true
+}
+
+# 待受中の doc-db プロセスを "PID<TAB>ポート" で列挙する。
+listening() {
+	lsof -nP -iTCP -sTCP:LISTEN 2>/dev/null | awk 'tolower($1) ~ /^doc-db|^docdb/ { n = split($9, a, ":"); print $2 "\t" a[n] }' | sort -u || true
+}
+
+cmd_status() {
+	local port
+	port="$(configured_port)"
+	if [[ -x $BIN ]]; then
+		echo "インストール済み: $BIN (バージョン $("$BIN" --version 2>/dev/null || echo 不明))"
+	else
+		echo "インストール済み: $BIN が見つかりません"
+	fi
+	echo "設定のポート: ${port:-不明}"
+	if registered; then
+		echo "LaunchAgent: $LABEL は登録されています"
+	else
+		echo "LaunchAgent: $LABEL は登録されていません（plist: ${PLIST}）"
+	fi
+	local found=0 pid p
+	while IFS=$'\t' read -r pid p; do
+		[[ -n $pid ]] || continue
+		found=1
+		local started cmd note=""
+		started="$(LC_ALL=C ps -o lstart= -p "$pid" 2>/dev/null | sed 's/^ *//')"
+		cmd="$(ps -o command= -p "$pid" 2>/dev/null)"
+		if [[ $cmd == "$BIN" && $p == "$port" ]]; then
+			# BIN（シンボリックリンク）自身の更新時刻 = brew upgrade で入れ替えた時刻。起動より新しければ古い版のまま。
+			local started_at installed_at
+			started_at="$(LC_ALL=C date -j -f '%a %b %e %T %Y' "$started" +%s 2>/dev/null || echo 0)"
+			installed_at="$(stat -f %m "$BIN" 2>/dev/null || echo 0)"
+			if [[ $started_at -gt 0 && $installed_at -gt $started_at ]]; then
+				note="  ← 起動後にインストールが更新されています。古い版のままです（restart が必要）"
+			fi
+		else
+			note="  ← 管理外の可能性（設定のポート・実行ファイルと異なる。止めるなら kill ${pid}）"
+		fi
+		echo "プロセス: PID $pid / ポート $p / 起動 $started / $cmd$note"
+	done < <(listening)
+	[[ $found -eq 1 ]] || echo "プロセス: 待受中の doc-db はありません"
+}
+
+# ポートで待受中のプロセスの PID を返す（なければ空）。
+# 待受がないと lsof は終了コード 1 を返す。再起動の最中は待受が一瞬なくなるので、失敗扱いにしない
+# （set -e と pipefail のもとで、黙って script が終了する不具合になっていた）。
+pid_on_port() {
+	lsof -nP -t -iTCP:"$1" -sTCP:LISTEN 2>/dev/null | head -n 1 || true
+}
+
+# ポートの待受を待つ。old_pid を渡すと、それとは別のプロセスが待受するまで待つ（再起動の確認）。
+wait_listening() {
+	local port="$1" old_pid="${2:-}" i pid
+	[[ $DRY_RUN -eq 1 ]] && return 0
+	for i in $(seq 1 50); do
+		pid="$(pid_on_port "$port")"
+		if [[ -n $pid && $pid != "$old_pid" ]]; then
+			echo "OK: ポート $port で待受中です（PID ${pid}）"
+			return 0
+		fi
+		sleep 0.2
+	done
+	echo "エラー: 10 秒待ってもポート $port で待受が始まりません。ログ: make show-log" >&2
+	return 1
+}
+
+cmd_stop() {
+	if registered; then
+		run launchctl bootout "$DOMAIN/$LABEL"
+		[[ $DRY_RUN -eq 1 ]] || echo "停止: $LABEL の登録を外しました"
+		return 0
+	fi
+	# 未登録でも、設定のポートで doc-db が動いていれば、別のラベルで登録されている可能性がある。
+	# 「何もしません」と成功に見せず、止まっていないことを知らせて失敗にする。
+	local port pid=""
+	port="$(configured_port)"
+	[[ -z $port ]] || pid="$(pid_on_port "$port")"
+	if [[ -n $pid ]]; then
+		echo "警告: $LABEL は登録されていませんが、ポート $port で doc-db が動いています（PID ${pid}）。止めていません。" >&2
+		echo "  別のラベルで登録されている可能性があります。make server-status で確認し、DOCDB_LAUNCH_LABEL で指定してください" >&2
+		exit 1
+	fi
+	echo "停止: $LABEL は登録されておらず、動いている doc-db もありません（何もしません）"
+}
+
+cmd_start() {
+	need_plist
+	if registered; then
+		echo "起動: $LABEL はすでに登録されています。再起動するなら restart を使ってください"
+		return 0
+	fi
+	run launchctl bootstrap "$DOMAIN" "$PLIST"
+	wait_listening "$(configured_port)"
+}
+
+cmd_restart() {
+	need_plist
+	local port old_pid
+	port="$(configured_port)"
+	old_pid="$(pid_on_port "$port")"
+	if registered; then
+		# kickstart -k: 動いているプロセスを止めて、すぐ起動し直す（plist は読み直されない）。
+		run launchctl kickstart -k "$DOMAIN/$LABEL"
+	else
+		run launchctl bootstrap "$DOMAIN" "$PLIST"
+	fi
+	wait_listening "$port" "$old_pid"
+}
+
+main() {
+	local action="${1:-}"
+	shift || true
+	for arg in "$@"; do
+		case "$arg" in
+		--dry-run) DRY_RUN=1 ;;
+		*) echo "不明な引数: $arg" >&2; usage >&2; exit 2 ;;
+		esac
+	done
+	case "$action" in
+	status | stop | start | restart)
+		resolve_agent
+		report_agent "$action"
+		;;
+	esac
+	case "$action" in
+	status) cmd_status ;;
+	stop) cmd_stop ;;
+	start) cmd_start ;;
+	restart) cmd_restart ;;
+	-h | --help | help) usage ;;
+	*) usage >&2; exit 2 ;;
+	esac
+}
+
+# source されたとき（テスト）は実行しない。
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+	main "$@"
+fi

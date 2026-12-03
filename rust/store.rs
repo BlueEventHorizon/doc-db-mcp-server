@@ -35,11 +35,18 @@ pub struct Index {
 }
 
 pub struct Chunk {
-    pub path: String,
+    pub file_id: String,
     pub heading_path: String,
+    /// 本文。`local_path` から登録した文書では、DB に持たないため、読み出し直後は空で、`original::hydrate` が埋める。
     pub text: String,
     pub vector: Vec<f32>,
     pub series_keys: Option<Arc<[String]>>,
+    pub record_id: i64,
+    /// 実ファイルの場所。`Some` なら本文は実ファイルから復元する（SRC-01）。
+    pub local_path: Option<Arc<str>>,
+    pub index: usize,
+    /// チャンク本文の SHA-256（SRC-03）。旧版で登録したチャンクには無い。
+    pub hash: Option<String>,
 }
 
 pub enum KeyState {
@@ -51,7 +58,7 @@ pub enum KeyState {
 pub struct Pending {
     pub key: String,
     pub series: String,
-    pub path: String,
+    pub file_id: String,
     pub marked_at: String,
 }
 
@@ -79,6 +86,33 @@ impl Store {
         )?;
         if !has_trashed_column {
             tx.execute("ALTER TABLE keys ADD COLUMN trashed_at TEXT", [])?;
+        }
+        // SRC-01 / SRC-03: 実ファイルの場所と、チャンク本文のハッシュ。既存の DB にも起動時に追加する。
+        for (table, column) in [("records", "local_path"), ("chunks", "chunk_hash")] {
+            let exists: bool = tx.query_row(
+                &format!("SELECT EXISTS(SELECT 1 FROM pragma_table_info('{table}') WHERE name='{column}')"),
+                [],
+                |row| row.get(0),
+            )?;
+            if !exists {
+                tx.execute(&format!("ALTER TABLE {table} ADD COLUMN {column} TEXT"), [])?;
+            }
+        }
+        // FID-01: 文書の識別子の列名を `path` から `file_id` に変える。既存の DB も、起動時に一度だけ変える。
+        for table in ["records", "pending_deletions"] {
+            let renamed: bool = tx.query_row(
+                &format!(
+                    "SELECT EXISTS(SELECT 1 FROM pragma_table_info('{table}') WHERE name='path')"
+                ),
+                [],
+                |row| row.get(0),
+            )?;
+            if renamed {
+                tx.execute(
+                    &format!("ALTER TABLE {table} RENAME COLUMN path TO file_id"),
+                    [],
+                )?;
+            }
         }
         let invalid_dim: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM embeddings WHERE dim != ?1 OR length(vector) != dim * 4)",
@@ -181,11 +215,11 @@ fn require_writable(db: &Connection, key: &str) -> Result<()> {
     Ok(())
 }
 
-fn record_id(db: &Connection, key: &str, path: &str, hash: &str) -> Result<Option<i64>> {
+fn record_id(db: &Connection, key: &str, file_id: &str, hash: &str) -> Result<Option<i64>> {
     Ok(db
         .query_row(
-            "SELECT id FROM records WHERE key=?1 AND path=?2 AND content_hash=?3",
-            params![key, path, hash],
+            "SELECT id FROM records WHERE key=?1 AND file_id=?2 AND content_hash=?3",
+            params![key, file_id, hash],
             |row| row.get(0),
         )
         .optional()?)
@@ -196,7 +230,10 @@ pub struct MissingChunk {
     pub id: i64,
     pub index: usize,
     pub heading_path: String,
+    /// 実ファイルから登録したチャンクでは空（本文は DB に無い）。
     pub text: String,
+    /// チャンク本文の SHA-256。旧版で登録したチャンクには無い。
+    pub hash: Option<String>,
 }
 
 /// 同一 KEY・パス・内容ハッシュの record の状態。
@@ -218,18 +255,28 @@ pub fn reuse(
     db: &mut Connection,
     key: &str,
     series: &str,
-    path: &str,
+    file_id: &str,
     hash: &str,
+    local_path: Option<&str>,
 ) -> Result<Reuse> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     require_writable(&tx, key)?;
-    let Some(id) = record_id(&tx, key, path, hash)? else {
+    let Some(id) = record_id(&tx, key, file_id, hash)? else {
         return Ok(Reuse::New);
     };
-    attach(&tx, key, series, path, id)?;
+    // SRC-01: 既存の record が実ファイルを指しているときは、`local_path` から来た登録で、実ファイルの場所を最新にする
+    // （同じ内容のファイルは、どの場所にあっても同じ本文である）。
+    // 旧版で登録した record（場所を持たず、本文を DB に持つ）は、そのまま再利用する（DIF-02。Embedding を再計算しない）。
+    if let Some(local_path) = local_path {
+        tx.execute(
+            "UPDATE records SET local_path=?2 WHERE id=?1 AND local_path IS NOT NULL",
+            params![id, local_path],
+        )?;
+    }
+    attach(&tx, key, series, file_id, id)?;
     let missing = {
         let mut stmt = tx.prepare_cached(
-            "SELECT c.id,c.chunk_index,c.heading_path,c.text FROM chunks c
+            "SELECT c.id,c.chunk_index,c.heading_path,c.text,c.chunk_hash FROM chunks c
              WHERE c.record_id=?1 AND NOT EXISTS (SELECT 1 FROM embeddings e WHERE e.chunk_id=c.id)
              ORDER BY c.chunk_index",
         )?;
@@ -239,15 +286,17 @@ pub fn reuse(
                 row.get::<_, i64>(1)?,
                 row.get::<_, String>(2)?,
                 row.get::<_, String>(3)?,
+                row.get::<_, Option<String>>(4)?,
             ))
         })?
         .map(|row| {
-            let (id, index, heading_path, text) = row?;
+            let (id, index, heading_path, text, hash) = row?;
             Ok(MissingChunk {
                 id,
                 index: usize::try_from(index)?,
                 heading_path,
                 text,
+                hash,
             })
         })
         .collect::<Result<Vec<_>>>()?
@@ -304,35 +353,61 @@ pub fn fill_vectors(
     Ok(())
 }
 
+/// 登録する文書（record）の識別と、実ファイルの場所。
+pub struct Document<'a> {
+    pub key: &'a str,
+    pub series: &'a str,
+    pub file_id: &'a str,
+    pub hash: &'a str,
+    /// 実ファイルの場所。`Some` なら、本文を DB に持たない（SRC-01）。
+    pub local_path: Option<&'a str>,
+}
+
 pub fn save(
     db: &mut Connection,
-    key: &str,
-    series: &str,
-    path: &str,
-    hash: &str,
+    document: &Document<'_>,
     chunks: Vec<chunker::Chunk>,
     vectors: Vec<Option<Vec<f32>>>,
 ) -> Result<()> {
+    let Document {
+        key,
+        series,
+        file_id,
+        hash,
+        local_path,
+    } = *document;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     require_writable(&tx, key)?;
     let timestamp = now();
     let id: i64 = tx.query_row(
-        "INSERT INTO records (key,path,content_hash,created_at,updated_at) VALUES (?1,?2,?3,?4,?4)
-         ON CONFLICT (key,path,content_hash) DO UPDATE SET updated_at=excluded.updated_at
+        "INSERT INTO records (key,file_id,content_hash,created_at,updated_at,local_path) VALUES (?1,?2,?3,?4,?4,?5)
+         ON CONFLICT (key,file_id,content_hash) DO UPDATE SET updated_at=excluded.updated_at,local_path=excluded.local_path
          RETURNING id",
-        params![key, path, hash, timestamp],
+        params![key, file_id, hash, timestamp, local_path],
         |row| row.get(0),
     )?;
     tx.execute("DELETE FROM chunks WHERE record_id=?1", [id])?;
     {
+        // SRC-01: 実ファイルから登録する文書は、本文を DB に持たない（text は空）。ハッシュだけを持つ（SRC-03）。
         let mut insert_chunk = tx.prepare_cached(
-            "INSERT INTO chunks (record_id,chunk_index,heading_path,text) VALUES (?1,?2,?3,?4) RETURNING id"
+            "INSERT INTO chunks (record_id,chunk_index,heading_path,text,chunk_hash) VALUES (?1,?2,?3,?4,?5) RETURNING id"
         )?;
         let mut insert_vector =
             tx.prepare_cached("INSERT INTO embeddings (chunk_id,vector,dim) VALUES (?1,?2,?3)")?;
         for (index, (chunk, vector)) in chunks.into_iter().zip(vectors).enumerate() {
+            let stored_text = if local_path.is_some() {
+                ""
+            } else {
+                &chunk.text
+            };
             let chunk_id: i64 = insert_chunk.query_row(
-                params![id, i64::try_from(index)?, chunk.heading_path, chunk.text],
+                params![
+                    id,
+                    i64::try_from(index)?,
+                    chunk.heading_path,
+                    stored_text,
+                    chunker::sha256_hex(&chunk.text)
+                ],
                 |row| row.get(0),
             )?;
             if let Some(vector) = vector {
@@ -349,40 +424,40 @@ pub fn save(
          ON CONFLICT(key) DO UPDATE SET last_updated_at=excluded.last_updated_at",
         params![key, timestamp],
     )?;
-    attach(&tx, key, series, path, id)?;
+    attach(&tx, key, series, file_id, id)?;
     tx.commit()?;
     Ok(())
 }
 
-fn attach(tx: &Transaction<'_>, key: &str, series: &str, path: &str, id: i64) -> Result<()> {
+fn attach(tx: &Transaction<'_>, key: &str, series: &str, file_id: &str, id: i64) -> Result<()> {
     tx.execute(
         "INSERT OR IGNORE INTO series_keys (record_id,series) VALUES (?1,?2)",
         params![id, series],
     )?;
     tx.execute(
         "DELETE FROM series_keys WHERE series=?3 AND record_id IN
-         (SELECT id FROM records WHERE key=?1 AND path=?2 AND id!=?4)",
-        params![key, path, series, id],
+         (SELECT id FROM records WHERE key=?1 AND file_id=?2 AND id!=?4)",
+        params![key, file_id, series, id],
     )?;
-    delete_orphans(tx, key, path)?;
+    delete_orphans(tx, key, file_id)?;
     tx.execute(
-        "DELETE FROM pending_deletions WHERE key=?1 AND path=?2 AND series=?3",
-        params![key, path, series],
+        "DELETE FROM pending_deletions WHERE key=?1 AND file_id=?2 AND series=?3",
+        params![key, file_id, series],
     )?;
     update_count(tx, key)
 }
 
-fn delete_orphans(db: &Connection, key: &str, path: &str) -> Result<usize> {
+fn delete_orphans(db: &Connection, key: &str, file_id: &str) -> Result<usize> {
     Ok(db.execute(
-        "DELETE FROM records WHERE key=?1 AND path=?2 AND NOT EXISTS
+        "DELETE FROM records WHERE key=?1 AND file_id=?2 AND NOT EXISTS
          (SELECT 1 FROM series_keys WHERE record_id=records.id)",
-        params![key, path],
+        params![key, file_id],
     )?)
 }
 
 fn update_count(db: &Connection, key: &str) -> Result<()> {
     db.execute(
-        "UPDATE keys SET doc_count=(SELECT COUNT(DISTINCT path) FROM records WHERE key=?1) WHERE key=?1",
+        "UPDATE keys SET doc_count=(SELECT COUNT(DISTINCT file_id) FROM records WHERE key=?1) WHERE key=?1",
         [key],
     )?;
     Ok(())
@@ -396,13 +471,36 @@ pub fn touch(db: &Connection, key: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn chunks(
+/// `query` が 1 回の読み取りで得る、KEY の状態と検索対象のチャンク（QRY-LCK-01、設計 §4.6）。
+pub enum QueryChunks {
+    Missing,
+    Trashed,
+    Active(Vec<Chunk>),
+}
+
+/// KEY の状態の判定と、検索対象のチャンクの取得を、同じ読み取りトランザクション（WAL のスナップショット）で行う。
+/// 判定から取得までの間に、KEY のゴミ箱投入や最終処分が割り込んでも、判定とチャンクが食い違わない。
+/// KEY ロックを取らずに済ませるための前提である。ゴミ箱の KEY のチャンクは読まない。
+pub fn query_chunks(
     db: &mut Connection,
     key: &str,
     series: &str,
     with_vectors: bool,
-) -> Result<Vec<Chunk>> {
+) -> Result<QueryChunks> {
     let tx = db.transaction()?;
+    Ok(match state(&tx, key)? {
+        KeyState::Missing => QueryChunks::Missing,
+        KeyState::Trashed => QueryChunks::Trashed,
+        KeyState::Active => QueryChunks::Active(read_chunks(&tx, key, series, with_vectors)?),
+    })
+}
+
+fn read_chunks(
+    tx: &rusqlite::Transaction,
+    key: &str,
+    series: &str,
+    with_vectors: bool,
+) -> Result<Vec<Chunk>> {
     let mut series_by_record: HashMap<i64, Vec<String>> = HashMap::new();
     {
         let mut stmt = tx.prepare_cached(
@@ -419,25 +517,39 @@ pub fn chunks(
         .map(|(id, series)| (id, series.into()))
         .collect();
     let mut stmt = tx.prepare_cached(
-        "SELECT r.id,r.path,c.heading_path,c.text,e.vector FROM records r JOIN chunks c ON c.record_id=r.id
+        "SELECT r.id,r.file_id,c.heading_path,c.text,e.vector,r.local_path,c.chunk_index,c.chunk_hash
+         FROM records r JOIN chunks c ON c.record_id=r.id
          LEFT JOIN embeddings e ON e.chunk_id=c.id AND ?3
          WHERE r.key=?1 AND (?2='' OR EXISTS (SELECT 1 FROM series_keys s WHERE s.record_id=r.id AND s.series=?2))
          ORDER BY c.id"
     )?;
     let mut rows = stmt.query(params![key, series, with_vectors])?;
     let mut chunks = Vec::new();
+    let mut locations: HashMap<i64, Option<Arc<str>>> = HashMap::new();
     while let Some(row) = rows.next()? {
         let id = row.get::<_, i64>(0)?;
         let blob: Option<Vec<u8>> = row.get(4)?;
         let vector = blob.unwrap_or_default();
         let (words, remainder) = vector.as_chunks::<4>();
         ensure!(remainder.is_empty(), "Embedding BLOB の長さが不正です");
+        let local_path = match locations.get(&id) {
+            Some(shared) => shared.clone(),
+            None => {
+                let shared = row.get::<_, Option<String>>(5)?.map(Arc::<str>::from);
+                locations.insert(id, shared.clone());
+                shared
+            }
+        };
         chunks.push(Chunk {
-            path: row.get(1)?,
+            file_id: row.get(1)?,
             heading_path: row.get(2)?,
             text: row.get(3)?,
             vector: words.iter().copied().map(f32::from_le_bytes).collect(),
             series_keys: shared.get(&id).cloned(),
+            record_id: id,
+            local_path,
+            index: usize::try_from(row.get::<_, i64>(6)?)?,
+            hash: row.get(7)?,
         });
     }
     Ok(chunks)
@@ -477,34 +589,37 @@ pub fn indexes(db: &mut Connection) -> Result<Vec<Index>> {
     Ok(indexes)
 }
 
-pub fn delete_paths(
+pub fn delete_file_ids(
     db: &mut Connection,
     key: &str,
     series: &str,
-    paths: &[String],
+    file_ids: &[String],
 ) -> Result<(usize, Vec<String>)> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     require_writable(&tx, key)?;
     let mut present = Vec::new();
     let mut missing = Vec::new();
-    for path in paths {
+    for file_id in file_ids {
+        // DEL-02: 存在判定は series 単位。指定の series に紐づく record が無い file_id は、
+        // 別の series にだけ存在していても、存在しない file_id として扱う。
         let exists: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM records WHERE key=?1 AND path=?2)",
-            params![key, path],
+            "SELECT EXISTS(SELECT 1 FROM records r JOIN series_keys s ON s.record_id=r.id
+             WHERE r.key=?1 AND r.file_id=?2 AND s.series=?3)",
+            params![key, file_id, series],
             |row| row.get(0),
         )?;
         if !exists {
-            missing.push(path.clone());
+            missing.push(file_id.clone());
         } else {
-            present.push(path);
+            present.push(file_id);
         }
     }
-    for path in &present {
+    for file_id in &present {
         tx.execute(
-            "DELETE FROM series_keys WHERE series=?3 AND record_id IN (SELECT id FROM records WHERE key=?1 AND path=?2)",
-            params![key, path, series],
+            "DELETE FROM series_keys WHERE series=?3 AND record_id IN (SELECT id FROM records WHERE key=?1 AND file_id=?2)",
+            params![key, file_id, series],
         )?;
-        delete_orphans(&tx, key, path)?;
+        delete_orphans(&tx, key, file_id)?;
     }
     update_count(&tx, key)?;
     tx.commit()?;
@@ -523,7 +638,7 @@ fn delete_series_tx(tx: &Transaction<'_>, key: &str, series: &str) -> Result<(us
         params![key, series],
     )?;
     tx.execute(
-        "DELETE FROM pending_deletions WHERE key=?1 AND series=?2 AND path=''",
+        "DELETE FROM pending_deletions WHERE key=?1 AND series=?2 AND file_id=''",
         params![key, series],
     )?;
     update_count(tx, key)?;
@@ -541,12 +656,12 @@ pub fn delete_series(db: &mut Connection, key: &str, series: &str) -> Result<(us
 pub fn schedule(db: &Connection, key: &str, series: &str) -> Result<bool> {
     require_writable(db, key)?;
     Ok(db.execute(
-        "INSERT INTO pending_deletions (key,series,path,marked_at) VALUES (?1,?2,'',?3) ON CONFLICT DO NOTHING",
+        "INSERT INTO pending_deletions (key,series,file_id,marked_at) VALUES (?1,?2,'',?3) ON CONFLICT DO NOTHING",
         params![key, series, now()],
     )? == 0)
 }
 
-pub fn sync_paths(
+pub fn sync_file_ids(
     db: &mut Connection,
     key: &str,
     series: &str,
@@ -556,33 +671,33 @@ pub fn sync_paths(
     require_writable(&tx, key)?;
     let current = {
         let mut stmt = tx.prepare_cached(
-            "SELECT DISTINCT r.path FROM records r JOIN series_keys s ON s.record_id=r.id WHERE r.key=?1 AND s.series=?2"
+            "SELECT DISTINCT r.file_id FROM records r JOIN series_keys s ON s.record_id=r.id WHERE r.key=?1 AND s.series=?2"
         )?;
         stmt.query_map(params![key, series], |row| row.get::<_, String>(0))?
             .collect::<rusqlite::Result<Vec<_>>>()?
     };
     let mut marked = 0;
-    for path in current.iter().filter(|path| !desired.contains(*path)) {
+    for file_id in current.iter().filter(|file_id| !desired.contains(*file_id)) {
         tx.execute(
-            "DELETE FROM series_keys WHERE series=?3 AND record_id IN (SELECT id FROM records WHERE key=?1 AND path=?2)",
-            params![key, path, series],
+            "DELETE FROM series_keys WHERE series=?3 AND record_id IN (SELECT id FROM records WHERE key=?1 AND file_id=?2)",
+            params![key, file_id, series],
         )?;
         let orphaned: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM records r WHERE r.key=?1 AND r.path=?2
+            "SELECT EXISTS(SELECT 1 FROM records r WHERE r.key=?1 AND r.file_id=?2
              AND NOT EXISTS (SELECT 1 FROM series_keys WHERE record_id=r.id))",
-            params![key, path],
+            params![key, file_id],
             |row| row.get(0),
         )?;
         if orphaned {
             tx.execute(
-                "INSERT INTO pending_deletions (key,series,path,marked_at) VALUES (?1,?2,?3,?4) ON CONFLICT DO NOTHING",
-                params![key, series, path, now()],
+                "INSERT INTO pending_deletions (key,series,file_id,marked_at) VALUES (?1,?2,?3,?4) ON CONFLICT DO NOTHING",
+                params![key, series, file_id, now()],
             )?;
             marked += 1;
         }
     }
     tx.execute(
-        "DELETE FROM pending_deletions WHERE key=?1 AND series=?2 AND path=''",
+        "DELETE FROM pending_deletions WHERE key=?1 AND series=?2 AND file_id=''",
         params![key, series],
     )?;
     tx.commit()?;
@@ -605,7 +720,8 @@ pub fn set_trash(db: &Connection, key: &str, timestamp: Option<&str>) -> Result<
     )? == 1)
 }
 
-pub fn delete_trashed(db: &mut Connection, key: &str, trashed_at: &str) -> Result<()> {
+/// ゴミ箱の KEY を物理削除する。削除したら true（投入時刻が変わっていて対象外なら false）。
+pub fn delete_trashed(db: &mut Connection, key: &str, trashed_at: &str) -> Result<bool> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let deleted = tx.execute(
         "DELETE FROM keys WHERE key=?1 AND trashed_at=?2",
@@ -616,45 +732,46 @@ pub fn delete_trashed(db: &mut Connection, key: &str, trashed_at: &str) -> Resul
         tx.execute("DELETE FROM pending_deletions WHERE key=?1", [key])?;
     }
     tx.commit()?;
-    Ok(())
+    Ok(deleted != 0)
 }
 
 pub fn pending(db: &Connection) -> Result<Vec<Pending>> {
     let mut stmt = db.prepare_cached(
-        "SELECT key,series,path,marked_at FROM pending_deletions ORDER BY marked_at",
+        "SELECT key,series,file_id,marked_at FROM pending_deletions ORDER BY marked_at",
     )?;
     Ok(stmt
         .query_map([], |row| {
             Ok(Pending {
                 key: row.get(0)?,
                 series: row.get(1)?,
-                path: row.get(2)?,
+                file_id: row.get(2)?,
                 marked_at: row.get(3)?,
             })
         })?
         .collect::<rusqlite::Result<_>>()?)
 }
 
-pub fn sweep_pending(db: &mut Connection, entry: Pending) -> Result<()> {
+/// 削除予約を回収する。回収したら true（予約が解除済み・ゴミ箱の KEY の予約で、対象外なら false）。
+pub fn sweep_pending(db: &mut Connection, entry: Pending) -> Result<bool> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let params = params![entry.key, entry.series, entry.path, entry.marked_at];
+    let params = params![entry.key, entry.series, entry.file_id, entry.marked_at];
     let active: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM pending_deletions p WHERE p.key=?1 AND p.series=?2 AND p.path=?3 AND p.marked_at=?4
+        "SELECT EXISTS(SELECT 1 FROM pending_deletions p WHERE p.key=?1 AND p.series=?2 AND p.file_id=?3 AND p.marked_at=?4
          AND NOT EXISTS (SELECT 1 FROM keys k WHERE k.key=p.key AND k.trashed_at IS NOT NULL))",
         params, |row| row.get(0),
     )?;
     if active {
-        if entry.path.is_empty() {
+        if entry.file_id.is_empty() {
             delete_series_tx(&tx, &entry.key, &entry.series)?;
         } else {
-            delete_orphans(&tx, &entry.key, &entry.path)?;
+            delete_orphans(&tx, &entry.key, &entry.file_id)?;
             update_count(&tx, &entry.key)?;
         }
         tx.execute(
-            "DELETE FROM pending_deletions WHERE key=?1 AND series=?2 AND path=?3 AND marked_at=?4",
+            "DELETE FROM pending_deletions WHERE key=?1 AND series=?2 AND file_id=?3 AND marked_at=?4",
             params,
         )?;
     }
     tx.commit()?;
-    Ok(())
+    Ok(active)
 }

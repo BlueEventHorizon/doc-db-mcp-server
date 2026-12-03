@@ -14,6 +14,7 @@ pub struct Config {
     pub chunker: Chunker,
     pub bm25: Bm25,
     pub fetcher: Fetcher,
+    #[serde(default)]
     pub trash: Trash,
     #[serde(default)]
     pub log: Log,
@@ -52,23 +53,41 @@ pub struct Chunker {
 #[serde(deny_unknown_fields)]
 pub struct Bm25 {
     pub k1: f64,
-    #[serde(default)]
+    /// 文書長の正規化。0〜1。省略時は 0.75（0 は有効な値で、長さの正規化をしない）。
+    #[serde(default = "default_bm25_b")]
     pub b: f64,
+}
+
+fn default_bm25_b() -> f64 {
+    0.75
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Fetcher {
+    /// URL からの文書取得（`url` を指定した登録）を有効にするか（EXT-03）。省略時は無効。
+    #[serde(default)]
+    pub enabled: bool,
     pub timeout_seconds: u64,
     #[serde(default)]
     pub allow_private: bool,
 }
 
+/// ゴミ箱の自動最終処分（TRS-06）。節も各項目も省略でき、省略した項目は既定値になる。
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(default, deny_unknown_fields)]
 pub struct Trash {
     pub retention_days: u32,
     pub interval_seconds: u64,
+}
+
+impl Default for Trash {
+    fn default() -> Self {
+        Self {
+            retention_days: 3,
+            interval_seconds: 3600,
+        }
+    }
 }
 
 #[derive(Default, Deserialize)]
@@ -155,11 +174,52 @@ fn expand_home(path: &str, home: &Path) -> Result<String> {
 mod tests {
     use super::*;
 
+    /// CFG-03: 未知のキーは、最上位にあっても、各節（server・embedding・rerank・chunker・bm25・fetcher・trash・log）
+    /// の中にあっても、起動時にエラーになる。エラーは、そのキー名を示す（利用者が、打ち間違いに気づける）。
+    /// 検出できる破り方: どれかの節の `deny_unknown_fields` を外す（その節の打ち間違いのキーが、黙って無視される）。
     #[test]
-    fn example_and_unknown_fields() {
+    fn example_loads_and_unknown_keys_are_rejected_naming_the_key_in_every_section() {
         let yaml = include_str!("../doc-db.yaml.example");
-        assert!(Config::parse(yaml.as_bytes(), Path::new("/home/docdb")).is_ok());
-        let unknown = format!("{yaml}\nunknown: true\n");
-        assert!(Config::parse(unknown.as_bytes(), Path::new("/home/docdb")).is_err());
+        let root = Path::new("/home/docdb");
+        assert!(Config::parse(yaml.as_bytes(), root).is_ok());
+
+        let error = Config::parse(format!("{yaml}\nzzz_unknown: true\n").as_bytes(), root)
+            .err()
+            .expect("最上位の未知のキーが受理された");
+        assert!(format!("{error:#}").contains("zzz_unknown"), "{error:#}");
+
+        for section in [
+            "server",
+            "embedding",
+            "rerank",
+            "chunker",
+            "bm25",
+            "fetcher",
+            "trash",
+            "log",
+        ] {
+            let header = format!("{section}:");
+            let mut inserted = 0;
+            let mutated = yaml
+                .lines()
+                .flat_map(|line| {
+                    if line == header {
+                        inserted += 1;
+                        vec![line, "  zzz_unknown: 1"]
+                    } else {
+                        vec![line]
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            assert_eq!(inserted, 1, "{section} の節が、設定の例に 1 つだけある");
+            let error = Config::parse(mutated.as_bytes(), root)
+                .err()
+                .unwrap_or_else(|| panic!("{section} 節の未知のキーが受理された"));
+            assert!(
+                format!("{error:#}").contains("zzz_unknown"),
+                "{section}: エラーがキー名を示さない: {error:#}"
+            );
+        }
     }
 }

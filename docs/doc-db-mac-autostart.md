@@ -209,6 +209,41 @@ mkdir -p ~/Library/LaunchAgents-disabled
 mv ~/Library/LaunchAgents/com.local.doc-db.plist ~/Library/LaunchAgents-disabled/
 ```
 
+## 6. make で操作する（このリポジトリの作業ディレクトリから）
+
+停止・起動・再起動は、`make` からも実行できます（`scripts/doc_db_server.sh`）。**`make` と `scripts/` は Homebrew では配布されないため、このリポジトリを clone している場合だけ使えます。** clone していない場合は、「4. 設定を変更した場合」の `launchctl` を使ってください。
+
+この手順書の `com.local.doc-db` は**例示名**です。別のラベル（例: `com.blueeventhorizon.doc-db`）で登録していても、`make server-*` は、操作する LaunchAgent を次の順で決めます。
+
+1. 環境変数 `DOCDB_LAUNCH_LABEL`（plist は `DOCDB_LAUNCH_PLIST`、なければ `~/Library/LaunchAgents/<ラベル>.plist`）
+2. 環境変数 `DOCDB_LAUNCH_PLIST` だけ（ラベルは、plist の `Label` から）
+3. `~/Library/LaunchAgents` の plist のうち、`ProgramArguments` の先頭が `doc-db` のもの。1 件のときだけ、それを使います。複数あるときは、候補を表示して止まるので、1 か 2 で指定してください
+4. 見つからなければ `com.local.doc-db`
+
+plist から取り出すのは、`Label` と `ProgramArguments` の先頭の 2 つだけです。APIキーを含む `EnvironmentVariables` は、読みません。どの LaunchAgent を使うかは、実行のたびに `検出した LaunchAgent: ...` と表示されます。
+
+自動で見つからない場合（plist を標準でない場所に置いている、など）は、環境変数で指定します。登録済みのラベルは `launchctl list | grep -i doc-db` で確認できます。
+
+```bash
+DOCDB_LAUNCH_LABEL=com.blueeventhorizon.doc-db make server-restart
+```
+
+毎回の指定を省くには、シェルの設定（`~/.zshrc` など）に `export DOCDB_LAUNCH_LABEL=<登録済みのラベル>` を追記します。
+
+```bash
+make server-status    # 動いている doc-db、待受ポート、インストール済みの版を表示
+make server-restart   # 再起動（brew upgrade の後に、新しい版で動かすために使う）
+make server-stop      # 登録を外して止める（kill だけでは KeepAlive で再起動してしまう）
+make server-start     # 登録して起動する
+```
+
+- **`brew upgrade` の後は `make server-restart` が必要です。** 動いているプロセスは、起動した時点のバイナリのままです。`make server-status` は、起動後にインストールが更新されている場合に警告します。
+- **plist（APIキーや環境変数）を変えた場合は、`restart` ではなく `server-stop` → `server-start` を使います。** `restart` は plist を読み直しません（「4. 設定を変更した場合」と同じ扱いです）。
+- `make server-stop` は、ラベルが未登録でも、設定のポートで `doc-db` が動いていれば、警告して失敗（終了コード 1）にします。別のラベルで登録されている可能性があるためです。
+- LaunchAgent が管理していない `doc-db` のプロセス（別のポートや、リポジトリのビルドを直接起動したもの）は、`make server-status` が「管理外」と表示するだけで、止めません。止める場合は、表示された PID に `kill <PID>` を実行します。
+- 停止・再起動すると、接続中のクライアント（Claude Code や doc-link など）は一時的に切れます。
+- 実行せずにコマンドだけ確認するには、`bash scripts/doc_db_server.sh restart --dry-run` のように `--dry-run` を付けます。
+
 ## 起動しない場合の確認点
 
 - `/opt/homebrew/bin/doc-db` をターミナルから直接実行できるか確認します。
