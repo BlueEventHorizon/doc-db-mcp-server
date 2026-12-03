@@ -242,13 +242,34 @@ async fn registering_the_same_content_from_another_location_updates_the_location
         .query_row("SELECT local_path FROM records", [], |row| row.get(0))
         .unwrap();
     assert_eq!(location, second);
+    // SRC-05: 場所は series ごとに持つ。main は first、feat は second を、それぞれ指す。
+    let per_series: Vec<(String, String)> = {
+        let connection = Connection::open(&env.db).unwrap();
+        let mut statement = connection
+            .prepare("SELECT series,local_path FROM series_keys ORDER BY series")
+            .unwrap();
+        statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    assert_eq!(
+        per_series,
+        [
+            ("feat".to_owned(), second.clone()),
+            ("main".to_owned(), first.clone())
+        ]
+    );
 
+    // main のファイルが消えても、feat は、自分のファイルから本文を復元する（main は、自分のファイルが無いので警告する）。
     fs::remove_file(&first).unwrap();
-    for series in ["main", "feat"] {
-        let result = query(&mut env, series, "grep", "branch independent").await;
-        assert_eq!(texts(&result), [content], "{series}: {result}");
-        assert!(warnings(&result).is_empty(), "{series}: {result}");
-    }
+    let feat = query(&mut env, "feat", "grep", "branch independent").await;
+    assert_eq!(texts(&feat), [content], "{feat}");
+    assert!(warnings(&feat).is_empty(), "{feat}");
+    let main = query(&mut env, "main", "grep", "branch independent").await;
+    assert!(texts(&main).is_empty(), "{main}");
+    assert_eq!(warnings(&main).len(), 1, "{main}");
     env.finish().await;
 }
 
