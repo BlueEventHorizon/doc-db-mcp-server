@@ -65,14 +65,14 @@ async fn only_documents_without_an_original_file_keep_their_body_in_the_database
     let stored = |sql: &str| env.count(sql);
     assert_eq!(
         stored(
-            "SELECT COUNT(*) FROM chunks c JOIN records r ON r.id=c.record_id WHERE r.path='a.md' AND c.text!=''"
+            "SELECT COUNT(*) FROM chunks c JOIN records r ON r.id=c.record_id WHERE r.file_id='a.md' AND c.text!=''"
         ),
         0,
         "local_path の本文が DB にある"
     );
     assert_eq!(
         stored(
-            "SELECT COUNT(*) FROM chunks c JOIN records r ON r.id=c.record_id WHERE r.path='b.md' AND c.text='# B\nsent inline'"
+            "SELECT COUNT(*) FROM chunks c JOIN records r ON r.id=c.record_id WHERE r.file_id='b.md' AND c.text='# B\nsent inline'"
         ),
         1,
         "content の本文は DB に持つ"
@@ -85,14 +85,14 @@ async fn only_documents_without_an_original_file_keep_their_body_in_the_database
     let location: String = Connection::open(&env.db)
         .unwrap()
         .query_row(
-            "SELECT local_path FROM records WHERE path='a.md'",
+            "SELECT local_path FROM records WHERE file_id='a.md'",
             [],
             |row| row.get(0),
         )
         .unwrap();
     assert_eq!(location, file);
     assert_eq!(
-        stored("SELECT COUNT(*) FROM records WHERE path='b.md' AND local_path IS NOT NULL"),
+        stored("SELECT COUNT(*) FROM records WHERE file_id='b.md' AND local_path IS NOT NULL"),
         0
     );
     env.finish().await;

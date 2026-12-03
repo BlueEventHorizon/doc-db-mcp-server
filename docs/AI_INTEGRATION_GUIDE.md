@@ -104,12 +104,17 @@ Rerank 入力に正解が含まれていなければ救えません。`mode=rera
 - バージョンベース: `v1.2.3` / `v2.0.0`
 - 時系列ベース: `2026-01` / `2026-02`
 
-### 2.3 path
+### 2.3 file_id（別名 path）
 
-各ドキュメントの識別子。`KEY + series + path` の組で一意。クライアントが自由に定義可。
+各ドキュメントの識別子。`KEY + series + file_id` の組で一意。クライアントが自由に定義可。ファイル名や場所である必要はなく、
+DLID のような、ファイルの改名・移動で変わらない ID でもよい。
+
+- 正式な名前は `file_id`。`path` は、既存の呼び出し側のための別名。入力は**どちらの名前でも**受け付ける（両方を指定するなら同じ値）
+- 出力（検索結果・`errors`・`document_errors`）は、同じ値を `file_id` と `path` の**両方**で返す
+- `local_path`（実ファイルの場所）は、`file_id` とは別。全文一致（grep）は、`local_path` のファイル名・ディレクトリ名も探す
 
 ```
-例: "README.md", "src/api.md", "docs/spec/auth.md"
+例: "README.md", "src/api.md", "docs/spec/auth.md", "DLID-dwtbdwda6d0e"
 ```
 
 ---
@@ -123,8 +128,8 @@ doc-db は 11 個の MCP ツールを提供します。詳細スキーマは `to
 | **`upsert_documents`**       | ドキュメントを KEY に追加・更新 (チャンク分割 + embedding)                                                         |
 | **`sync_documents`**         | desired-state 同期 (v0.2.0+)。完全な現在ファイル一覧を渡し、削除にも追従する非同期ジョブ                           |
 | **`get_sync_status`**        | sync ジョブの進捗・完了・エラーを job_id でポーリング (v0.2.0+)                                                    |
-| **`delete_documents`**       | 特定 path 群のドキュメントから series を除去 (`paths[]` 必須)                                                      |
-| **`delete_series`**          | KEY 内の全 record から指定 series を除去 (branch cleanup 用途、`paths` 不要)                                       |
+| **`delete_documents`**       | 特定 file_id 群のドキュメントから series を除去 (`file_ids[]`（別名 `paths[]`）必須)                               |
+| **`delete_series`**          | KEY 内の全 record から指定 series を除去 (branch cleanup 用途、`file_ids` 不要)                                    |
 | **`schedule_delete_series`** | series 全体の削除予約 (v0.2.0+)。即時削除せず起動時スイープ/自動最終処分ワーカーの定期実行で物理削除・取り消し可能 |
 | **`query`**                  | 候補プールを検索 (3 signal 並列)                                                                                   |
 | **`list_indexes`**           | 登録済み KEY の一覧 + メタ情報 (chunk 数を含む。ゴミ箱状態の KEY は除外)                                           |
@@ -187,6 +192,7 @@ doc-db は 11 個の MCP ツールを提供します。詳細スキーマは `to
 
 ```json
 {
+  "file_id": "docs/api.md",
   "path": "docs/api.md",
   "origin_signals": ["emb", "grep"],
   "score_breakdown": { "emb": 0.85, "lex": 0, "grep": 2, "rrf": 0, "rerank": 0 }
@@ -268,8 +274,8 @@ await mcp.call("upsert_documents", {
   key: "myrepo-docs",
   series: "main",
   documents: [
-    { path: "README.md", local_path: "/Users/me/proj/README.md" },
-    { path: "src/api.md", local_path: "/Users/me/proj/src/api.md" }
+    { file_id: "README.md", local_path: "/Users/me/proj/README.md" },
+    { file_id: "src/api.md", local_path: "/Users/me/proj/src/api.md" }
   ]
 });
 
@@ -278,7 +284,7 @@ await mcp.call("upsert_documents", {
   key: "myrepo-docs",
   series: "main",
   documents: [
-    { path: "README.md", content: "# Project\n..." },
+    { file_id: "README.md", content: "# Project\n..." },
   ]
 });
 
@@ -287,7 +293,7 @@ await mcp.call("upsert_documents", {
   key: "external-docs",
   series: "main",
   documents: [
-    { path: "spec.md", url: "https://example.com/spec.md" }
+    { file_id: "spec.md", url: "https://example.com/spec.md" }
   ]
 });
 // → { processed: N, skipped: 0, failed: 0 }
@@ -382,11 +388,11 @@ await mcp.call("upsert_documents", {
   documents: [...]
 });
 
-// 不要になった path を明示削除
+// 不要になった file_id を明示削除
 await mcp.call("delete_documents", {
   key: "myrepo-docs",
   series: "old-feature",
-  paths: ["src/old.md", "src/legacy.md"]
+  file_ids: ["src/old.md", "src/legacy.md"]
 });
 ```
 
@@ -404,8 +410,9 @@ await mcp.call("delete_documents", {
   "skipped": 2,
   "failed": 1,
   "errors": [
-    { "path": "missing.md", "error": "fetch: 404" },
+    { "file_id": "missing.md", "path": "missing.md", "error": "fetch: 404" },
     {
+      "file_id": "partial.md",
       "path": "partial.md",
       "error": "partial embedding failure",
       "skipped_chunks": [3]
@@ -431,12 +438,17 @@ await mcp.call("delete_documents", {
   "failed": 1,
   "deleted_paths_marked": 0,
   "errors": [
-    "path \"a.md\": embed: OpenAI API が HTTP 500 を返しました",
-    "path \"missing.md\": local_path: ..."
+    "file_id \"a.md\": embed: OpenAI API が HTTP 500 を返しました",
+    "file_id \"missing.md\": local_path: ..."
   ],
   "document_errors": [
-    { "path": "a.md", "code": "EMBEDDING_FAILED", "skipped_chunks": [0] },
-    { "path": "missing.md", "code": "INTERNAL_ERROR" }
+    {
+      "file_id": "a.md",
+      "path": "a.md",
+      "code": "EMBEDDING_FAILED",
+      "skipped_chunks": [0]
+    },
+    { "file_id": "missing.md", "path": "missing.md", "code": "INTERNAL_ERROR" }
   ]
 }
 ```

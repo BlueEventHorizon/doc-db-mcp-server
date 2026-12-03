@@ -184,16 +184,16 @@ CREATE TABLE keys (
 -- Go 製 DB との互換のため `expiry_policy` 列を残している（読み書きしない）。既存 DB へは
 -- `ALTER TABLE keys ADD COLUMN trashed_at TEXT` を起動時マイグレーションで追加する。§13 参照）
 
--- embedding record（key + path ごとにコンテンツ1バージョン）
+-- embedding record（key + file_id ごとにコンテンツ1バージョン。file_id は旧版の列名 path。FID-01・FID-03）
 CREATE TABLE records (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
     key             TEXT NOT NULL,
-    path            TEXT NOT NULL,
+    file_id         TEXT NOT NULL,   -- 文書の識別子（FID-01）。API の別名は path
     content_hash    TEXT NOT NULL,   -- SHA-256 hex
     created_at      TEXT NOT NULL,
     updated_at      TEXT NOT NULL,
     local_path      TEXT,            -- 実ファイルの場所（SRC-01）。NULL = 実ファイルが無い登録（content / url）と、旧版の登録
-    UNIQUE(key, path, content_hash)
+    UNIQUE(key, file_id, content_hash)
 );
 
 -- series_keys（record と series の多対多）
@@ -224,14 +224,14 @@ CREATE TABLE embeddings (
 
 -- 削除予約（sync_documents / schedule_delete_series が記録し、起動時スイープと
 -- internal/trash.Worker の定期実行が回収する。§4.5 / §8.5）
--- path = '' は「series 全体の削除予約」を表すセンチネル。SQLite の PRIMARY KEY は NULL の
--- 重複を許容してしまうため、NULL ではなく空文字列で series 全体 / 特定 path を区別する。
+-- file_id = '' は「series 全体の削除予約」を表すセンチネル。SQLite の PRIMARY KEY は NULL の
+-- 重複を許容してしまうため、NULL ではなく空文字列で series 全体 / 特定 file_id を区別する。
 CREATE TABLE pending_deletions (
     key       TEXT NOT NULL,
     series    TEXT NOT NULL,
-    path      TEXT NOT NULL DEFAULT '',
+    file_id   TEXT NOT NULL DEFAULT '',
     marked_at TEXT NOT NULL,
-    PRIMARY KEY (key, series, path)
+    PRIMARY KEY (key, series, file_id)
 );
 
 -- bm25_stats / bm25_df は廃止された（v0.1.2 で削除）。
@@ -396,7 +396,7 @@ FNC-007（ADR-003）により、TTL/LRU による自動判定廃棄（旧 EXP-01
 - **責務の境界（SRC-04）**: 実ファイルの変更の検出と、再同期（索引を最新に保つこと）は、呼び出し側（doc-link）の責務である。doc-db は、索引が最新のときに、正しく検索することに責任を持つ。
 
 `local_path` の安全性: 絶対パスのみ、`..` 要素禁止、シンボリックリンク解決後のパスも再検証、
-サイズ上限 10 MiB、通常ファイル（regular file）限定。シンボリックリンクは拒否せず、解決先を読む（DOC-06）。`path` フィールド (search 表示用の識別子) と分離
+サイズ上限 10 MiB、通常ファイル（regular file）限定。シンボリックリンクは拒否せず、解決先を読む（DOC-06）。`file_id`（別名 `path`。search 表示用の識別子）と分離
 されており、任意の相対パスを付けられる (例: `path="docs/api.md"` / `local_path="/abs/.../api.md"`)。
 
 ```mermaid
@@ -1154,6 +1154,9 @@ doc-link など、OpenAI の失敗を機械で判別する client のための�
 | SRC-04     | 実ファイルが読めない文書（消えた・権限がない）と、実ファイルの内容が登録時と一致… | `tests/source.rs::a_missing_original_file_is_skipped_with_a_warning_and_other_documents_still_match` / `tests/source.rs::a_changed_original_file_is_skipped_until_it_is_registered_again`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | 確認済み   |
 | SRC-05     | 同じ内容（内容ハッシュが同じ）の文書を、別の場所の local_path から登…             | `tests/doclink.rs::moving_and_renaming_a_file_under_a_stable_identifier_does_not_embed_again` / `tests/source.rs::registering_the_same_content_from_another_location_updates_the_location_without_embedding`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | 確認済み   |
 | SRC-06     | 旧版で登録した文書（実ファイルの場所を持たず、本文を DB に持つ）は、そのまま…     | `tests/source.rs::a_document_registered_by_an_older_version_keeps_working_and_is_not_embedded_again`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | 確認済み   |
+| FID-01     | 文書を識別する値の正式な名前は file_id とする。KEY・series の…                    | `tests/fileid.rs::file_id_and_path_are_two_names_for_the_same_document` / `tests/fileid.rs::delete_documents_accepts_file_ids_or_paths`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | 確認済み   |
+| FID-02     | 出力で文書の識別子を返す箇所（検索結果の各項目・upsert_documents…                 | `tests/fileid.rs::outputs_carry_the_same_value_under_both_names`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | 確認済み   |
+| FID-03     | 内部（DB・コード）の名前も file_id とする。旧版の DB（識別子の列が…               | `tests/fileid.rs::a_database_of_an_older_version_gets_the_file_id_column_once`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | 確認済み   |
 | UPS-OUT-01 | 処理結果として以下を返す: 処理したドキュメント数・スキップしたドキュメント数・…   | `tests.rs::embedding_failure_in_sync_is_reported_per_document_with_identifiers`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | 確認済み   |
 | UPS-OUT-02 | 一部ドキュメントの Embedding が失敗した場合も処理を継続し、失敗情報を…            | `tests/coverage.rs::partial_embedding_failure_is_reported_per_chunk_and_the_next_upsert_fills_only_the_gap` / `tests/gaps.rs::a_document_with_an_empty_path_or_two_sources_fails_only_that_document` / `tests.rs::embedding_failure_in_sync_is_reported_per_document_with_identifiers`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | 確認済み   |
 | DEL-01     | 指定 series を、指定 paths に対応する embedding rec…                              | `tests/coverage.rs::delete_documents_reports_counts_and_removes_every_chunk_embedding_and_link` / `tests/doclink.rs::removing_documents_from_the_index_never_touches_the_original_files` / `tests/gaps.rs::deleting_from_one_series_keeps_the_document_searchable_in_the_other_series` / `tests/spec.rs::delete_documents_detaches_series_removes_orphans_and_warns_on_missing_path`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | 確認済み   |
@@ -1226,7 +1229,7 @@ doc-link など、OpenAI の失敗を機械で判別する client のための�
 | NFR-08     | クエリ応答時間の目標値は TBD-003 で確定する                                       | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | 手動       |
 | CMP-01     | 既存の呼び出し側（doc-link など）が使う、ツールの引数・応答の項目・エラ…          | `tests/compat.rs::doc_link_call_sequence_and_response_shapes_stay_compatible` / `tests/doclink.rs::paths_series_and_symlinked_locations_round_trip_exactly`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | 確認済み   |
 
-**件数**: 確認済み 84 / 未検証 1 / 未達 0 / 評価で確認 7 / 手動 5（要件 97 件）
+**件数**: 確認済み 87 / 未検証 1 / 未達 0 / 評価で確認 7 / 手動 5（要件 100 件）
 
 **未検証・未達の ID**: `CFG-02`
 
@@ -1303,6 +1306,8 @@ doc-link など、OpenAI の失敗を機械で判別する client のための�
 
 **本文のコピーの廃止（SRC-01）**: 起動時に、`records.local_path` と `chunks.chunk_hash` の列の有無を `pragma_table_info` で確認し、無ければ `ALTER TABLE ... ADD COLUMN`（TEXT、NULL 可）を実行する。既存のチャンクは、列が NULL のまま、本文を DB に持ち続ける（SRC-06）。既存の DB を作り直す必要はない。
 
+**文書の識別子の列名（FID-03）**: 起動時に、`records` と `pending_deletions` に `path` 列があれば、`ALTER TABLE ... RENAME COLUMN path TO file_id` を実行する（SQLite の機能で、`UNIQUE`・`PRIMARY KEY` の制約も追従する）。列名が既に `file_id` なら何もしない（冪等）。列名を変えた DB は、旧版の doc-db（`path` の列を前提にする版）と Go 版では読めない。Go 版が必要になったときは、Go 版を `file_id` に合わせて直す。API は、入力は `file_id` と `path` のどちらでも受け付け、出力は同じ値を両方の名前で返す（FID-01・FID-02）。本書の `path` の語は、特に断りがなければ `file_id` と同じ識別子を指す。
+
 **設定ファイル（`doc-db.yaml`）**: `expiry:` セクションの削除に伴う既存設定ファイルとの後方互換性は考慮しない（本プロジェクトは単一ユーザー運用のため、利用者自身が `doc-db.yaml` から `expiry:` セクションを手動で削除し `trash:` セクション（§9.2）に置き換える前提とする）。`KnownFields(true)`（CFG-03）により、`expiry:` セクションが残ったままの設定ファイルは起動時にエラーになる。この点は CHANGELOG に明記する。`internal/config.Config` の `ExpiryConfig` は `TrashConfig{RetentionDays int, IntervalSeconds int}` に置き換える。
 
 ## 改定履歴
@@ -1331,3 +1336,4 @@ doc-link など、OpenAI の失敗を機械で判別する client のための�
 | 2026-12-02 | 1.10 | 審査（テストの的確さ）で見つかった食い違いを直した。§6.4: 特殊な語の検出に、英字と数字が混在する語（`BM25`・`SHA256`・`v0.5.0` など）を加えた（数字だけの語と、数字を含まない英単語は対象外）。 |
 | 2026-12-02 | 1.11 | 審査（テストの的確さ）で見つかった食い違いを直した。§5.2: コードブロック（``` と ~~~。CommonMark の規則）の中の `#` で始まる行は、見出しにしない（CHK-01）。既存の索引への影響（内容が変わらない文書は、古い規則の分割のまま残る）と、残る制約（`embed_text` は、コードブロックの中の `#` の行を取り除く）を明記した。§6.2・§6.4 の文書パスの扱い（BM25 の対象は見出し階層パスと本文、全文 GREP の対象は、それに文書パスを加えたもの）に、要件 LEX-03 の文言を合わせた。 |
 | 2026-12-03 | 1.12 | 本文を DB にコピーして持たない設計に変更した（APP-001 SRC-01〜06）。§4.1: `records.local_path`・`chunks.chunk_hash` を追加し、`chunks.text` は、実ファイルが無い登録だけが持つ。§5.2: 場所の保存・ハッシュでの照合・場所の更新・旧版の扱い・責務の境界を明記。§5.3: 検索のとき、実ファイルから本文を復元し、復元できない文書は結果から外して警告する。§13: 列の追加（起動時のマイグレーション）。 §6.2: 全文 GREP の対象の文書パスを、実ファイルの場所（`local_path`）があればそれ、無い文書は `path` に変更した（LEX-03）。 |
+| 2026-12-03 | 1.13 | 文書の識別子の正式な名前を `file_id` にした（APP-001 FID-01〜03）。§4.1: `records.path`・`pending_deletions.path` を `file_id` に変更。§13: 起動時の列名の変更（一度だけ・冪等）と、旧版・Go 版で読めなくなることを追記。API は、入力は `file_id` と `path` のどちらでも受け付け、出力は同じ値を両方の名前で返す。本書の他の `path` の語は、`file_id` と同じ識別子を指す。 |

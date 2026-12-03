@@ -256,7 +256,7 @@ async fn an_edited_file_replaces_the_old_text_once_it_is_synced_again() {
         assert!(no_warnings(&result), "{mode}: {result}");
     }
     assert_eq!(
-        env.count("SELECT COUNT(*) FROM records WHERE path='a.md'"),
+        env.count("SELECT COUNT(*) FROM records WHERE file_id='a.md'"),
         1
     );
 

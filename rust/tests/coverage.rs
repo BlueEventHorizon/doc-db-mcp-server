@@ -94,7 +94,7 @@ async fn missing_or_empty_inputs_are_rejected_without_changing_data() {
         (
             "delete_documents",
             json!({"key":"test","series":"main","paths":[]}),
-            "paths は必須",
+            "file_ids（または paths）は必須",
         ),
         (
             "delete_series",
@@ -399,7 +399,7 @@ async fn delete_documents_reports_counts_and_removes_every_chunk_embedding_and_l
     )
     .await;
     let chunks_of_b = env.count(
-        "SELECT COUNT(*) FROM chunks c JOIN records r ON r.id=c.record_id WHERE r.path='b.md'",
+        "SELECT COUNT(*) FROM chunks c JOIN records r ON r.id=c.record_id WHERE r.file_id='b.md'",
     );
     assert!(env.count("SELECT COUNT(*) FROM chunks") > chunks_of_b + 1);
 
@@ -420,7 +420,7 @@ async fn delete_documents_reports_counts_and_removes_every_chunk_embedding_and_l
         );
     }
     assert_eq!(
-        env.count("SELECT COUNT(*) FROM records WHERE path='a.md'"),
+        env.count("SELECT COUNT(*) FROM records WHERE file_id='a.md'"),
         0
     );
     assert_eq!(env.count("SELECT COUNT(*) FROM chunks"), chunks_of_b);
@@ -715,7 +715,7 @@ async fn writes_waiting_on_the_lock_are_rejected_when_the_key_is_trashed_meanwhi
     );
     assert_eq!(env.records_with("rejected sync text"), 0);
     assert_eq!(
-        env.count("SELECT COUNT(*) FROM pending_deletions WHERE path=''"),
+        env.count("SELECT COUNT(*) FROM pending_deletions WHERE file_id=''"),
         0,
         "拒否された schedule_delete_series は予約しない"
     );
@@ -740,7 +740,7 @@ async fn reservation_is_kept_when_the_path_fails_and_released_when_it_succeeds()
     let status = env.mcp.sync(json!([])).await;
     assert_eq!(status["deleted_paths_marked"], 1, "{status}");
     assert_eq!(
-        env.count("SELECT COUNT(*) FROM pending_deletions WHERE path='a.md'"),
+        env.count("SELECT COUNT(*) FROM pending_deletions WHERE file_id='a.md'"),
         1
     );
 
@@ -751,7 +751,7 @@ async fn reservation_is_kept_when_the_path_fails_and_released_when_it_succeeds()
         .await;
     assert_eq!(status["failed"], 1, "{status}");
     assert_eq!(
-        env.count("SELECT COUNT(*) FROM pending_deletions WHERE path='a.md'"),
+        env.count("SELECT COUNT(*) FROM pending_deletions WHERE file_id='a.md'"),
         1,
         "処理が失敗した path の予約は解除しない"
     );
@@ -818,7 +818,7 @@ async fn delete_series_clears_only_its_series_reservation_while_key_disposal_cle
         ("other", "main", ""),
     ] {
         env.exec(&format!(
-            "INSERT INTO pending_deletions (key,series,path,marked_at) VALUES ('{key}','{series}','{path}',{now})"
+            "INSERT INTO pending_deletions (key,series,file_id,marked_at) VALUES ('{key}','{series}','{path}',{now})"
         ));
     }
     assert_eq!(env.count("SELECT COUNT(*) FROM pending_deletions"), 5);
@@ -830,13 +830,13 @@ async fn delete_series_clears_only_its_series_reservation_while_key_disposal_cle
     assert_eq!(result["removed_records"], 1, "{result}");
     assert_eq!(
         env.count(
-            "SELECT COUNT(*) FROM pending_deletions WHERE key='test' AND series='main' AND path=''"
+            "SELECT COUNT(*) FROM pending_deletions WHERE key='test' AND series='main' AND file_id=''"
         ),
         0,
         "その series 全体の予約は消える"
     );
     assert_eq!(
-        env.count("SELECT COUNT(*) FROM pending_deletions WHERE key='test' AND series='main' AND path='a.md'"),
+        env.count("SELECT COUNT(*) FROM pending_deletions WHERE key='test' AND series='main' AND file_id='a.md'"),
         1,
         "path 単位の予約は残る"
     );
@@ -909,7 +909,7 @@ async fn one_failing_disposal_does_not_stop_the_others_and_is_retried_next_time(
             "DELETE FROM series_keys WHERE record_id IN (SELECT id FROM records WHERE key='{key}')"
         ));
         env.exec(&format!(
-            "INSERT INTO pending_deletions (key,series,path,marked_at) VALUES ('{key}','main','a.md','2000-01-01T00:00:00Z')"
+            "INSERT INTO pending_deletions (key,series,file_id,marked_at) VALUES ('{key}','main','a.md','2000-01-01T00:00:00Z')"
         ));
     }
     env.exec(

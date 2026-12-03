@@ -58,6 +58,8 @@ pub struct Stats {
 
 #[derive(Serialize)]
 pub struct Hit {
+    /// 文書の識別子（FID-01）。`path` は、同じ値を返す、互換のための別名。
+    file_id: String,
     path: String,
     heading_path: String,
     text: String,
@@ -301,7 +303,8 @@ pub async fn run(
                 }
             };
             Hit {
-                path: chunk.path.clone(),
+                file_id: chunk.file_id.clone(),
+                path: chunk.file_id.clone(),
                 heading_path: chunk.heading_path.clone(),
                 text: chunk.text.clone(),
                 score,
@@ -333,7 +336,7 @@ fn pool(order: &[usize], chunks: &[Chunk], top: usize) -> Vec<usize> {
     let mut documents = std::collections::HashSet::new();
     let mut selected = Vec::new();
     for (place, &index) in order.iter().enumerate() {
-        let first_of_document = documents.insert(chunks[index].path.as_str());
+        let first_of_document = documents.insert(chunks[index].file_id.as_str());
         if place < top || (first_of_document && documents.len() <= document_limit) {
             selected.push(index);
         } else if documents.len() > document_limit {
@@ -571,11 +574,11 @@ fn lexical_scores(
         .iter()
         .map(|chunk| normalize(&format!("{}\n{}", chunk.heading_path, chunk.text)))
         .collect();
-    // 文書パスは、実ファイルの場所（`local_path`）があればそれ。`path` は呼び出し側が付ける識別子で、
-    // ファイル名とは限らない（DLID などもありうる）。実ファイルが無い文書（`content`・`url`）は `path` を使う。
+    // 文書パスは、実ファイルの場所（`local_path`）があればそれ。`file_id` は呼び出し側が付ける識別子で、
+    // ファイル名とは限らない（DLID などもありうる）。実ファイルが無い文書（`content`・`url`）は `file_id` を使う。
     let paths: Vec<_> = chunks
         .iter()
-        .map(|chunk| normalize(chunk.local_path.as_deref().unwrap_or(&chunk.path)))
+        .map(|chunk| normalize(chunk.local_path.as_deref().unwrap_or(&chunk.file_id)))
         .collect();
     // mode=grep は質問文全体を探す（呼び出し側が grep を選んだ場合）。
     // all / rerank は、質問から検出した特殊な語（SPC-01）と、呼び出し側（AI）が literals に
@@ -665,9 +668,9 @@ mod tests {
         lex_terms(&normalize(query))
     }
 
-    fn chunk(path: &str, text: &str) -> Chunk {
+    fn chunk(file_id: &str, text: &str) -> Chunk {
         Chunk {
-            path: path.to_owned(),
+            file_id: file_id.to_owned(),
             heading_path: String::new(),
             text: text.to_owned(),
             vector: Vec::new(),
@@ -814,7 +817,7 @@ mod tests {
         let selected = pool(&order, &chunks, 10);
         let documents: std::collections::HashSet<_> = selected
             .iter()
-            .map(|&index| chunks[index].path.as_str())
+            .map(|&index| chunks[index].file_id.as_str())
             .collect();
         // チャンクの上位 10 件（すべて a）+ 文書の順位が 7 位までの b〜g（6 文書）の最良のチャンク。
         assert_eq!(documents.len(), 7, "{documents:?}");

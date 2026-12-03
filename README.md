@@ -297,7 +297,7 @@ claude mcp add --transport http -s user doc-db http://localhost:58080/mcp
 | ツール                   | 説明                                                                                                                                                 |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `upsert_documents`       | ドキュメントを登録・更新。`content` / `url` / `local_path` の 3 経路（排他）                                                                         |
-| `delete_documents`       | 指定 series の特定 path ドキュメントを削除                                                                                                           |
+| `delete_documents`       | 指定 series の特定 file_id（別名 path）のドキュメントを削除                                                                                          |
 | `delete_series`          | KEY 内の全 record から指定 series を一括除去（v0.1.9+、branch cleanup 用）                                                                           |
 | `query`                  | 3 signal 検索（Embedding + BM25 + GREP。GREP は特殊な語の自動検出と `literals`）＋任意 Rerank                                                        |
 | `list_indexes`           | 登録済み KEY 一覧を取得（chunk 数を含む。ゴミ箱状態の KEY は除外）                                                                                   |

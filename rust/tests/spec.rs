@@ -243,7 +243,7 @@ async fn content_change_moves_only_that_series_and_removes_unreferenced_record()
     assert_eq!(env.series_of("v1 body"), ["feat"]);
     assert_eq!(env.series_of("v2 body"), ["main"]);
     assert_eq!(
-        env.count("SELECT COUNT(*) FROM records WHERE path='a.md'"),
+        env.count("SELECT COUNT(*) FROM records WHERE file_id='a.md'"),
         2
     );
     let after_change = env.embed_calls.load(Ordering::SeqCst);
@@ -502,7 +502,7 @@ async fn scheduled_series_is_deleted_after_retention_and_shared_records_survive(
         "予約しただけでは何も消えない（GC-01）"
     );
     assert_eq!(
-        env.count("SELECT COUNT(*) FROM pending_deletions WHERE path=''"),
+        env.count("SELECT COUNT(*) FROM pending_deletions WHERE file_id=''"),
         1
     );
 
@@ -543,7 +543,7 @@ async fn sync_reservations_heal_on_resync_and_sweep_collects_only_orphans() {
     );
     assert_eq!(env.records_with("b body"), 1, "その場では物理削除しない");
     assert_eq!(
-        env.count("SELECT COUNT(*) FROM pending_deletions WHERE path='b.md'"),
+        env.count("SELECT COUNT(*) FROM pending_deletions WHERE file_id='b.md'"),
         1
     );
 
@@ -560,7 +560,7 @@ async fn sync_reservations_heal_on_resync_and_sweep_collects_only_orphans() {
 
     // 参照が残る record に古い予約が残っていても、回収は record に触れずに予約だけを消す。
     env.exec(
-        "INSERT INTO pending_deletions (key,series,path,marked_at) VALUES ('test','branch','b.md','2000-01-01T00:00:00Z')",
+        "INSERT INTO pending_deletions (key,series,file_id,marked_at) VALUES ('test','branch','b.md','2000-01-01T00:00:00Z')",
     );
     env.server.sweep(false).await;
     assert_eq!(env.records_with("b body"), 1);
@@ -618,7 +618,7 @@ async fn sweep_defers_reservations_of_a_trashed_key_until_restored() {
 
 pub(super) fn chunk(path: &str, text: &str, vector: [f32; 3]) -> Chunk {
     Chunk {
-        path: path.to_owned(),
+        file_id: path.to_owned(),
         heading_path: String::new(),
         text: text.to_owned(),
         vector: vector.to_vec(),
@@ -1474,7 +1474,7 @@ async fn upsert_url_and_local_path_sources_continue_past_failures() {
     assert_eq!(env.grep(None, "local body").await, ["l.md"]);
     assert_eq!(env.grep(None, "c body").await, ["c.md"]);
     assert_eq!(
-        env.count("SELECT COUNT(*) FROM records WHERE path IN ('bad.md','both.md')"),
+        env.count("SELECT COUNT(*) FROM records WHERE file_id IN ('bad.md','both.md')"),
         0
     );
     server.task.abort();

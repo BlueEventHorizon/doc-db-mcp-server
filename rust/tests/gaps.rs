@@ -526,7 +526,10 @@ async fn a_document_with_an_empty_path_or_two_sources_fails_only_that_document()
             .unwrap()
             .to_owned()
     };
-    assert!(message("").contains("path は必須"), "{result}");
+    assert!(
+        message("").contains("file_id（または path）は必須"),
+        "{result}"
+    );
     assert!(message("two.md").contains("いずれか 1 つ"), "{result}");
     assert_eq!(
         found(&mut env, None, "valid document body").await,

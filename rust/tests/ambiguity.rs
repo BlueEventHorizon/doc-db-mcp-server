@@ -130,7 +130,7 @@ async fn a_line_of_64_kib_or_more_fails_only_that_document() {
         );
         assert_eq!(
             env.count(&format!(
-                "SELECT COUNT(*) FROM records WHERE path='{failed}'"
+                "SELECT COUNT(*) FROM records WHERE file_id='{failed}'"
             )),
             0,
             "{failed} は登録されない"
@@ -139,7 +139,7 @@ async fn a_line_of_64_kib_or_more_fails_only_that_document() {
     for accepted in ["edge.md", "edge-mb.md"] {
         assert_eq!(
             env.count(&format!(
-                "SELECT COUNT(*) FROM records WHERE path='{accepted}'"
+                "SELECT COUNT(*) FROM records WHERE file_id='{accepted}'"
             )),
             1,
             "{accepted} は登録される"

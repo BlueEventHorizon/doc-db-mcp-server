@@ -68,7 +68,7 @@ pub fn hydrate(chunks: Vec<Chunk>, max_chunk_size: usize) -> (Vec<Chunk>, Vec<St
                     tracing::warn!(path = %path, %reason, "実ファイルから本文を復元できないため、検索結果から外します");
                     warnings.push(format!(
                         "original unavailable, skipped: {} ({path}): {reason}。再同期してください",
-                        chunk.path
+                        chunk.file_id
                     ));
                 }
             }

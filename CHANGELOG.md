@@ -34,6 +34,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   本文を DB に持ったまま、そのまま検索できる。実ファイルの場所を持つ形にしたい場合は、`delete_series` してから同期し直す。
   あわせて、旧版の登録のコードブロック内の `#` を見出しと見なす古い分割（Issue #17）も、この手順で新しい分割になる。
   `local_path` を保存しない、としていた FNC-001 の記述は、「場所は保存し、本文は保存しない」に変更した。
+- **文書の識別子の正式な名前を `file_id` にした**（FID-01〜03）。`path` は、既存の呼び出し側（doc-link など）のための別名として残る。
+  入力は `file_id` と `path` のどちらの名前でも受け付け（両方を指定するなら同じ値。違えばその文書が失敗）、`delete_documents` も
+  `file_ids` と `paths` のどちらでもよい。出力（検索結果・`errors`・`document_errors`）は、同じ値を両方の名前で返す。
+  保存する実体は 1 つで、DB の列名（`records`・`pending_deletions`）も `file_id` になる（起動時に一度だけ変わる）。
+  **列名を変えた DB は、旧版の doc-db と Go 版では読めない**（新しい版に上げると、旧版には戻せない）。
 - **全文 GREP が見る「文書パス」を、実ファイルの場所（`local_path`）にした**（LEX-03）。`path` は呼び出し側が付ける識別子
   （DLID でもよい）で、ファイル名とは限らないため。質問に書かれたファイル名は、`local_path` に含まれるファイル名・ディレクトリ名で一致する。
   `local_path` を持たない文書（`content` / `url`）は、従来どおり `path` で一致する。
