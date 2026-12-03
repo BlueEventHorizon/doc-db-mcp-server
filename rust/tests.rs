@@ -36,6 +36,7 @@ mod realistic;
 mod gaps;
 mod strengthen;
 // 本文をコピーして DB に置かない（rust/tests/source.rs）。
+mod doclink;
 mod source;
 
 struct Workspace(PathBuf);
