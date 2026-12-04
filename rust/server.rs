@@ -809,18 +809,16 @@ impl Server {
             .run(move |db| store::touch(db, &key))
             .await
             .err();
-        let mut result = search::run(
-            chunks,
-            input.query,
+        let request = search::Query {
+            text: input.query,
             mode,
             top,
-            input.literals,
-            input.lexical_fallback,
-            &self.0.config.bm25,
-            &self.0.openai,
-        )
-        .await
-        .map_err(internal)?;
+            literals: input.literals,
+            lexical_fallback: input.lexical_fallback,
+        };
+        let mut result = search::run(chunks, request, &self.0.config.bm25, &self.0.openai)
+            .await
+            .map_err(internal)?;
         result.warnings.splice(0..0, original_warnings);
         if let Some(error) = touch_error {
             tracing::warn!(%error, "最終アクセス時刻を更新できません");

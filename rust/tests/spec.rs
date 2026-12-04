@@ -701,21 +701,17 @@ async fn run_search_core(
     );
     let (url, task) = bind(mock).await;
     let api = OpenAi::mock(&cfg, url).unwrap();
-    let result = search::run(
-        chunks,
-        query.to_owned(),
-        Mode::parse(mode).unwrap(),
+    let request = search::Query {
+        text: query.to_owned(),
+        mode: Mode::parse(mode).unwrap(),
         top,
-        literals
+        literals: literals
             .iter()
             .map(|literal| (*literal).to_owned())
             .collect(),
-        false,
-        &cfg.bm25,
-        &api,
-    )
-    .await
-    .unwrap();
+        lexical_fallback: false,
+    };
+    let result = search::run(chunks, request, &cfg.bm25, &api).await.unwrap();
     task.abort();
     serde_json::to_value(&result).unwrap()
 }
@@ -2113,20 +2109,17 @@ async fn try_search_embedding_down(
     );
     let (url, task) = bind(mock).await;
     let api = OpenAi::mock(&cfg, url).unwrap();
-    let result = search::run(
-        chunks,
-        query.to_owned(),
-        Mode::parse(mode).unwrap(),
-        10,
-        literals
+    let request = search::Query {
+        text: query.to_owned(),
+        mode: Mode::parse(mode).unwrap(),
+        top: 10,
+        literals: literals
             .iter()
             .map(|literal| (*literal).to_owned())
             .collect(),
         lexical_fallback,
-        &cfg.bm25,
-        &api,
-    )
-    .await;
+    };
+    let result = search::run(chunks, request, &cfg.bm25, &api).await;
     task.abort();
     result.map(|result| serde_json::to_value(&result).unwrap())
 }
@@ -2240,18 +2233,14 @@ async fn run_rerank(
         );
     let (url, task) = bind(mock).await;
     let api = OpenAi::mock(&cfg, url).unwrap();
-    let result = search::run(
-        chunks,
-        query.to_owned(),
-        Mode::Rerank,
+    let request = search::Query {
+        text: query.to_owned(),
+        mode: Mode::Rerank,
         top,
-        literals.iter().map(|item| (*item).to_owned()).collect(),
-        false,
-        &cfg.bm25,
-        &api,
-    )
-    .await
-    .unwrap();
+        literals: literals.iter().map(|item| (*item).to_owned()).collect(),
+        lexical_fallback: false,
+    };
+    let result = search::run(chunks, request, &cfg.bm25, &api).await.unwrap();
     task.abort();
     let request = captured
         .lock()

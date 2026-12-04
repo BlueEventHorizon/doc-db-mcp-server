@@ -354,18 +354,14 @@ async fn openai_is_used_for_embedding_and_rerank_with_the_key_and_configured_mod
     let (url, task) = bind(mock).await;
     let api = OpenAi::mock(&cfg, url).unwrap();
     let chunks = vec![chunk("a.md", "needle", [1.0, 0.0, 0.0])];
-    search::run(
-        chunks,
-        "needle".to_owned(),
-        Mode::Rerank,
-        10,
-        Vec::new(),
-        false,
-        &cfg.bm25,
-        &api,
-    )
-    .await
-    .unwrap();
+    let request = search::Query {
+        text: "needle".to_owned(),
+        mode: Mode::Rerank,
+        top: 10,
+        literals: Vec::new(),
+        lexical_fallback: false,
+    };
+    search::run(chunks, request, &cfg.bm25, &api).await.unwrap();
     task.abort();
 
     let seen = seen.lock().unwrap();
