@@ -380,6 +380,45 @@ async fn two_series_sharing_one_record_each_keep_their_own_file_location() {
     env.finish().await;
 }
 
+/// SRC-03 / SRC-04: `chunker.max_chunk_size` を変えて再起動しても、未変更の実ファイルは、登録時と同じチャンクで
+/// 復元できる（検索結果から外れず、警告も出ない）。再同期（Embedding が揃っているので skipped）も、結果を変えない。
+/// 検出できる破り方: 検索時に、現在の設定で再分割する（登録時の分割条件を使わない）。
+#[tokio::test]
+async fn changing_the_chunk_size_does_not_make_unchanged_files_unsearchable() {
+    let mut env = Env::new().await;
+    let workspace = Workspace::new();
+    let base = root(&workspace);
+    let lines: Vec<String> = (1..=6)
+        .map(|n| format!("第{n}段落の本文です。固有の語 alpha{n} を含みます。"))
+        .collect();
+    let content = format!("# 見出し\n{}", lines.join("\n\n"));
+    let file = write(&base, "doc.md", &content);
+    let documents = json!([{"path":"doc.md","local_path":file}]);
+    sync(&mut env, "main", documents.clone()).await;
+    let before = search(&mut env, "main", "grep", "alpha3").await;
+    assert_eq!(hits(&before).len(), 1, "{before}");
+    assert!(no_warnings(&before), "{before}");
+
+    // 登録時（既定の 1500 文字）より、はるかに小さい値に変えて再起動する。
+    let mut env = env
+        .restart_with(|cfg| cfg.chunker.max_chunk_size = 40)
+        .await;
+    let after = search(&mut env, "main", "grep", "alpha3").await;
+    assert_eq!(hits(&after), hits(&before), "{after}");
+    assert!(no_warnings(&after), "{after}");
+
+    let resynced = sync(&mut env, "main", documents).await;
+    assert_eq!(
+        (resynced["processed"].clone(), resynced["skipped"].clone()),
+        (json!(0), json!(1)),
+        "{resynced}"
+    );
+    let again = search(&mut env, "main", "grep", "alpha3").await;
+    assert_eq!(hits(&again), hits(&before), "{again}");
+    assert!(no_warnings(&again), "{again}");
+    env.finish().await;
+}
+
 /// SRC-05: series ごとの場所の列が無い旧版の DB は、起動時に列が追加され、場所は、record の場所を引き継ぐ。
 /// 追加は一度だけで、次に開いたときに、series の場所を上書きしない。
 #[test]

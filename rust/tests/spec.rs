@@ -54,7 +54,25 @@ impl Env {
     }
 
     async fn build(tweak: impl FnOnce(&mut Config), fake: bool) -> Self {
-        let workspace = Workspace::new();
+        Self::build_in(Workspace::new(), tweak, fake).await
+    }
+
+    /// サーバーを止めて、同じ作業場所・同じ DB のまま、設定を変えて起動し直す（設定変更を挟んだ再起動）。
+    pub(super) async fn restart_with(self, tweak: impl FnOnce(&mut Config)) -> Self {
+        let Self {
+            _workspace,
+            server,
+            tasks,
+            ..
+        } = self;
+        server.stop_jobs().await;
+        for task in tasks {
+            task.abort();
+        }
+        Self::build_in(_workspace, tweak, false).await
+    }
+
+    async fn build_in(workspace: Workspace, tweak: impl FnOnce(&mut Config), fake: bool) -> Self {
         let db = workspace.0.join("spec.sqlite");
         let mut cfg =
             Config::parse(include_bytes!("../../doc-db.yaml.example"), Path::new("/")).unwrap();
