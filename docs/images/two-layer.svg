@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 320" width="900" height="320" font-family="system-ui, -apple-system, 'Hiragino Sans', 'Noto Sans CJK JP', sans-serif">
+  <title>二層の設計。AI が質問を送り、doc-db が候補を漏れなく返し、AI が本文を読んで必要な文書を選ぶ</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#3b82f6"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="900" height="320" rx="16" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="450" y="40" text-anchor="middle" font-size="22" font-weight="700" fill="#0f172a">doc-db は候補を漏れなく返し、AI が最終判定する</text>
+
+  <rect x="24" y="72" width="240" height="170" rx="12" fill="#ffffff" stroke="#bfdbfe" stroke-width="2"/>
+  <circle cx="52" cy="100" r="15" fill="#2563eb"/>
+  <text x="52" y="106" text-anchor="middle" font-size="16" font-weight="700" fill="#ffffff">1</text>
+  <text x="40" y="146" font-size="16" font-weight="700" fill="#1e40af">質問する</text>
+  <text x="40" y="170" font-size="13" fill="#475569">AI agent が、作業の内容を</text>
+  <text x="40" y="190" font-size="13" fill="#475569">自然な文章でそのまま渡す</text>
+
+  <line x1="266" y1="157" x2="328" y2="157" stroke="#3b82f6" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <rect x="330" y="72" width="240" height="170" rx="12" fill="#ffffff" stroke="#bfdbfe" stroke-width="2"/>
+  <circle cx="358" cy="100" r="15" fill="#2563eb"/>
+  <text x="358" y="106" text-anchor="middle" font-size="16" font-weight="700" fill="#ffffff">2</text>
+  <text x="346" y="146" font-size="16" font-weight="700" fill="#1e40af">候補を集める</text>
+  <text x="346" y="170" font-size="13" fill="#475569">doc-db（Layer 1）が、</text>
+  <text x="346" y="190" font-size="13" fill="#475569">関連しそうな文書を</text>
+  <text x="346" y="210" font-size="13" fill="#475569">取りこぼさず広めに返す</text>
+
+  <line x1="572" y1="157" x2="634" y2="157" stroke="#3b82f6" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <rect x="636" y="72" width="240" height="170" rx="12" fill="#ffffff" stroke="#bfdbfe" stroke-width="2"/>
+  <circle cx="664" cy="100" r="15" fill="#2563eb"/>
+  <text x="664" y="106" text-anchor="middle" font-size="16" font-weight="700" fill="#ffffff">3</text>
+  <text x="652" y="146" font-size="16" font-weight="700" fill="#1e40af">最終判定する</text>
+  <text x="652" y="170" font-size="13" fill="#475569">AI agent（Layer 2）が、</text>
+  <text x="652" y="190" font-size="13" fill="#475569">見出しと本文を読み、</text>
+  <text x="652" y="210" font-size="13" fill="#475569">必要な文書だけを選ぶ</text>
+
+  <rect x="24" y="264" width="852" height="38" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="450" y="289" text-anchor="middle" font-size="15" font-weight="700" fill="#1e3a8a">doc-db は取りこぼしを防ぎ、必要かどうかは AI が決める</text>
+</svg>
