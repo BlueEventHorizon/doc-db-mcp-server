@@ -380,7 +380,7 @@ async fn two_series_sharing_one_record_each_keep_their_own_file_location() {
     env.finish().await;
 }
 
-/// SRC-03 / SRC-04: `chunker.max_chunk_size` を変えて再起動しても、未変更の実ファイルは、登録時と同じチャンクで
+/// SRC-07 / SRC-02: `chunker.max_chunk_size` を変えて再起動しても、未変更の実ファイルは、登録時と同じチャンクで
 /// 復元できる（検索結果から外れず、警告も出ない）。再同期（Embedding が揃っているので skipped）も、結果を変えない。
 /// 検出できる破り方: 検索時に、現在の設定で再分割する（登録時の分割条件を使わない）。
 #[tokio::test]
@@ -467,6 +467,40 @@ fn a_database_of_an_older_version_keeps_its_locations_per_series() {
             .iter()
             .all(|location| location.as_deref() == Some("/new/place.md")),
         "二度目の起動で series の場所を上書きしてはならない"
+    );
+}
+
+/// SRC-07: 登録時の分割条件の列が無い旧版の DB は、起動時に列が追加され、旧版の record は NULL のまま
+/// （検索時は、現在の設定で再分割する）。起動し直しても、値を変えない。
+#[test]
+fn a_database_of_an_older_version_gets_the_chunk_size_column_without_a_value() {
+    let workspace = Workspace::new();
+    let db = workspace.0.join("legacy.sqlite");
+    seed_legacy_sqlite(&db, "# 見出し\n旧版の本文");
+    let sizes = || -> Vec<Option<i64>> {
+        let connection = Connection::open(&db).unwrap();
+        let mut statement = connection
+            .prepare("SELECT chunk_size FROM records ORDER BY id")
+            .unwrap();
+        statement
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    drop(crate::store::Store::open(db.to_str().unwrap(), 3).unwrap());
+    let migrated = sizes();
+    assert!(!migrated.is_empty(), "旧版の record が残っている");
+    assert!(migrated.iter().all(Option::is_none), "{migrated:?}");
+
+    Connection::open(&db)
+        .unwrap()
+        .execute("UPDATE records SET chunk_size=40", [])
+        .unwrap();
+    drop(crate::store::Store::open(db.to_str().unwrap(), 3).unwrap());
+    assert!(
+        sizes().iter().all(|size| *size == Some(40)),
+        "二度目の起動で値を変えてはならない"
     );
 }
 

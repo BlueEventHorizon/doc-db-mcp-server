@@ -62,6 +62,7 @@ pub(super) fn fake_chunk(path: &str, text: &str) -> Chunk {
         local_path: None,
         index: 0,
         hash: None,
+        chunk_size: None,
     }
 }
 

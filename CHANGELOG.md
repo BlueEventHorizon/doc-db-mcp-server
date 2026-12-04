@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`chunker.max_chunk_size` を変えて再起動すると、変更していない実ファイルが検索から消える不具合を修正した**: `local_path` の文書の本文は、検索時にファイルを再分割して復元するが、従来は検索時の設定で分割したため、チャンクの境界が変わると、登録時のハッシュと合わず、結果から外れて警告が出た（再同期は、Embedding が揃っているのでスキップされ、直らなかった）。登録時の最大文字数を record ごとに保存し（`records.chunk_size`）、復元に使う（SRC-07）。既存の DB は、起動時に `records.chunk_size` 列が追加される（旧版の record は値が空で、現在の設定で再分割する。旧版の doc-db に戻すときは、この列は無視される）。
+- CI の Clippy（`-D warnings`）が通るよう、検索条件を `search::Query` にまとめた（挙動の変更なし）。
+
 ## [0.5.2] - 2026-12-03
 
 ### Fixed

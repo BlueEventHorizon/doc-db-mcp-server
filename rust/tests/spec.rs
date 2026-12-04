@@ -645,6 +645,7 @@ pub(super) fn chunk(path: &str, text: &str, vector: [f32; 3]) -> Chunk {
         local_path: None,
         index: 0,
         hash: None,
+        chunk_size: None,
     }
 }
 

@@ -549,6 +549,7 @@ impl Server {
                     file_id: &file_id,
                     hash: &hash,
                     local_path: local.as_deref(),
+                    chunk_size: max_size,
                 };
                 store::save(db, &document, chunks, vectors)
             })

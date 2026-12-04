@@ -33,9 +33,11 @@ pub fn hydrate(chunks: Vec<Chunk>, max_chunk_size: usize) -> (Vec<Chunk>, Vec<St
     let mut loaded: HashMap<i64, Result<Vec<String>, String>> = HashMap::new();
     for chunk in &chunks {
         if let Some(path) = &chunk.local_path {
+            // SRC-04: 登録時の分割条件で作り直す。旧版の record（大きさを持たない）は、現在の設定を使う。
+            let size = chunk.chunk_size.unwrap_or(max_chunk_size);
             loaded
                 .entry(chunk.record_id)
-                .or_insert_with(|| load(path, max_chunk_size));
+                .or_insert_with(|| load(path, size));
         }
     }
     let mut kept = Vec::with_capacity(chunks.len());

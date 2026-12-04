@@ -691,6 +691,7 @@ mod tests {
             local_path: None,
             index: 0,
             hash: None,
+            chunk_size: None,
         }
     }
 

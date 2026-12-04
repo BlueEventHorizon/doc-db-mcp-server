@@ -47,6 +47,8 @@ pub struct Chunk {
     pub index: usize,
     /// チャンク本文の SHA-256（SRC-03）。旧版で登録したチャンクには無い。
     pub hash: Option<String>,
+    /// 登録時のチャンク分割の最大文字数（SRC-04）。旧版で登録した record には無い（現在の設定を使う）。
+    pub chunk_size: Option<usize>,
 }
 
 pub enum KeyState {
@@ -90,10 +92,13 @@ impl Store {
         // SRC-01 / SRC-03: 実ファイルの場所と、チャンク本文のハッシュ。既存の DB にも起動時に追加する。
         // SRC-05: 実ファイルの場所は series ごとに持つ（`series_keys.local_path`）。
         // 追加した時点の既存の行は、record の場所（`records.local_path`）を引き継ぐ。
-        for (table, column) in [
-            ("records", "local_path"),
-            ("chunks", "chunk_hash"),
-            ("series_keys", "local_path"),
+        // SRC-04: 登録時のチャンク分割の最大文字数（`records.chunk_size`）。検索時の再分割に、同じ値を使う。
+        // 旧版の record は NULL で、現在の設定を使う。
+        for (table, column, column_type) in [
+            ("records", "local_path", "TEXT"),
+            ("chunks", "chunk_hash", "TEXT"),
+            ("series_keys", "local_path", "TEXT"),
+            ("records", "chunk_size", "INTEGER"),
         ] {
             let exists: bool = tx.query_row(
                 &format!("SELECT EXISTS(SELECT 1 FROM pragma_table_info('{table}') WHERE name='{column}')"),
@@ -101,7 +106,10 @@ impl Store {
                 |row| row.get(0),
             )?;
             if !exists {
-                tx.execute(&format!("ALTER TABLE {table} ADD COLUMN {column} TEXT"), [])?;
+                tx.execute(
+                    &format!("ALTER TABLE {table} ADD COLUMN {column} {column_type}"),
+                    [],
+                )?;
                 if table == "series_keys" {
                     tx.execute(
                         "UPDATE series_keys SET local_path=(SELECT local_path FROM records WHERE records.id=series_keys.record_id)",
@@ -386,6 +394,8 @@ pub struct Document<'a> {
     pub hash: &'a str,
     /// 実ファイルの場所。`Some` なら、本文を DB に持たない（SRC-01）。
     pub local_path: Option<&'a str>,
+    /// 登録時のチャンク分割の最大文字数（SRC-04）。
+    pub chunk_size: usize,
 }
 
 pub fn save(
@@ -400,15 +410,16 @@ pub fn save(
         file_id,
         hash,
         local_path,
+        chunk_size,
     } = *document;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     require_writable(&tx, key)?;
     let timestamp = now();
     let id: i64 = tx.query_row(
-        "INSERT INTO records (key,file_id,content_hash,created_at,updated_at,local_path) VALUES (?1,?2,?3,?4,?4,?5)
-         ON CONFLICT (key,file_id,content_hash) DO UPDATE SET updated_at=excluded.updated_at,local_path=excluded.local_path
+        "INSERT INTO records (key,file_id,content_hash,created_at,updated_at,local_path,chunk_size) VALUES (?1,?2,?3,?4,?4,?5,?6)
+         ON CONFLICT (key,file_id,content_hash) DO UPDATE SET updated_at=excluded.updated_at,local_path=excluded.local_path,chunk_size=excluded.chunk_size
          RETURNING id",
-        params![key, file_id, hash, timestamp, local_path],
+        params![key, file_id, hash, timestamp, local_path, i64::try_from(chunk_size)?],
         |row| row.get(0),
     )?;
     tx.execute("DELETE FROM chunks WHERE record_id=?1", [id])?;
@@ -552,7 +563,7 @@ fn read_chunks(
         .collect();
     let mut stmt = tx.prepare_cached(
         // SRC-05: 問い合わせの series の場所を使う。series の指定が無いとき（または場所が無いとき）は、record の場所。
-        "SELECT r.id,r.file_id,c.heading_path,c.text,e.vector,COALESCE(sk.local_path,r.local_path),c.chunk_index,c.chunk_hash
+        "SELECT r.id,r.file_id,c.heading_path,c.text,e.vector,COALESCE(sk.local_path,r.local_path),c.chunk_index,c.chunk_hash,r.chunk_size
          FROM records r JOIN chunks c ON c.record_id=r.id
          LEFT JOIN series_keys sk ON sk.record_id=r.id AND sk.series=?2
          LEFT JOIN embeddings e ON e.chunk_id=c.id AND ?3
@@ -586,6 +597,10 @@ fn read_chunks(
             local_path,
             index: usize::try_from(row.get::<_, i64>(6)?)?,
             hash: row.get(7)?,
+            chunk_size: row
+                .get::<_, Option<i64>>(8)?
+                .map(usize::try_from)
+                .transpose()?,
         });
     }
     Ok(chunks)
