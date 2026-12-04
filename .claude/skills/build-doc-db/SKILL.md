@@ -26,7 +26,7 @@ Claude Code の MCP 登録は不要。
   branch 版管理をしない汎用文書では固定値を使う (query 側も同じ固定値で検索する)
 - **manifest 方式で蓄積**: `sync_documents` は desired-state 同期 (渡した一覧 = 完全な
   現在状態) なので、素朴に使うと呼び出しごとに前回格納分が切り離される。本 SKILL は
-  登録済み一覧を `~/.doc-db/skill-manifests/generic-docs.json` に永続化し、毎回
+  登録済み一覧を `~/.doc-db/skill-manifests/generic-docs.main.<digest>.json`（KEY と series の組ごとのファイル）に永続化し、毎回
   manifest 全体を sync することで「追加で貯める」を実現する
 - **文書識別子は絶対パス** (グローバル格納庫でのプロジェクト間衝突を避けるため)
 - **削除追従**: manifest 上のファイルがディスクから消えていれば自動 prune → sync で
@@ -132,4 +132,5 @@ remove / resync も Step 3 と同様に `sync-status` をポーリングして�
   場合 manifest は更新されず、次回の add / resync で自然に収束する
 - **KEY 全体の廃棄**: `generic-docs` を丸ごと消したい場合は `manage-db-indexes` SKILL の
   ゴミ箱投入を使う (manifest ファイルは手動で削除する:
-  `rm ~/.doc-db/skill-manifests/generic-docs.json`)
+  `rm ~/.doc-db/skill-manifests/generic-docs.main.*.json`。`list` が表示する KEY・series の
+  manifest が対象)

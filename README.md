@@ -426,7 +426,7 @@ doc-db は「クライアント側が自分の文書一覧を管理し、サー�
   ディレクトリ定義）から解決する。KEY・series は「プロジェクト名 + git branch」で自動決定
 - `/build-doc-db` / `/query-doc-db` は `.doc_structure.yaml` に依らず、KEY `generic-docs`・
   series `main` 固定のプロジェクト横断の格納庫を使う（登録一覧は
-  `~/.doc-db/skill-manifests/<key>.json` に永続化）
+  `~/.doc-db/skill-manifests/<key>.<series>.<digest>.json` に永続化）
 - 8 ディレクトリを rsync すれば**他プロジェクトでもそのまま動く**
 
 セットアップ・`.doc_structure.yaml` の書式・独自クライアントの作り方は

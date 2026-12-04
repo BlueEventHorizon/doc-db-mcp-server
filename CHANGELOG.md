@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **同梱 SKILL（参考実装）`build-doc-db` の manifest が、KEY・series をまたいで衝突する不具合と、並行する `add` が互いの追加を落とす不具合を修正した**: manifest の保存先を、KEY と series の組ごと（`<key>.<series>.<digest>.json`）にし、読み込み時に保存された KEY・series を照合する。旧形式の manifest は、中の KEY・series が一致するときだけ引き継ぐ。同じ KEY・series の `add` / `remove` / `resync` は、プロセス間のロックで直列にし、保存は一時ファイルから置き換える。`query-doc-db` の `show_manifest.py` も同じ規則にし、`--series` を追加した（`scripts/skill_manifest_test.py`）。
+- 同梱 SKILL の README に、`resolve_docs.py` が `patterns.target_glob` を無視する制限を明記した。
+
 ## [0.5.2] - 2026-12-03
 
 ### Fixed

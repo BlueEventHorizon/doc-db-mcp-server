@@ -71,6 +71,9 @@ specs:
   （[forge](https://github.com/BlueEventHorizon/bw-cc-plugins) の `.doc_structure.yaml`
   v3.0 と互換で、forge 利用時は `/forge:setup-doc-structure` で対話生成できる。
   forge がなくても上記を手書きすれば足りる）
+- **制限: forge の `.doc_structure.yaml` にある `patterns.target_glob`（例: `**/APP-*.md`）は無視する**。
+  `root_dirs` 配下の `*.md` をすべて対象にするので、対象を絞りたいときは、`root_dirs` を細かく指定するか、
+  `patterns.exclude` で除く（この参考実装の制限。`target_glob` を解釈するのは forge 側の resolver）
 - パーサーは stdlib のみの行ベース実装（PyYAML 不要）。**コメントは行頭 `#` のみ対応で、
   値の後ろの行内コメント（`- docs/rules/ # メモ` 等）は書けない**（値の一部として
   解釈され、対象が解決できなくなる）。挙動の正本は `*/scripts/resolve_docs.py`
@@ -109,7 +112,7 @@ MCP handshake (initialize → notifications/initialized → tools/call) を発�
 
 specs / rules 系 SKILL は以下の自動命名を採用する
 (**例外**: `/build-doc-db` / `/query-doc-db` は KEY 固定 `generic-docs`・series 固定 `main` の
-プロジェクト横断グローバル格納庫。登録済み一覧は `~/.doc-db/skill-manifests/<key>.json` の
+プロジェクト横断グローバル格納庫。登録済み一覧は `~/.doc-db/skill-manifests/<key>.<series>.<digest>.json`（KEY と series の組ごと）の
 manifest で永続化し、毎回 manifest 全体を desired-state 同期することで蓄積を実現する):
 
 - **KEY**: `<project-dir-basename>-<specs|rules>`\
