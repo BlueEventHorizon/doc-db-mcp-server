@@ -380,6 +380,45 @@ async fn two_series_sharing_one_record_each_keep_their_own_file_location() {
     env.finish().await;
 }
 
+/// SRC-07 / SRC-02: `chunker.max_chunk_size` を変えて再起動しても、未変更の実ファイルは、登録時と同じチャンクで
+/// 復元できる（検索結果から外れず、警告も出ない）。再同期（Embedding が揃っているので skipped）も、結果を変えない。
+/// 検出できる破り方: 検索時に、現在の設定で再分割する（登録時の分割条件を使わない）。
+#[tokio::test]
+async fn changing_the_chunk_size_does_not_make_unchanged_files_unsearchable() {
+    let mut env = Env::new().await;
+    let workspace = Workspace::new();
+    let base = root(&workspace);
+    let lines: Vec<String> = (1..=6)
+        .map(|n| format!("第{n}段落の本文です。固有の語 alpha{n} を含みます。"))
+        .collect();
+    let content = format!("# 見出し\n{}", lines.join("\n\n"));
+    let file = write(&base, "doc.md", &content);
+    let documents = json!([{"path":"doc.md","local_path":file}]);
+    sync(&mut env, "main", documents.clone()).await;
+    let before = search(&mut env, "main", "grep", "alpha3").await;
+    assert_eq!(hits(&before).len(), 1, "{before}");
+    assert!(no_warnings(&before), "{before}");
+
+    // 登録時（既定の 1500 文字）より、はるかに小さい値に変えて再起動する。
+    let mut env = env
+        .restart_with(|cfg| cfg.chunker.max_chunk_size = 40)
+        .await;
+    let after = search(&mut env, "main", "grep", "alpha3").await;
+    assert_eq!(hits(&after), hits(&before), "{after}");
+    assert!(no_warnings(&after), "{after}");
+
+    let resynced = sync(&mut env, "main", documents).await;
+    assert_eq!(
+        (resynced["processed"].clone(), resynced["skipped"].clone()),
+        (json!(0), json!(1)),
+        "{resynced}"
+    );
+    let again = search(&mut env, "main", "grep", "alpha3").await;
+    assert_eq!(hits(&again), hits(&before), "{again}");
+    assert!(no_warnings(&again), "{again}");
+    env.finish().await;
+}
+
 /// SRC-05: series ごとの場所の列が無い旧版の DB は、起動時に列が追加され、場所は、record の場所を引き継ぐ。
 /// 追加は一度だけで、次に開いたときに、series の場所を上書きしない。
 #[test]
@@ -428,6 +467,128 @@ fn a_database_of_an_older_version_keeps_its_locations_per_series() {
             .iter()
             .all(|location| location.as_deref() == Some("/new/place.md")),
         "二度目の起動で series の場所を上書きしてはならない"
+    );
+}
+
+/// SRC-07: 登録時の大きさを持たない旧版の record（実ファイルを指す）は、次の再同期（Embedding が揃っているのでスキップ）で、
+/// 現在の設定の値に固定される。その後に `max_chunk_size` を変えても、変えていないファイルは検索から外れない。
+/// 検出できる破り方: スキップされる再同期が、大きさを書かない（NULL のまま、設定変更で再び消える）。
+#[tokio::test]
+async fn a_record_of_an_older_version_is_pinned_to_the_current_size_by_the_next_sync() {
+    let mut env = Env::new().await;
+    let workspace = Workspace::new();
+    let base = root(&workspace);
+    let lines: Vec<String> = (1..=6)
+        .map(|n| format!("第{n}段落の本文です。固有の語 alpha{n} を含みます。"))
+        .collect();
+    let content = format!("# 見出し\n{}", lines.join("\n\n"));
+    let file = write(&base, "doc.md", &content);
+    let documents = json!([{"path":"doc.md","local_path":file}]);
+    sync(&mut env, "main", documents.clone()).await;
+    let before = search(&mut env, "main", "grep", "alpha3").await;
+    assert_eq!(hits(&before).len(), 1, "{before}");
+
+    // 旧版の登録を再現する: 大きさを持たない。
+    env.exec("UPDATE records SET chunk_size=NULL");
+    let resynced = sync(&mut env, "main", documents).await;
+    assert_eq!(resynced["skipped"], 1, "{resynced}");
+    assert_eq!(
+        env.count("SELECT COUNT(*) FROM records WHERE chunk_size IS NOT NULL"),
+        1,
+        "スキップされる再同期でも、大きさを固定する"
+    );
+
+    let mut env = env
+        .restart_with(|cfg| cfg.chunker.max_chunk_size = 40)
+        .await;
+    let after = search(&mut env, "main", "grep", "alpha3").await;
+    assert_eq!(hits(&after), hits(&before), "{after}");
+    assert!(no_warnings(&after), "{after}");
+    env.finish().await;
+}
+
+/// SRC-07 / DIF-02: Embedding が欠けた実ファイルの record は、`max_chunk_size` を変えた後の再同期でも、登録時と同じ分割で、
+/// 欠けたチャンクだけを補う（全チャンクを Embedding し直さない）。
+/// 検出できる破り方: 補完の再分割に、現在の設定を使う（分割が合わず、全チャンクを登録し直す）。
+#[tokio::test]
+async fn filling_a_missing_embedding_after_a_size_change_does_not_embed_everything_again() {
+    let mut env = Env::new().await;
+    let workspace = Workspace::new();
+    let base = root(&workspace);
+    let mut body = String::from("# Big\n");
+    for index in 0..150 {
+        body.push_str(&format!("## S{index}\nsection number {index} text\n"));
+        if index == 120 {
+            body.push_str("FAILMARK\n");
+        }
+    }
+    let file = write(&base, "big.md", &body);
+    let documents = json!([{"path":"big.md","local_path":file}]);
+    *env.fail_on.lock().unwrap() = Some("FAILMARK".to_owned());
+    let failed = env
+        .mcp
+        .tool(
+            "upsert_documents",
+            json!({"key":"test","series":"main","documents":documents.clone()}),
+        )
+        .await;
+    assert_eq!(failed["errors"][0]["code"], "EMBEDDING_FAILED", "{failed}");
+    let total = env.count("SELECT COUNT(*) FROM chunks");
+    assert_eq!(env.count("SELECT COUNT(*) FROM embeddings"), 100);
+
+    // 1 セクションが 20 文字を超えるので、小さい設定では、現在の設定で分割し直すと、チャンクの数が変わる。
+    let mut env = env
+        .restart_with(|cfg| cfg.chunker.max_chunk_size = 20)
+        .await;
+    let filled = env
+        .mcp
+        .tool(
+            "upsert_documents",
+            json!({"key":"test","series":"main","documents":documents}),
+        )
+        .await;
+    assert_eq!(filled["processed"], 1, "{filled}");
+    assert_eq!(
+        env.embed_calls.load(Ordering::SeqCst),
+        1,
+        "欠けた 50 チャンクを、1 回の呼び出しで補う（全チャンクを作り直さない）"
+    );
+    assert_eq!(env.count("SELECT COUNT(*) FROM chunks"), total);
+    assert_eq!(env.count("SELECT COUNT(*) FROM embeddings"), total);
+    env.finish().await;
+}
+
+/// SRC-07: 登録時の分割条件の列が無い旧版の DB は、起動時に列が追加され、旧版の record は NULL のまま
+/// （検索時は、現在の設定で再分割する）。起動し直しても、値を変えない。
+#[test]
+fn a_database_of_an_older_version_gets_the_chunk_size_column_without_a_value() {
+    let workspace = Workspace::new();
+    let db = workspace.0.join("legacy.sqlite");
+    seed_legacy_sqlite(&db, "# 見出し\n旧版の本文");
+    let sizes = || -> Vec<Option<i64>> {
+        let connection = Connection::open(&db).unwrap();
+        let mut statement = connection
+            .prepare("SELECT chunk_size FROM records ORDER BY id")
+            .unwrap();
+        statement
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    drop(crate::store::Store::open(db.to_str().unwrap(), 3).unwrap());
+    let migrated = sizes();
+    assert!(!migrated.is_empty(), "旧版の record が残っている");
+    assert!(migrated.iter().all(Option::is_none), "{migrated:?}");
+
+    Connection::open(&db)
+        .unwrap()
+        .execute("UPDATE records SET chunk_size=40", [])
+        .unwrap();
+    drop(crate::store::Store::open(db.to_str().unwrap(), 3).unwrap());
+    assert!(
+        sizes().iter().all(|size| *size == Some(40)),
+        "二度目の起動で値を変えてはならない"
     );
 }
 

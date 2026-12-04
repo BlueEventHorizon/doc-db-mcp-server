@@ -476,6 +476,7 @@ impl Server {
         // 現行と同じく、クライアントの hash に依存せず正規化後の本文から算出する。
         let hash = chunker::sha256_hex(&content);
         let (key, series) = (key.to_owned(), series.to_owned());
+        let max_size = self.0.config.chunker.max_chunk_size;
         let existing = {
             let (key, series, file_id, hash, local) = (
                 key.clone(),
@@ -486,21 +487,39 @@ impl Server {
             );
             self.0
                 .store
-                .run(move |db| store::reuse(db, &key, &series, &file_id, &hash, local.as_deref()))
+                .run(move |db| {
+                    store::reuse(
+                        db,
+                        &key,
+                        &series,
+                        &file_id,
+                        &hash,
+                        local.as_deref(),
+                        max_size,
+                    )
+                })
                 .await?
         };
         if matches!(existing, Reuse::Complete) {
             return Ok(UpsertOutcome::Skipped);
         }
-        let max_size = self.0.config.chunker.max_chunk_size;
+        // SRC-07: Embedding が欠けた同一内容の record は、登録時と同じ大きさで分割して、欠けたチャンクだけを補う
+        // （設定を変えた後でも、全チャンクを Embedding し直さない。DIF-02）。保存済みの大きさが無ければ、現在の設定。
+        let split_size = match &existing {
+            Reuse::Incomplete {
+                chunk_size: Some(stored),
+                ..
+            } => *stored,
+            _ => max_size,
+        };
         let chunks =
-            tokio::task::spawn_blocking(move || chunker::split(&content, max_size)).await??;
-        // Embedding が欠けた同一内容の record は skip せず、欠けたチャンクだけを再度 Embedding する。
-        // チャンクの分割が保存時と一致しない（設定変更など）ときは、全チャンクを登録し直す。
+            tokio::task::spawn_blocking(move || chunker::split(&content, split_size)).await??;
+        // チャンクの分割が保存時と一致しない（内容が同じでも、分割規則が変わったときなど）ときは、全チャンクを登録し直す。
         if let Reuse::Incomplete {
             record_id,
             total,
             missing,
+            ..
         } = existing
             && chunks.len() == total
             && missing.iter().all(|chunk| {
@@ -549,6 +568,7 @@ impl Server {
                     file_id: &file_id,
                     hash: &hash,
                     local_path: local.as_deref(),
+                    chunk_size: split_size,
                 };
                 store::save(db, &document, chunks, vectors)
             })
@@ -809,18 +829,16 @@ impl Server {
             .run(move |db| store::touch(db, &key))
             .await
             .err();
-        let mut result = search::run(
-            chunks,
-            input.query,
+        let request = search::Query {
+            text: input.query,
             mode,
             top,
-            input.literals,
-            input.lexical_fallback,
-            &self.0.config.bm25,
-            &self.0.openai,
-        )
-        .await
-        .map_err(internal)?;
+            literals: input.literals,
+            lexical_fallback: input.lexical_fallback,
+        };
+        let mut result = search::run(chunks, request, &self.0.config.bm25, &self.0.openai)
+            .await
+            .map_err(internal)?;
         result.warnings.splice(0..0, original_warnings);
         if let Some(error) = touch_error {
             tracing::warn!(%error, "最終アクセス時刻を更新できません");

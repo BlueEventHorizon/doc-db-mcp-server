@@ -54,7 +54,25 @@ impl Env {
     }
 
     async fn build(tweak: impl FnOnce(&mut Config), fake: bool) -> Self {
-        let workspace = Workspace::new();
+        Self::build_in(Workspace::new(), tweak, fake).await
+    }
+
+    /// サーバーを止めて、同じ作業場所・同じ DB のまま、設定を変えて起動し直す（設定変更を挟んだ再起動）。
+    pub(super) async fn restart_with(self, tweak: impl FnOnce(&mut Config)) -> Self {
+        let Self {
+            _workspace,
+            server,
+            tasks,
+            ..
+        } = self;
+        server.stop_jobs().await;
+        for task in tasks {
+            task.abort();
+        }
+        Self::build_in(_workspace, tweak, false).await
+    }
+
+    async fn build_in(workspace: Workspace, tweak: impl FnOnce(&mut Config), fake: bool) -> Self {
         let db = workspace.0.join("spec.sqlite");
         let mut cfg =
             Config::parse(include_bytes!("../../doc-db.yaml.example"), Path::new("/")).unwrap();
@@ -627,6 +645,7 @@ pub(super) fn chunk(path: &str, text: &str, vector: [f32; 3]) -> Chunk {
         local_path: None,
         index: 0,
         hash: None,
+        chunk_size: None,
     }
 }
 
@@ -701,21 +720,17 @@ async fn run_search_core(
     );
     let (url, task) = bind(mock).await;
     let api = OpenAi::mock(&cfg, url).unwrap();
-    let result = search::run(
-        chunks,
-        query.to_owned(),
-        Mode::parse(mode).unwrap(),
+    let request = search::Query {
+        text: query.to_owned(),
+        mode: Mode::parse(mode).unwrap(),
         top,
-        literals
+        literals: literals
             .iter()
             .map(|literal| (*literal).to_owned())
             .collect(),
-        false,
-        &cfg.bm25,
-        &api,
-    )
-    .await
-    .unwrap();
+        lexical_fallback: false,
+    };
+    let result = search::run(chunks, request, &cfg.bm25, &api).await.unwrap();
     task.abort();
     serde_json::to_value(&result).unwrap()
 }
@@ -2113,20 +2128,17 @@ async fn try_search_embedding_down(
     );
     let (url, task) = bind(mock).await;
     let api = OpenAi::mock(&cfg, url).unwrap();
-    let result = search::run(
-        chunks,
-        query.to_owned(),
-        Mode::parse(mode).unwrap(),
-        10,
-        literals
+    let request = search::Query {
+        text: query.to_owned(),
+        mode: Mode::parse(mode).unwrap(),
+        top: 10,
+        literals: literals
             .iter()
             .map(|literal| (*literal).to_owned())
             .collect(),
         lexical_fallback,
-        &cfg.bm25,
-        &api,
-    )
-    .await;
+    };
+    let result = search::run(chunks, request, &cfg.bm25, &api).await;
     task.abort();
     result.map(|result| serde_json::to_value(&result).unwrap())
 }
@@ -2240,18 +2252,14 @@ async fn run_rerank(
         );
     let (url, task) = bind(mock).await;
     let api = OpenAi::mock(&cfg, url).unwrap();
-    let result = search::run(
-        chunks,
-        query.to_owned(),
-        Mode::Rerank,
+    let request = search::Query {
+        text: query.to_owned(),
+        mode: Mode::Rerank,
         top,
-        literals.iter().map(|item| (*item).to_owned()).collect(),
-        false,
-        &cfg.bm25,
-        &api,
-    )
-    .await
-    .unwrap();
+        literals: literals.iter().map(|item| (*item).to_owned()).collect(),
+        lexical_fallback: false,
+    };
+    let result = search::run(chunks, request, &cfg.bm25, &api).await.unwrap();
     task.abort();
     let request = captured
         .lock()

@@ -200,7 +200,7 @@ Claude Code の MCP 登録は不要。他プロジェクトへディレクトリ
 `build-doc-db` / `query-doc-db` は `.doc_structure.yaml` に依らない**汎用文書の格納・検索**
 （KEY 固定 `generic-docs`・series 固定 `main` のプロジェクト横断グローバル格納庫）。
 `sync_documents` の desired-state 特性で前回格納分が切り離されないよう、登録済み一覧を
-`~/.doc-db/skill-manifests/<key>.json` の manifest に永続化し、毎回 manifest 全体を同期する。
+`~/.doc-db/skill-manifests/<key>.<series>.<digest>.json` の manifest に永続化し、毎回 manifest 全体を同期する。
 
 - **`docdb_client.py`** (8 SKILL に同一コピー): MCP Streamable HTTP handshake を stdlib のみで実装。
   `sync`（v0.2.0+ 推奨）は desired-state 同期を 1 回投入 + `get_sync_status` ポーリングで進捗を

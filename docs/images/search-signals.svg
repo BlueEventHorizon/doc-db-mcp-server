@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 320" width="900" height="320" font-family="system-ui, -apple-system, 'Hiragino Sans', 'Noto Sans CJK JP', sans-serif">
+  <title>検索の仕組み。質問を、意味・用語・文字列の 3 つの方法で並行して探し、見つけた方法を添えて 1 つにまとめて返す</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#3b82f6"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="900" height="320" rx="16" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="450" y="40" text-anchor="middle" font-size="22" font-weight="700" fill="#0f172a">3 つの方法を並行して使い、1 つの候補にまとめる</text>
+
+  <rect x="24" y="72" width="240" height="170" rx="12" fill="#ffffff" stroke="#bfdbfe" stroke-width="2"/>
+  <circle cx="52" cy="100" r="15" fill="#2563eb"/>
+  <text x="52" y="106" text-anchor="middle" font-size="16" font-weight="700" fill="#ffffff">1</text>
+  <text x="40" y="146" font-size="16" font-weight="700" fill="#1e40af">質問を受ける</text>
+  <text x="40" y="170" font-size="13" fill="#475569">日本語・英語のどんな</text>
+  <text x="40" y="190" font-size="13" fill="#475569">文章でもよい。ID や</text>
+  <text x="40" y="210" font-size="13" fill="#475569">ファイル名を含んでもよい</text>
+
+  <line x1="266" y1="157" x2="328" y2="157" stroke="#3b82f6" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <rect x="330" y="72" width="240" height="170" rx="12" fill="#ffffff" stroke="#bfdbfe" stroke-width="2"/>
+  <circle cx="358" cy="100" r="15" fill="#2563eb"/>
+  <text x="358" y="106" text-anchor="middle" font-size="16" font-weight="700" fill="#ffffff">2</text>
+  <text x="346" y="146" font-size="16" font-weight="700" fill="#1e40af">並行して探す</text>
+  <text x="346" y="170" font-size="13" fill="#475569">emb：意味の近さ</text>
+  <text x="346" y="190" font-size="13" fill="#475569">lex：用語の一致（BM25）</text>
+  <text x="346" y="210" font-size="13" fill="#475569">grep：ID・ファイル名</text>
+
+  <line x1="572" y1="157" x2="634" y2="157" stroke="#3b82f6" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <rect x="636" y="72" width="240" height="170" rx="12" fill="#ffffff" stroke="#bfdbfe" stroke-width="2"/>
+  <circle cx="664" cy="100" r="15" fill="#2563eb"/>
+  <text x="664" y="106" text-anchor="middle" font-size="16" font-weight="700" fill="#ffffff">3</text>
+  <text x="652" y="146" font-size="16" font-weight="700" fill="#1e40af">まとめて返す</text>
+  <text x="652" y="170" font-size="13" fill="#475569">候補を 1 つに統合し、</text>
+  <text x="652" y="190" font-size="13" fill="#475569">どの方法で見つけたかを</text>
+  <text x="652" y="210" font-size="13" fill="#475569">origin_signals に付ける</text>
+
+  <rect x="24" y="264" width="852" height="38" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="450" y="289" text-anchor="middle" font-size="15" font-weight="700" fill="#1e3a8a">意味・用語・文字列の得意が違う方法を重ね、取りこぼしを減らす</text>
+</svg>

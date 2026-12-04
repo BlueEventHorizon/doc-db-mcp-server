@@ -5,8 +5,10 @@
 doc-db の `sync_documents` (v0.2.0+) は desired-state 同期であり、渡した一覧が
 「当該 key・series の完全な現在状態」になる。そのまま使うと呼び出しごとに
 前回格納分が切り離されてしまうため、本スクリプトは登録済み文書の一覧を
-manifest (`~/.doc-db/skill-manifests/<key>.json`) に永続化し、**毎回 manifest
-全体を sync する**ことで「追加で貯める」セマンティクスを実現する。
+manifest (`~/.doc-db/skill-manifests/<key>.<series>.<digest>.json`。KEY と series の
+組ごとに別のファイル) に永続化し、**毎回 manifest 全体を sync する**ことで
+「追加で貯める」セマンティクスを実現する。同じ KEY・series の add / remove / resync は、
+プロセス間のロックで直列に実行する (並行する add が互いの追加を落とさないため)。
 
 - 文書識別子 (doc-db の path) は**絶対パス**を使う。KEY はプロジェクト横断の
   グローバルな格納庫として扱うため、プロジェクト相対パスでは衝突し得る
@@ -41,9 +43,17 @@ exit code (--start-only 指定時): 0 投入成功 / 1 接続失敗・引数エ�
 from __future__ import annotations
 
 import argparse
+import contextlib
+import hashlib
 import json
+import os
 import sys
 from pathlib import Path
+
+try:
+    import fcntl  # POSIX のみ。無い環境（Windows）では、ロックなしで動く
+except ImportError:  # pragma: no cover
+    fcntl = None  # type: ignore[assignment]
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -55,42 +65,106 @@ DEFAULT_EXTS = ".md,.markdown,.txt"
 MANIFEST_DIR = Path.home() / ".doc-db" / "skill-manifests"
 
 
-def manifest_path(key: str) -> Path:
-    # KEY は opaque だが '/' 等を含むとパス崩壊するため安全化する
-    safe = "".join(c if (c.isalnum() or c in "-_.") else "_" for c in key)
-    return MANIFEST_DIR / f"{safe}.json"
+def _safe(text: str) -> str:
+    # '/' 等を含むとパス崩壊するため、ファイル名に使える文字だけにする（衝突は digest で避ける）
+    return "".join(c if (c.isalnum() or c in "-_.") else "_" for c in text)
 
 
-def load_manifest(key: str) -> "list[str]":
-    p = manifest_path(key)
-    if not p.exists():
-        return []
+def manifest_path(key: str, series: str) -> Path:
+    """KEY と series の組ごとに、衝突しない保存先を返す。
+
+    安全化で同じ名前になる KEY（`team/docs` と `team_docs`）や、同じ KEY の別 series が、
+    同じ manifest を共有しないよう、組の digest を名前に含める。
+    """
+    digest = hashlib.sha256(f"{key}\0{series}".encode("utf-8")).hexdigest()[:12]
+    return MANIFEST_DIR / f"{_safe(key)}.{_safe(series)}.{digest}.json"
+
+
+def legacy_manifest_path(key: str) -> Path:
+    """旧形式（KEY だけで決まる名前）。series を区別できないため、読み込み時に中身で照合する。"""
+    return MANIFEST_DIR / f"{_safe(key)}.json"
+
+
+def _read_manifest_file(p: Path) -> dict:
     try:
         data = json.loads(p.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError) as e:
         print(f"ERROR: manifest の読み込みに失敗しました ({p}): {e}", file=sys.stderr)
         raise SystemExit(1)
-    docs = data.get("documents", [])
-    if not isinstance(docs, list):
+    if not isinstance(data, dict) or not isinstance(data.get("documents", []), list):
         print(
             f"ERROR: manifest の形式が不正です ({p}): documents が配列ではありません",
             file=sys.stderr,
         )
         raise SystemExit(1)
-    return [str(d) for d in docs]
+    return data
+
+
+def load_manifest(key: str, series: str) -> "list[str]":
+    """KEY と series の組の manifest を読む。保存された KEY・series が一致しないものは使わない。"""
+    p = manifest_path(key, series)
+    if p.exists():
+        data = _read_manifest_file(p)
+        if data.get("key") != key or data.get("series") != series:
+            print(
+                f"ERROR: manifest の KEY・series が一致しません ({p}): "
+                f"保存={data.get('key')!r}/{data.get('series')!r} 指定={key!r}/{series!r}",
+                file=sys.stderr,
+            )
+            raise SystemExit(1)
+        return [str(d) for d in data.get("documents", [])]
+    # 旧形式からの移行: 中に保存された KEY・series が一致するときだけ引き継ぐ
+    legacy = legacy_manifest_path(key)
+    if legacy.exists():
+        data = _read_manifest_file(legacy)
+        if data.get("key") == key and data.get("series") == series:
+            return [str(d) for d in data.get("documents", [])]
+    return []
 
 
 def save_manifest(key: str, series: str, documents: "list[str]") -> None:
     MANIFEST_DIR.mkdir(parents=True, exist_ok=True)
-    manifest_path(key).write_text(
+    target = manifest_path(key, series)
+    text = (
         json.dumps(
             {"key": key, "series": series, "documents": sorted(documents)},
             ensure_ascii=False,
             indent=2,
         )
-        + "\n",
-        encoding="utf-8",
+        + "\n"
     )
+    # 書き込み途中の状態を他のプロセスに読ませないため、一時ファイルへ書いて置き換える
+    tmp = target.with_name(f"{target.name}.{os.getpid()}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, target)
+    # 旧形式のファイルは、中の KEY・series が一致するときだけ、引き継ぎ済みとして除く
+    legacy = legacy_manifest_path(key)
+    if legacy.exists() and legacy != target:
+        try:
+            data = json.loads(legacy.read_text(encoding="utf-8"))
+            if data.get("key") == key and data.get("series") == series:
+                legacy.unlink()
+        except (json.JSONDecodeError, OSError):
+            pass
+
+
+@contextlib.contextmanager
+def manifest_lock(key: str, series: str):
+    """同じ KEY・series の manifest の「読み込み → 同期 → 保存」を、プロセス間で直列にする。
+
+    並行する add が、同じ manifest を読んで別々に追加し、後の一覧が先の追加を落とすのを防ぐ。
+    `--start-only` では、sync_documents の投入が受理されるまでを直列にする（ジョブの完了は待たない）。
+    """
+    MANIFEST_DIR.mkdir(parents=True, exist_ok=True)
+    lock_path = manifest_path(key, series).with_suffix(".lock")
+    with open(lock_path, "w") as handle:
+        if fcntl is not None:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            if fcntl is not None:
+                fcntl.flock(handle, fcntl.LOCK_UN)
 
 
 def expand_paths(raw_paths: "list[str]", exts: "set[str]") -> "list[str]":
@@ -219,13 +293,21 @@ def main() -> int:
     exts = {
         e if e.startswith(".") else f".{e}" for e in args.exts.lower().split(",") if e
     }
-    manifest = load_manifest(args.key)
+    if args.command == "list":
+        return execute(args, exts)  # 読むだけなので、ロックしない
+    with manifest_lock(args.key, args.series):
+        return execute(args, exts)
+
+
+def execute(args: argparse.Namespace, exts: "set[str]") -> int:
+    manifest = load_manifest(args.key, args.series)
 
     if args.command == "list":
         json.dump(
             {
                 "status": "ok",
                 "key": args.key,
+                "series": args.series,
                 "count": len(manifest),
                 "documents": sorted(manifest),
             },
