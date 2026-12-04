@@ -16,7 +16,7 @@ help:
 	@echo "  make version          - VERSION ファイルの値を表示"
 	@echo "  make test             - cargo test --locked"
 	@echo "  make test-go          - 移植前の Go 版の比較用テスト"
-	@echo "  make test-scripts     - scripts/ の回帰テスト（doc_db_server.sh は実機の doc-db に触れない。spec_test_matrix.py）"
+	@echo "  make test-scripts     - scripts/ の回帰テスト（doc_db_server.sh は実機の doc-db に触れない。spec_test_matrix.py、同梱 SKILL の manifest）"
 	@echo "  make eval             - 検索品質の評価（要 make build と OPENAI_API_DOCDB_KEY。QLT-02/03。scripts/eval/）"
 	@echo "  make spec-matrix      - 要件・設計とテストの対応表を生成して DES-001 §11.1 に書く（VER-02。書いたあとに dprint fmt）"
 	@echo "  make spec-matrix-check - DES-001 §11.1 の対応表が、テストのコメントから生成した表と一致するか確かめる"
@@ -48,6 +48,7 @@ test-go:
 test-scripts:
 	@bash scripts/doc_db_server_test.sh
 	@python3 scripts/spec_test_matrix_test.py
+	@python3 scripts/skill_manifest_test.py
 
 # 検索品質の評価。このリポジトリの文書をコーパスにして、質問ごとの文書再現率を測る（scripts/eval/）。
 # 既定の基準は APP-001 QLT-02（種類ごとの再現率 0.90 以上）と QLT-04（返却チャンク数の平均 30 以下）。
