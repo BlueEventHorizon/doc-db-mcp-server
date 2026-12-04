@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-04
+
+### Changed
+
+- README に、導入文と特長の箇条書き、説明図 3 枚（二層の設計・検索の仕組み・series と重複排除。`docs/images/`）を追加した。
+
 ### Fixed
 
 - **`chunker.max_chunk_size` を変えて再起動すると、変更していない実ファイルが検索から消える不具合を修正した（本版以降に登録・再同期した record）**: `local_path` の文書の本文は、検索時にファイルを再分割して復元するが、従来は検索時の設定で分割したため、チャンクの境界が変わると、登録時のハッシュと合わず、結果から外れて警告が出た（再同期は、Embedding が揃っているのでスキップされ、直らなかった）。登録時の最大文字数を record ごとに保存し（`records.chunk_size`）、復元に使う（SRC-07）。既存の DB は、起動時に `records.chunk_size` 列が追加される。旧版の record は値が空で、次の再同期（doc-link は同期のたびに全件を渡す）のときに、そのときの設定の値に固定される。**既に設定を変えた後に更新した場合は、その record は救えない**（`delete_series` してから同期し直す）。Embedding が欠けた record の補完も、登録時の値で分割する。チャンクの分割規則そのものを変える版は、この修正では保護されず、既存の record の再登録が必要になる。旧版の doc-db に戻すと、この列は無視され、戻してから再登録した record は、再び更新すると、値が古いままになることがある。
@@ -862,7 +868,8 @@ v0.1.2 後の詳細監査で発見した reference (`reference/doc-db/scripts/*.
 - CJK regex を `[^\x00-\x7F]+` に修正（Go RE2 の `\W` は ASCII 専用のため）
 - bm25_df の DF 計算: `termSet` + `df -= 1` に統一（DF はレコード単位、DES-001 §6.2）
 
-[Unreleased]: https://github.com/BlueEventHorizon/doc-db-mcp-server/compare/v0.5.2...HEAD
+[Unreleased]: https://github.com/BlueEventHorizon/doc-db-mcp-server/compare/v0.5.3...HEAD
+[0.5.3]: https://github.com/BlueEventHorizon/doc-db-mcp-server/releases/tag/v0.5.3
 [0.5.2]: https://github.com/BlueEventHorizon/doc-db-mcp-server/releases/tag/v0.5.2
 [0.5.1]: https://github.com/BlueEventHorizon/doc-db-mcp-server/releases/tag/v0.5.1
 [0.5.0]: https://github.com/BlueEventHorizon/doc-db-mcp-server/releases/tag/v0.5.0
