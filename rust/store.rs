@@ -47,7 +47,7 @@ pub struct Chunk {
     pub index: usize,
     /// チャンク本文の SHA-256（SRC-03）。旧版で登録したチャンクには無い。
     pub hash: Option<String>,
-    /// 登録時のチャンク分割の最大文字数（SRC-04）。旧版で登録した record には無い（現在の設定を使う）。
+    /// 登録時のチャンク分割の最大文字数（SRC-07）。旧版で登録して、まだ再同期していない record には無い（現在の設定を使う）。
     pub chunk_size: Option<usize>,
 }
 
@@ -92,8 +92,8 @@ impl Store {
         // SRC-01 / SRC-03: 実ファイルの場所と、チャンク本文のハッシュ。既存の DB にも起動時に追加する。
         // SRC-05: 実ファイルの場所は series ごとに持つ（`series_keys.local_path`）。
         // 追加した時点の既存の行は、record の場所（`records.local_path`）を引き継ぐ。
-        // SRC-04: 登録時のチャンク分割の最大文字数（`records.chunk_size`）。検索時の再分割に、同じ値を使う。
-        // 旧版の record は NULL で、現在の設定を使う。
+        // SRC-07: 登録時のチャンク分割の最大文字数（`records.chunk_size`）。検索時の再分割に、同じ値を使う。
+        // 旧版の record は NULL で、現在の設定を使う（再同期のとき、現在の設定の値に固定する。`reuse`）。
         for (table, column, column_type) in [
             ("records", "local_path", "TEXT"),
             ("chunks", "chunk_hash", "TEXT"),
@@ -267,6 +267,9 @@ pub enum Reuse {
         record_id: i64,
         total: usize,
         missing: Vec<MissingChunk>,
+        /// 登録時のチャンク分割の最大文字数（SRC-07）。補うチャンクを、登録時と同じ分割で作り直すのに使う。
+        /// 実ファイルが無い登録（本文を DB に持つ）は持たない。
+        chunk_size: Option<usize>,
     },
 }
 
@@ -278,12 +281,20 @@ pub fn reuse(
     file_id: &str,
     hash: &str,
     local_path: Option<&str>,
+    chunk_size: usize,
 ) -> Result<Reuse> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     require_writable(&tx, key)?;
     let Some(id) = record_id(&tx, key, file_id, hash)? else {
         return Ok(Reuse::New);
     };
+    // SRC-07: 登録時の大きさを持たない、実ファイルを指す旧版の record は、この再同期で、現在の設定の値に固定する
+    // （再同期は Embedding が揃っていればスキップされ、`save` を通らないので、ここで書かないと、永久に空のまま、
+    // 設定を変えたときに本文を復元できなくなる）。設定を既に変えた後は、登録時の値とは限らない。
+    tx.execute(
+        "UPDATE records SET chunk_size=?2 WHERE id=?1 AND chunk_size IS NULL AND local_path IS NOT NULL",
+        params![id, i64::try_from(chunk_size)?],
+    )?;
     // SRC-01: 既存の record が実ファイルを指しているときは、`local_path` から来た登録で、実ファイルの場所を最新にする
     // （同じ内容のファイルは、どの場所にあっても同じ本文である）。
     // 旧版で登録した record（場所を持たず、本文を DB に持つ）は、そのまま再利用する（DIF-02。Embedding を再計算しない）。
@@ -342,10 +353,15 @@ pub fn reuse(
             [id],
             |row| row.get(0),
         )?;
+        let stored: Option<i64> =
+            tx.query_row("SELECT chunk_size FROM records WHERE id=?1", [id], |row| {
+                row.get(0)
+            })?;
         Reuse::Incomplete {
             record_id: id,
             total: usize::try_from(total)?,
             missing,
+            chunk_size: stored.map(usize::try_from).transpose()?,
         }
     };
     tx.commit()?;
@@ -394,7 +410,7 @@ pub struct Document<'a> {
     pub hash: &'a str,
     /// 実ファイルの場所。`Some` なら、本文を DB に持たない（SRC-01）。
     pub local_path: Option<&'a str>,
-    /// 登録時のチャンク分割の最大文字数（SRC-04）。
+    /// 登録時のチャンク分割の最大文字数（SRC-07）。
     pub chunk_size: usize,
 }
 
