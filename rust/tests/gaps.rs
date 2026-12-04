@@ -1155,17 +1155,14 @@ async fn search_against_failing_upstream(
         chunk("a.md", "needle の説明", [1.0, 0.0, 0.0]),
         chunk("b.md", "別の内容", [0.0, 1.0, 0.0]),
     ];
-    let result = search::run(
-        chunks,
-        "needle".to_owned(),
-        Mode::All,
-        10,
-        Vec::new(),
+    let request = search::Query {
+        text: "needle".to_owned(),
+        mode: Mode::All,
+        top: 10,
+        literals: Vec::new(),
         lexical_fallback,
-        &cfg.bm25,
-        &api,
-    )
-    .await;
+    };
+    let result = search::run(chunks, request, &cfg.bm25, &api).await;
     task.abort();
     result.map(|result| serde_json::to_value(&result).unwrap())
 }

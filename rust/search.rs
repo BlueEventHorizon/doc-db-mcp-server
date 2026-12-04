@@ -78,16 +78,28 @@ pub struct SearchResult {
     pub warnings: Vec<String>,
 }
 
+/// 検索の条件（質問・モード・件数・呼び出し側が追加した語・縮退の指定）。
+pub struct Query {
+    pub text: String,
+    pub mode: Mode,
+    pub top: usize,
+    pub literals: Vec<String>,
+    pub lexical_fallback: bool,
+}
+
 pub async fn run(
     chunks: Vec<Chunk>,
-    query: String,
-    mode: Mode,
-    top: usize,
-    literals: Vec<String>,
-    lexical_fallback: bool,
+    request: Query,
     cfg: &config::Bm25,
     api: &OpenAi,
 ) -> Result<SearchResult> {
+    let Query {
+        text: query,
+        mode,
+        top,
+        literals,
+        lexical_fallback,
+    } = request;
     if chunks.is_empty() {
         return Ok(SearchResult::default());
     }
@@ -430,7 +442,7 @@ fn script(character: char) -> Script {
 /// - 日本語は、字種の切れ目（辞書なしに決められる語の境目）で、カタカナの連続（3 文字以上）と
 ///   漢字の連続（2 文字以上）を 1 語にする。ひらがな・記号・空白は、語の切れ目で、語にしない。
 ///   3 文字以上の連続は、加えて隣り合う 2 文字（bi-gram）も語にする（複合語の一部で当たるようにするため）。
-/// 同じ語は 1 つにまとめる。
+/// - 同じ語は 1 つにまとめる。
 fn lex_terms(query: &str) -> Vec<String> {
     let mut terms: Vec<String> = Vec::new();
     for token in TOKENS.find_iter(query).map(|item| item.as_str()) {
