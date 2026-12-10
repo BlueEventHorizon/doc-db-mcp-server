@@ -1,5 +1,5 @@
 {
-  "applied_hash": "f4ac21c4f06b33e82bd5d372616869b25eb089052d02d60c34d700b065b13a7f",
+  "applied_hash": "db555933ce1a292287dc2419d5402cc53246b7673a96dbe765eaa2a4b5dc67e0",
   "content_hash": "",
   "doc_link_id": "dl-jxy5ch",
   "keywords": [],
@@ -10,6 +10,12 @@
   "purpose": "",
   "references": [],
   "sections": [
+    {
+      "content_hash": "07cd48ec02051cec4516545941fd52b72a8fd684bc09857d178efbd293ba3f74",
+      "heading": "APP-004 ローカル推論（Embedding / Rerank）要件定義書",
+      "position": 0,
+      "section_id": "dl-50at4b"
+    },
     {
       "content_hash": "0f25411060316b6001cfd258f4223704e15905d26535a39d31c09f754f10009c",
       "heading": "スコープ外",
@@ -47,10 +53,10 @@
       "section_id": "dl-2qa5fd"
     },
     {
-      "content_hash": "564d114ae5cde178839df050b5c6bd61f892e581d5b5c6bbb704dcf4aa6edbf7",
-      "heading": "検索品質",
-      "position": 15,
-      "section_id": "dl-6jn5v5"
+      "content_hash": "460cf13f1da1eef4f436b6a677ca4e3fc8577a9f9a5c221c0a800e3fe24f1e43",
+      "heading": "要件一覧",
+      "position": 4,
+      "section_id": "dl-7750e8"
     },
     {
       "content_hash": "5af0644c75507743d711dedb3387da34d7db4737fea7c9dae32e4197cf297d23",
@@ -77,10 +83,10 @@
       "section_id": "dl-sp12bh"
     },
     {
-      "content_hash": "a15acc8092c5db685b30b0f997d3b308609c41a012a3c3552dcf7895b79f078f",
-      "heading": "APP-004 ローカル推論（Embedding / Rerank）要件定義書",
-      "position": 0,
-      "section_id": "dl-50at4b"
+      "content_hash": "9c81db3daa8521c6de1c2324f6b760888652cfb41e4174b7e08086f8cec67381",
+      "heading": "未確定事項",
+      "position": 19,
+      "section_id": "dl-xps7s9"
     },
     {
       "content_hash": "a4dbd077cdb1c4b5768244102a600540f9e9c0730ef3fba61cc552a1d1d81b54",
@@ -107,25 +113,19 @@
       "section_id": "dl-hzm8a1"
     },
     {
-      "content_hash": "c7f00504756f60aa0bb2c503690185e4998e304a7f513b5493185438add5d60e",
-      "heading": "未確定事項",
-      "position": 19,
-      "section_id": "dl-xps7s9"
-    },
-    {
-      "content_hash": "ce94066a63d7a6620e371e834a79cc805a84246c9c75d76c6bd72697595180d6",
-      "heading": "要件一覧",
-      "position": 4,
-      "section_id": "dl-7750e8"
-    },
-    {
       "content_hash": "ddfaf9ffe826df3218de509e67aec24d851f2c36c2642d0248e0a2f052d7233c",
       "heading": "外部依存",
       "position": 13,
       "section_id": "dl-rr67x6"
     },
     {
-      "content_hash": "f5def7ceed45196dab62d93a23f5f6060d9b8494ad1cd8a2ec4d579eb09ae699",
+      "content_hash": "f361e0f16f24bbc19f594f91b16a86cbe0d39fa5c9ba6fc9010ae6e8ca8baacb",
+      "heading": "検索品質",
+      "position": 15,
+      "section_id": "dl-6jn5v5"
+    },
+    {
+      "content_hash": "f67c0aff1446ec67282cd20cc86c677e91126d05dc9e347dc8ce2527920ddbbe",
       "heading": "FNC-404 Rerank",
       "position": 8,
       "section_id": "dl-3kfw8e"

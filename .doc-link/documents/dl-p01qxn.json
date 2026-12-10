@@ -1,5 +1,5 @@
 {
-  "applied_hash": "11d580260244157879fb78b41febbbbb84e7493ea3fab7f7b0f078416e55bbbf",
+  "applied_hash": "f0a0e11944206d14e8660d44630364590a78df15e72cb5f0ba98c74369beb06a",
   "content_hash": "",
   "doc_link_id": "dl-p01qxn",
   "keywords": [],
@@ -29,6 +29,12 @@
       "section_id": "dl-1tryem"
     },
     {
+      "content_hash": "1ccf38bd9d822ded66473109d02c37b4f1b351d80fa8260c32c322f4bae29bf7",
+      "heading": "6.1 設定（CFG-401〜406）",
+      "position": 15,
+      "section_id": "dl-898fef"
+    },
+    {
       "content_hash": "1f8b0111ed4daadadc363dd71a0d83b8b48c0b7444773e11ad1396d983448728",
       "heading": "6.2 推論の窓口（network.rs）",
       "position": 16,
@@ -39,6 +45,12 @@
       "heading": "4.4 S6 準備の手順",
       "position": 8,
       "section_id": "dl-wx14nx"
+    },
+    {
+      "content_hash": "224e8a6add44bfe8ed215c8669ca8a835ce07f635e72cede287bca45f6ba68ad",
+      "heading": "DES-004 ローカル推論（Embedding / Rerank）設計書",
+      "position": 0,
+      "section_id": "dl-0fz34e"
     },
     {
       "content_hash": "2f2b8ab38d0459168302738fa3ed6bc7c2e8c1e74dadbce36f429ab81241f9c9",
@@ -77,12 +89,6 @@
       "section_id": "dl-hww146"
     },
     {
-      "content_hash": "6aaffadf41d16b3d0482b026d141a5d0cd6a948ee4eb132760cacd29a80e888b",
-      "heading": "8. 未確定事項",
-      "position": 26,
-      "section_id": "dl-wr8bez"
-    },
-    {
       "content_hash": "6b931391967046873b07d9aa6785b481cac8a17880e6a8923df3e02688394592",
       "heading": "2. シナリオ表",
       "position": 2,
@@ -101,16 +107,22 @@
       "section_id": "dl-5shq0k"
     },
     {
+      "content_hash": "82b8623b15c2c7b4b4b8e1dfef133e4f8589463a0e93df2c17524ef8b19e0bd7",
+      "heading": "6. 詳細設計",
+      "position": 14,
+      "section_id": "dl-2p0r12"
+    },
+    {
       "content_hash": "880af81a943205917a5a681518611b921da52aa4f444f4e3bb5edd70c66baff4",
       "heading": "4.2 S2・S3・S4 登録と検索",
       "position": 6,
       "section_id": "dl-n81mm3"
     },
     {
-      "content_hash": "8f3061a1732d5d6b582f2773a35e2e0d8eaf25a30c82cbb4ca625244073f9d96",
-      "heading": "DES-004 ローカル推論（Embedding / Rerank）設計書",
-      "position": 0,
-      "section_id": "dl-0fz34e"
+      "content_hash": "a694157c96c290b6ed89bd8281742159e97e183370c711f767d9a57d1246c46c",
+      "heading": "8. 未確定事項",
+      "position": 26,
+      "section_id": "dl-wr8bez"
     },
     {
       "content_hash": "beeb2c65ca9fd8a380ca0c50d7ce4b34b693e5375e0b8a624e7ddebf2d571ada",
@@ -129,18 +141,6 @@
       "heading": "7. 追跡表",
       "position": 25,
       "section_id": "dl-qttj43"
-    },
-    {
-      "content_hash": "d6114b2464cea0e8454cc06c4e90d1d80b205e1a2e40647dfa3d20ac590a4c71",
-      "heading": "6.1 設定（CFG-401〜406）",
-      "position": 15,
-      "section_id": "dl-898fef"
-    },
-    {
-      "content_hash": "dd0b26abbf144e683c1d841530b08bda2926ca3d57b8d8cbc72ca01fb3340241",
-      "heading": "6. 詳細設計",
-      "position": 14,
-      "section_id": "dl-2p0r12"
     },
     {
       "content_hash": "e8a547f6997760d8e183d8380d4674ab9638900b50ac32e01c7530352105007f",

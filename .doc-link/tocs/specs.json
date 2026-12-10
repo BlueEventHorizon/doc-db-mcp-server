@@ -14,6 +14,7 @@
   "target_spec": {
     "dirs": [
       "docs/specs/**/design",
+      "docs/specs/**/glossary",
       "docs/specs/**/plan",
       "docs/specs/**/requirements"
     ],
@@ -25,5 +26,5 @@
     "paths": []
   },
   "toc_key": "specs",
-  "version": 3
+  "version": 5
 }

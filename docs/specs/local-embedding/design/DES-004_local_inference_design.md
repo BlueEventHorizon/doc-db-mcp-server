@@ -363,7 +363,7 @@ embedding: # openai の値。節ごと省略できる
   dim: 3072 # 省略時
   timeout_seconds: 60 # 省略時
 rerank:
-  model: gpt-4o-mini # openai の値。省略時（TBD-402）
+  model: gpt-4o-mini # openai の値。省略時（現行の既定のまま）
   factor: 3 # 両 provider 共通（CFG-406）。省略時 3
   timeout_seconds: 30 # openai の値。省略時
 local: # 節ごと省略できる
@@ -488,10 +488,9 @@ local: # 節ごと省略できる
 [APP-004][app-004] の未確定事項のうち、本書に関わるもの（期限はいずれもリリースの前）:
 
 - TBD-401（必要なメモリの値と、メモリを減らす起動の方法）: ENV-403 の測定（利用者が小さい Mac で `check_local_env.py` を実行する）で記録したピークから決め、README と caveats に書く。メモリを減らす起動の方法の候補（`--max-batch-tokens` を小さくする）は、その測定で効果と品質への影響を確かめる
-- TBD-402（`openai` の LLM Rerank の後継）: 確定するまで、既定値は現行の `gpt-4o-mini` とする。OpenAI の API キーで評価して決める
 - TBD-403（指紋の許容差）: §6.4 の暫定の値 0.999 を、`measure_fingerprint.py` の `local` と `openai` の測定で確定する（`openai` は API キーが使えるうちに測る）
 
-[gls-001]: ../requirements/GLS-001_local_embedding_glossary.md
+[gls-001]: ../glossary/GLS-001_local_embedding_glossary.md
 [app-004]: ../requirements/APP-004_local_embedding_spec.md
 [des-001]: ../../base/design/DES-001_doc_db_mcp_server_design.md
 [des-002]: ../../install/design/DES-002_install_design.md
