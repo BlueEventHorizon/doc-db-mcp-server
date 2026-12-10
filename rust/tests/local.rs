@@ -1,0 +1,434 @@
+//! APP-004 / DES-004（ローカル推論）の要件を確かめるテスト。
+//! ローカル推論サーバーは、loopback に立てる axum の stub で置き換える。
+
+use super::*;
+use crate::{
+    config::{Select, local_db_path},
+    network::{self, Inference, Provider},
+    search::{self, Mode},
+    store,
+};
+use std::sync::Mutex;
+
+use super::spec::chunk;
+
+type Seen = Arc<Mutex<Vec<(String, Option<String>, Value)>>>;
+
+fn base_config() -> Config {
+    let mut cfg =
+        Config::parse(include_bytes!("../../doc-db.yaml.example"), Path::new("/")).unwrap();
+    cfg.embedding.dim = 3;
+    cfg.local.dim = 3;
+    cfg.local.batch_size = 2;
+    cfg.provider.probe_timeout_seconds = 2;
+    cfg
+}
+
+/// ローカル推論サーバーの stub。`/v1/embeddings` は入力ごとに `vector` を返し、`/rerank` は `scores` を返す。
+/// 受けた要求（パス・Authorization・本文）を `seen` に記録する。
+async fn local_stub(vector: [f32; 3], rerank: Option<Value>, seen: Seen) -> (Url, JoinHandle<()>) {
+    let (embed_seen, rerank_seen) = (seen.clone(), seen);
+    let mut app = Router::new().route(
+        "/v1/embeddings",
+        post(move |headers: axum::http::HeaderMap, body: Bytes| {
+            let seen = embed_seen.clone();
+            async move {
+                let body: Value = serde_json::from_slice(&body).unwrap();
+                let count = body["input"].as_array().unwrap().len();
+                seen.lock().unwrap().push((
+                    "/v1/embeddings".to_owned(),
+                    headers
+                        .get("authorization")
+                        .map(|value| value.to_str().unwrap().to_owned()),
+                    body,
+                ));
+                let data: Vec<_> = (0..count)
+                    .map(|index| json!({"index": index, "embedding": vector}))
+                    .collect();
+                json!({"data": data}).to_string()
+            }
+        }),
+    );
+    if let Some(reply) = rerank {
+        app = app.route(
+            "/rerank",
+            post(move |body: Bytes| {
+                let seen = rerank_seen.clone();
+                let reply = reply.clone();
+                async move {
+                    let body: Value = serde_json::from_slice(&body).unwrap();
+                    let count = body["texts"].as_array().unwrap().len();
+                    seen.lock().unwrap().push(("/rerank".to_owned(), None, body));
+                    // `reply` が配列ならそのまま、数値なら件数分の点（index の降順の点）を返す。
+                    match reply {
+                        Value::Array(_) => reply.to_string(),
+                        _ => {
+                            let rows: Vec<_> = (0..count)
+                                .map(|index| json!({"index": index, "score": 1.0 / (index as f64 + 1.0)}))
+                                .collect();
+                            json!(rows).to_string()
+                        }
+                    }
+                }
+            }),
+        );
+    }
+    bind(app).await
+}
+
+fn point_local_at(cfg: &mut Config, url: &Url) {
+    let base = url.as_str().trim_end_matches('/').to_owned();
+    cfg.local.base_url = base.clone();
+    cfg.local.rerank_base_url = Some(base);
+}
+
+/// EMB-403・SEC-403: local の Embedding は、文書と検索の文に別々の接頭辞を付け、API キーを送らない。
+#[tokio::test]
+async fn local_embedding_adds_purpose_prefixes_and_sends_no_credentials() {
+    let seen: Seen = Arc::default();
+    let (url, task) = local_stub([1.0, 0.0, 0.0], None, seen.clone()).await;
+    let mut cfg = base_config();
+    point_local_at(&mut cfg, &url);
+    let api = Inference::mock_local(&cfg).unwrap();
+    api.embed(&["本文"]).await.unwrap();
+    api.embed_query("質問").await.unwrap();
+    task.abort();
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen[0].2["input"], json!(["検索文書: 本文"]));
+    assert_eq!(seen[1].2["input"], json!(["検索クエリ: 質問"]));
+    assert!(
+        seen.iter()
+            .all(|(_, authorization, _)| authorization.is_none())
+    );
+}
+
+/// RR-401・RR-403・RR-404: cross-encoder の Rerank は、1 回の上限ずつ送り、位置を戻して合わせる。
+/// 範囲外の点・不正な index は捨てて、識別子を dropped に入れる。
+#[tokio::test]
+async fn local_rerank_splits_batches_and_drops_invalid_rows() {
+    let seen: Seen = Arc::default();
+    // 1 回目（2 件）: index 0 は 0.9、index 1 は範囲外の点。2 回目（1 件）: index 0 は 0.5、index 5 は範囲外の index。
+    let reply =
+        json!([{"index": 0, "score": 0.9}, {"index": 1, "score": 1.5}, {"index": 5, "score": 0.1}]);
+    let (url, task) = local_stub([1.0, 0.0, 0.0], Some(reply), seen.clone()).await;
+    let mut cfg = base_config();
+    point_local_at(&mut cfg, &url);
+    let api = Inference::mock_local(&cfg).unwrap();
+    let chunks = vec![
+        chunk("a.md", "a", [1.0, 0.0, 0.0]),
+        chunk("b.md", "b", [1.0, 0.0, 0.0]),
+        chunk("c.md", "c", [1.0, 0.0, 0.0]),
+    ];
+    let outcome = api.rerank("q", &chunks, &[0, 1, 2]).await.unwrap();
+    task.abort();
+    let rerank_calls: Vec<_> = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(path, _, _)| path == "/rerank")
+        .map(|(_, _, body)| body["texts"].as_array().unwrap().len())
+        .collect();
+    assert_eq!(rerank_calls, vec![2, 1], "batch_size（2）ずつ送る");
+    assert_eq!(outcome.scores, vec![Some(0.9), None, Some(0.9)]);
+    assert!(
+        outcome.dropped.contains(&"1".to_owned()),
+        "{:?}",
+        outcome.dropped
+    );
+}
+
+/// RR-405: openai の Rerank が失敗し、ローカルの Rerank の接続先を明示していれば、ローカルで並べ、警告を付ける。
+#[tokio::test]
+async fn openai_rerank_failure_falls_back_to_explicit_local_rerank() {
+    let seen: Seen = Arc::default();
+    let (local_url, local_task) = local_stub([1.0, 0.0, 0.0], Some(json!(1)), seen.clone()).await;
+    // OpenAI の mock: Embedding は返すが、chat/completions は 500。
+    let openai = Router::new()
+        .route(
+            "/embeddings",
+            post(|| async { json!({"data": [{"index": 0, "embedding": [1, 0, 0]}]}).to_string() }),
+        )
+        .route(
+            "/chat/completions",
+            post(|| async { (axum::http::StatusCode::INTERNAL_SERVER_ERROR, "boom") }),
+        );
+    let (openai_url, openai_task) = bind(openai).await;
+    let mut cfg = base_config();
+    point_local_at(&mut cfg, &local_url);
+    let api = OpenAi::mock(&cfg, openai_url).unwrap();
+    let chunks = vec![chunk("a.md", "needle", [1.0, 0.0, 0.0])];
+    let request = search::Query {
+        text: "needle".to_owned(),
+        mode: Mode::Rerank,
+        top: 10,
+        literals: Vec::new(),
+        lexical_fallback: false,
+    };
+    let result =
+        serde_json::to_value(search::run(chunks, request, &cfg.bm25, &api).await.unwrap()).unwrap();
+    local_task.abort();
+    openai_task.abort();
+    let warnings = result["warnings"].to_string();
+    assert!(warnings.contains("rerank fell back to local"), "{warnings}");
+    assert!(
+        seen.lock()
+            .unwrap()
+            .iter()
+            .any(|(path, _, _)| path == "/rerank")
+    );
+}
+
+/// CFG-405: ローカルの Rerank の接続先を明示していなければ、openai の Rerank の失敗で予備へ切り替えない（RR-402）。
+#[tokio::test]
+async fn openai_rerank_failure_without_explicit_local_rerank_keeps_merged_order() {
+    let openai = Router::new()
+        .route(
+            "/embeddings",
+            post(|| async { json!({"data": [{"index": 0, "embedding": [1, 0, 0]}]}).to_string() }),
+        )
+        .route(
+            "/chat/completions",
+            post(|| async { (axum::http::StatusCode::INTERNAL_SERVER_ERROR, "boom") }),
+        );
+    let (openai_url, task) = bind(openai).await;
+    let cfg = base_config();
+    assert!(cfg.local.rerank_base_url.is_none());
+    let api = OpenAi::mock(&cfg, openai_url).unwrap();
+    let request = search::Query {
+        text: "needle".to_owned(),
+        mode: Mode::Rerank,
+        top: 10,
+        literals: Vec::new(),
+        lexical_fallback: false,
+    };
+    let result = serde_json::to_value(
+        search::run(
+            vec![chunk("a.md", "needle", [1.0, 0.0, 0.0])],
+            request,
+            &cfg.bm25,
+            &api,
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    task.abort();
+    let warnings = result["warnings"].to_string();
+    assert!(
+        warnings.contains("rerank failed, kept merged order"),
+        "{warnings}"
+    );
+    assert!(!warnings.contains("fell back"), "{warnings}");
+}
+
+/// PRV-01〜04: provider の決め方。
+#[tokio::test]
+async fn provider_selection_follows_the_documented_rules() {
+    let seen: Seen = Arc::default();
+    let (local_url, local_task) = local_stub([1.0, 0.0, 0.0], Some(json!(1)), seen).await;
+    let healthy = Router::new().route(
+        "/embeddings",
+        post(|| async { json!({"data": [{"index": 0, "embedding": [0, 1, 0]}]}).to_string() }),
+    );
+    let (healthy_url, healthy_task) = bind(healthy).await;
+    let broken = Router::new().route(
+        "/embeddings",
+        post(|| async { (axum::http::StatusCode::UNAUTHORIZED, "no") }),
+    );
+    let (broken_url, broken_task) = bind(broken).await;
+    let mut cfg = base_config();
+    point_local_at(&mut cfg, &local_url);
+    let key = || Some("test-credential".to_owned());
+
+    // auto・キーなし → local（理由 no_api_key）。
+    cfg.provider.select = Select::Auto;
+    let chosen = network::select_with(&cfg, None, healthy_url.clone())
+        .await
+        .unwrap();
+    assert_eq!(chosen.inference.provider(), Provider::Local);
+    assert_eq!(chosen.inference.reason(), "no_api_key");
+    assert!(!chosen.inference.switched());
+
+    // auto・キーあり・合格 → openai。
+    let chosen = network::select_with(&cfg, key(), healthy_url.clone())
+        .await
+        .unwrap();
+    assert_eq!(chosen.inference.provider(), Provider::Openai);
+    assert_eq!(chosen.fingerprint, vec![0.0, 1.0, 0.0]);
+
+    // auto・キーあり・不合格 → local（切り替え。理由に原因）。
+    let chosen = network::select_with(&cfg, key(), broken_url.clone())
+        .await
+        .unwrap();
+    assert_eq!(chosen.inference.provider(), Provider::Local);
+    assert!(chosen.inference.switched());
+    assert!(
+        chosen.inference.reason().starts_with("probe_failed"),
+        "{}",
+        chosen.inference.reason()
+    );
+
+    // openai を明示・不合格 → 切り替えずにエラー（PRV-04）。
+    cfg.provider.select = Select::Openai;
+    let error = network::select_with(&cfg, key(), broken_url.clone())
+        .await
+        .err()
+        .expect("切り替えてしまった");
+    assert!(
+        format!("{error:#}").contains("OpenAI の動作テスト"),
+        "{error:#}"
+    );
+
+    // local を明示・接続できない → エラー（エラーケース）。
+    local_task.abort();
+    let _ = local_task.await;
+    cfg.provider.select = Select::Local;
+    let error = network::select_with(&cfg, key(), healthy_url.clone())
+        .await
+        .err()
+        .expect("起動できてしまった");
+    assert!(
+        format!("{error:#}").contains("ローカル推論サーバー"),
+        "{error:#}"
+    );
+    healthy_task.abort();
+    broken_task.abort();
+}
+
+/// SEC-401: 接続先は loopback に限る。IP の literal は設定の読み込みで、名前は解決した結果で確かめる。
+#[tokio::test]
+async fn local_endpoints_must_be_loopback() {
+    let yaml = include_str!("../../doc-db.yaml.example");
+    for url in [
+        "http://10.0.0.1:8080",
+        "http://192.168.1.2:8080",
+        "https://127.0.0.1:8080",
+        "http://user:pw@127.0.0.1:8080",
+    ] {
+        let mutated = format!("{yaml}\nlocal:\n  base_url: \"{url}\"\n");
+        assert!(
+            Config::parse(mutated.as_bytes(), Path::new("/")).is_err(),
+            "{url} は拒否されるはず"
+        );
+    }
+    for url in [
+        "http://127.0.0.1:8080",
+        "http://[::1]:8080",
+        "http://localhost:8080",
+    ] {
+        let mutated = format!("{yaml}\nlocal:\n  base_url: \"{url}\"\n");
+        assert!(
+            Config::parse(mutated.as_bytes(), Path::new("/")).is_ok(),
+            "{url} は受理されるはず"
+        );
+    }
+    assert!(
+        network::check_loopback("http://localhost:8080")
+            .await
+            .is_ok()
+    );
+    assert!(
+        network::check_loopback("http://example.com:8080")
+            .await
+            .is_err()
+    );
+}
+
+/// PDB-01・PDB-02: local の DB は、既定で openai の DB の拡張子の前に `.local` を入れた別のファイル。
+#[test]
+fn local_db_path_is_a_separate_file_next_to_the_openai_db() {
+    assert_eq!(
+        local_db_path("/home/u/.doc-db/docdb.sqlite"),
+        "/home/u/.doc-db/docdb.local.sqlite"
+    );
+    assert_eq!(local_db_path("/home/u/db"), "/home/u/db.local");
+    let cfg = Config::parse(
+        include_bytes!("../../doc-db.yaml.example"),
+        Path::new("/home/u"),
+    )
+    .unwrap();
+    assert_eq!(cfg.local.db_path, "/home/u/.doc-db/docdb.local.sqlite");
+    assert_ne!(cfg.local.db_path, cfg.server.db_path);
+}
+
+/// EMB-404・EMB-406・EMB-407: 記録が無ければ記録し、記録と設定、または指紋が違えば起動を中止する。
+#[test]
+fn model_identity_is_recorded_then_enforced() {
+    let mut db = Connection::open_in_memory().unwrap();
+    db.execute_batch(include_str!("../schema.sql")).unwrap();
+    let identity = |model: &str| {
+        vec![
+            ("provider", "local".to_owned()),
+            ("model", model.to_owned()),
+            ("revision", "r1".to_owned()),
+            ("dim", "3".to_owned()),
+            ("query_prefix", "q: ".to_owned()),
+            ("document_prefix", "d: ".to_owned()),
+        ]
+    };
+    assert!(store::verify_or_record_identity(&mut db, &identity("m"), &[1.0, 0.0, 0.0]).unwrap());
+    // 同じ設定・誤差の範囲の指紋は通る。
+    assert!(
+        !store::verify_or_record_identity(&mut db, &identity("m"), &[1.0, 0.001, 0.0]).unwrap()
+    );
+    // 設定のモデルが違う。
+    let error = store::verify_or_record_identity(&mut db, &identity("other"), &[1.0, 0.0, 0.0])
+        .unwrap_err();
+    assert!(format!("{error:#}").contains("model"), "{error:#}");
+    // 同じ名前で別のモデル（指紋が違う）。
+    let error =
+        store::verify_or_record_identity(&mut db, &identity("m"), &[0.0, 1.0, 0.0]).unwrap_err();
+    assert!(format!("{error:#}").contains("指紋"), "{error:#}");
+}
+
+/// PRV-07・CMP-401: 検索の結果に、使った provider を付ける。
+#[tokio::test]
+async fn query_result_reports_the_provider() {
+    let seen: Seen = Arc::default();
+    let (url, task) = local_stub([1.0, 0.0, 0.0], None, seen).await;
+    let mut cfg = base_config();
+    point_local_at(&mut cfg, &url);
+    let api = Inference::mock_local(&cfg).unwrap();
+    let workspace = Workspace::new();
+    cfg.server.db_path = workspace
+        .0
+        .join("docdb.local.sqlite")
+        .to_string_lossy()
+        .into_owned();
+    cfg.embedding.dim = 3;
+    let server = Server::with_openai(cfg, api).unwrap();
+    let (mcp_url, mcp_task) = bind(router(server, StreamableHttpServerConfig::default())).await;
+    let mut mcp = Mcp {
+        client: Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(8))
+            .build()
+            .unwrap(),
+        url: mcp_url.join("mcp").unwrap(),
+        id: 0,
+        session: None,
+    };
+    let response = mcp
+        .post("initialize", json!({"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"test","version":"1"}}))
+        .await;
+    mcp.session = response
+        .headers()
+        .get("Mcp-Session-Id")
+        .map(|header| header.to_str().unwrap().to_owned());
+    mcp_body(response).await;
+    mcp.post("notifications/initialized", Value::Null).await;
+    mcp.tool(
+        "upsert_documents",
+        json!({"key": "k", "series": "main", "documents": [{"path": "a.md", "content": "# A\nneedle"}]}),
+    )
+    .await;
+    let result = mcp
+        .tool(
+            "query",
+            json!({"key": "k", "series": "main", "query": "needle"}),
+        )
+        .await;
+    task.abort();
+    mcp_task.abort();
+    assert_eq!(result["provider"], "local", "{result}");
+}

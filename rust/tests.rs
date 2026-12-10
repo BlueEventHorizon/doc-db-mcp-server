@@ -39,6 +39,8 @@ mod strengthen;
 mod doclink;
 mod fileid;
 mod source;
+// APP-004 / DES-004 ローカル推論（rust/tests/local.rs）。
+mod local;
 
 struct Workspace(PathBuf);
 

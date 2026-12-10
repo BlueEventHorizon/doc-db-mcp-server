@@ -83,7 +83,23 @@ async fn run_with(arguments: &[String]) -> Result<()> {
         println!("log.level:       {}", cfg.log.level);
         println!("server.db_path:  {}", cfg.server.db_path);
         println!("server.port:     {}", cfg.server.port);
-        println!("embedding.model: {}", cfg.embedding.model);
+        // INS-402: 動作テストも接続もしない。設定された決め方と、provider ごとの値を表示する。
+        println!("provider.select: {}", cfg.provider.select.as_str());
+        println!(
+            "openai.model:    {} ({} dim)",
+            cfg.embedding.model, cfg.embedding.dim
+        );
+        println!("local.db_path:   {}", cfg.local.db_path);
+        println!("local.base_url:  {}", cfg.local.base_url);
+        println!(
+            "local.model:     {}@{} ({} dim)",
+            cfg.local.model, cfg.local.revision, cfg.local.dim
+        );
+        println!(
+            "local.rerank:    {} ({})",
+            cfg.local.rerank_url(),
+            cfg.local.rerank_model
+        );
         return Ok(());
     }
 
@@ -96,7 +112,7 @@ async fn run_with(arguments: &[String]) -> Result<()> {
     let interval = Duration::from_secs(cfg.trash.interval_seconds);
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut terminate = signal(SignalKind::terminate())?;
-    let server = server::Server::new(cfg)?;
+    let server = server::Server::start(cfg).await?;
     server.sweep(false).await;
 
     let transport = StreamableHttpServerConfig::default()

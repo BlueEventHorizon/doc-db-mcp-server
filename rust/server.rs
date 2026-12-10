@@ -320,7 +320,7 @@ fn internal(error: anyhow::Error) -> ErrorData {
                 None => json!({"code": EMBEDDING_FAILED}),
             };
             ErrorData::internal_error(
-                "EMBEDDING_FAILED: OpenAI から Embedding を取得できませんでした。サーバーログを確認してください",
+                "EMBEDDING_FAILED: 選んだ provider（openai / local）から Embedding を取得できませんでした。サーバーログを確認してください",
                 Some(data),
             )
         }
@@ -380,9 +380,40 @@ fn require_series(key: &str, series: &str) -> Result<(), ErrorData> {
 }
 
 impl Server {
-    pub fn new(config: config::Config) -> Result<Self> {
-        let openai = OpenAi::new(&config)?;
-        Self::with_openai(config, openai)
+    /// 起動の本体（DES-004 §4.1）。[provider] を決め、その provider の DB を開き、
+    /// [モデルの識別子] を照合（記録が無ければ記録）してから返す。どれかに失敗すれば起動を中止する。
+    pub async fn start(mut config: config::Config) -> Result<Self> {
+        let network::Selection {
+            inference,
+            fingerprint,
+        } = network::select(&config).await?;
+        if inference.provider() == network::Provider::Local {
+            config.activate_local();
+        }
+        if inference.switched() {
+            tracing::warn!(
+                provider = inference.provider().as_str(),
+                reason = inference.reason(),
+                "provider を決めました（OpenAI の動作テストに合格しないため local へ切り替えました）"
+            );
+        } else {
+            tracing::info!(
+                provider = inference.provider().as_str(),
+                reason = inference.reason(),
+                "provider を決めました"
+            );
+        }
+        let server = Self::with_openai(config, inference)?;
+        let identity = server.0.openai.identity();
+        let recorded = server
+            .0
+            .store
+            .run(move |db| store::verify_or_record_identity(db, &identity, &fingerprint))
+            .await?;
+        if recorded {
+            tracing::info!("DB にモデルの識別子を記録しました（EMB-407）");
+        }
+        Ok(server)
     }
 
     pub(crate) fn with_openai(config: config::Config, openai: OpenAi) -> Result<Self> {
@@ -583,7 +614,7 @@ impl Server {
             failed: Vec::new(),
             error: String::new(),
         };
-        for batch in input.chunks(100) {
+        for batch in input.chunks(self.0.openai.batch_size().max(1)) {
             match self.0.openai.embed(batch).await {
                 Ok(batch) => embedded.vectors.extend(batch.into_iter().map(Some)),
                 Err(batch_error) => {
@@ -840,6 +871,32 @@ impl Server {
             .await
             .map_err(internal)?;
         result.warnings.splice(0..0, original_warnings);
+        result.provider = Some(self.0.openai.provider().as_str());
+        if self.0.openai.switched() {
+            // PRV-07: 切り替えた直後は、local の DB が空か古いことがある。
+            let key = input.key.clone();
+            let synced = self
+                .0
+                .store
+                .read(move |db| store::last_updated_at(db, &key))
+                .await;
+            let synced = match synced {
+                Ok(Some(time)) => time,
+                Ok(None) => "never".to_owned(),
+                Err(error) => {
+                    tracing::warn!(%error, "KEY の最終の同期の時刻を読めません");
+                    "unknown (サーバーログを確認してください)".to_owned()
+                }
+            };
+            result.warnings.insert(
+                0,
+                format!(
+                    "provider switched to local at startup ({}); last sync of key {}: {synced}",
+                    self.0.openai.reason(),
+                    input.key
+                ),
+            );
+        }
         if let Some(error) = touch_error {
             tracing::warn!(%error, "最終アクセス時刻を更新できません");
             result.warnings.insert(

@@ -269,8 +269,9 @@ fn without_key(yaml: &str, section: &str, key: &str) -> String {
     kept.join("\n")
 }
 
-/// CFG-03: 設定の項目は、省略できるものを除いて必須で、欠けると起動を中止する（fail-fast）。
-/// 省略できるのは、`log`・`trash`（節ごと、および各項目）・`bm25.b`・`fetcher.enabled`・`fetcher.allow_private` だけ。
+/// CFG-03 / APP-004 CFG-403: 設定の項目は、省略できるものを除いて必須で、欠けると起動を中止する（fail-fast）。
+/// 省略できるのは、`log`・`trash`（節ごと、および各項目）・`bm25.b`・`fetcher.enabled`・`fetcher.allow_private`、
+/// `embedding` と `rerank` の各項目（openai の値と共通の factor。CFG-403・CFG-406）だけ。
 #[test]
 fn only_the_documented_config_keys_may_be_omitted() {
     let yaml = include_str!("../../doc-db.yaml.example");
@@ -278,12 +279,6 @@ fn only_the_documented_config_keys_may_be_omitted() {
     for (section, key) in [
         ("server", "port"),
         ("server", "db_path"),
-        ("embedding", "model"),
-        ("embedding", "dim"),
-        ("embedding", "timeout_seconds"),
-        ("rerank", "model"),
-        ("rerank", "factor"),
-        ("rerank", "timeout_seconds"),
         ("chunker", "max_chunk_size"),
         ("bm25", "k1"),
         ("fetcher", "timeout_seconds"),
@@ -299,6 +294,12 @@ fn only_the_documented_config_keys_may_be_omitted() {
         ("fetcher", "allow_private"),
         ("trash", "retention_days"),
         ("trash", "interval_seconds"),
+        ("embedding", "model"),
+        ("embedding", "dim"),
+        ("embedding", "timeout_seconds"),
+        ("rerank", "model"),
+        ("rerank", "factor"),
+        ("rerank", "timeout_seconds"),
     ] {
         assert!(
             parse(&without_key(yaml, section, key)).is_ok(),

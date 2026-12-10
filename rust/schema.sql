@@ -60,3 +60,11 @@ CREATE TABLE IF NOT EXISTS pending_deletions (
 -- 既存 DB に残っている場合は次の DROP で除去する（IF EXISTS で冪等）。
 DROP TABLE IF EXISTS bm25_stats;
 DROP TABLE IF EXISTS bm25_df;
+
+-- DB の Embedding を作ったモデルの識別子（APP-004 EMB-404〜407・DES-004 §6.4）。
+-- 行は provider / model / revision / dim / query_prefix / document_prefix / fingerprint。
+-- 最初の起動で書き、以後は変えない（DB を作り直すまで）。
+CREATE TABLE IF NOT EXISTS model_identity (
+    name  TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);

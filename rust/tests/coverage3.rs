@@ -451,7 +451,7 @@ async fn child_startup() {
 
 /// GC-03: 起動時の削除予約の処理は、サーバーが待受を始める（MCP の要求に応答する）前に完了する
 /// （起動直後の query に、期限切れの予約が残した record が混ざらない）。
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn expired_reservations_are_swept_before_the_server_answers_mcp_requests() {
     let mut env = Env::new().await;
     env.mcp
@@ -471,25 +471,47 @@ async fn expired_reservations_are_swept_before_the_server_answers_mcp_requests()
         .local_addr()
         .unwrap()
         .port();
-    let yaml = include_str!("../../doc-db.yaml.example")
-        .replace("port: 58080", &format!("port: {port}"))
-        .replace(
-            "db_path: \"~/.doc-db/docdb.sqlite\"",
-            &format!("db_path: \"{}\"", env.db.display()),
-        )
-        .replace("dim: 3072", "dim: 3");
-    fs::write(home.join(".doc-db/doc-db.yaml"), yaml).unwrap();
-    run_child(
-        "tests::coverage3::child_startup",
-        "gc03",
-        &[
-            ("HOME", home.to_str().unwrap()),
-            ("OPENAI_API_DOCDB_KEY", "test-credential"),
-            ("DOCDB_STARTUP_PORT", &port.to_string()),
-            ("DOCDB_STARTUP_DB", env.db.to_str().unwrap()),
-        ],
-        &[],
+    // 起動時の動作テスト（APP-004 PRV-03）に答える、ローカル推論サーバーの stub（3 次元）。
+    let stub = Router::new().route(
+        "/v1/embeddings",
+        post(|body: Bytes| async move {
+            let body: Value = serde_json::from_slice(&body).unwrap();
+            let count = body["input"].as_array().unwrap().len();
+            let data: Vec<_> = (0..count)
+                .map(|index| json!({"index":index,"embedding":[1,0,0]}))
+                .collect();
+            json!({"data":data}).to_string()
+        }),
     );
+    let (stub_url, stub_task) = bind(stub).await;
+    let yaml = format!(
+        "{}\nprovider:\n  select: local\nlocal:\n  base_url: \"{}\"\n  rerank_base_url: \"{}\"\n  dim: 3\n  db_path: \"{}\"\n",
+        include_str!("../../doc-db.yaml.example").replace("port: 58080", &format!("port: {port}")),
+        stub_url.as_str().trim_end_matches('/'),
+        stub_url.as_str().trim_end_matches('/'),
+        env.db.display()
+    );
+    fs::write(home.join(".doc-db/doc-db.yaml"), yaml).unwrap();
+    let (home_value, port_value, db_value) = (
+        home.to_str().unwrap().to_owned(),
+        port.to_string(),
+        env.db.to_str().unwrap().to_owned(),
+    );
+    tokio::task::spawn_blocking(move || {
+        run_child(
+            "tests::coverage3::child_startup",
+            "gc03",
+            &[
+                ("HOME", home_value.as_str()),
+                ("DOCDB_STARTUP_PORT", port_value.as_str()),
+                ("DOCDB_STARTUP_DB", db_value.as_str()),
+            ],
+            &["OPENAI_API_DOCDB_KEY", "OPENAI_API_KEY"],
+        )
+    })
+    .await
+    .unwrap();
+    stub_task.abort();
     assert_eq!(
         env.records_with("b body"),
         0,

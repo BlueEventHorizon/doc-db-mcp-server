@@ -1608,20 +1608,21 @@ fn without_section(yaml: &str, name: &str) -> String {
     kept.join("\n")
 }
 
-/// CFG-03 / DES §9.1: 必須の節が欠けた設定は起動を中止する。例外は log と trash で、省略すると既定値になる
+/// CFG-03 / DES §9.1: 必須の節が欠けた設定は起動を中止する。例外は log・trash と、APP-004 CFG-403 の
+/// embedding・rerank（openai の値。省略すると同梱の設定サンプルと同じ値）で、省略すると既定値になる
 /// （trash の既定値は、ops の `trash_section_is_optional_with_documented_defaults` が確かめる）。
 #[test]
 fn config_requires_every_section_except_log_and_trash() {
     let yaml = example_yaml();
     assert!(parse_yaml(&yaml).is_ok());
-    for section in [
-        "server",
-        "embedding",
-        "rerank",
-        "chunker",
-        "bm25",
-        "fetcher",
-    ] {
+    let full = parse_yaml(&yaml).unwrap();
+    let cut = without_section(&without_section(&yaml, "embedding"), "rerank");
+    let defaults = parse_yaml(&cut).expect("embedding と rerank は省略できる（CFG-403）");
+    assert_eq!(defaults.embedding.model, full.embedding.model);
+    assert_eq!(defaults.embedding.dim, full.embedding.dim);
+    assert_eq!(defaults.rerank.model, full.rerank.model);
+    assert_eq!(defaults.rerank.factor, full.rerank.factor);
+    for section in ["server", "chunker", "bm25", "fetcher"] {
         let cut = without_section(&yaml, section);
         assert_ne!(cut, yaml, "{section} の節を取り除けていない");
         assert!(
@@ -1747,17 +1748,29 @@ fn child_openai_key() {
     let Some(case) = child_case() else {
         return;
     };
-    let cfg = Config::parse(include_bytes!("../../doc-db.yaml.example"), Path::new("/")).unwrap();
-    let outcome = OpenAi::new(&cfg);
+    // PRE-401: provider.select が openai のときだけ、API キーが必須（キーが無ければ起動を中止する）。
+    let mut cfg =
+        Config::parse(include_bytes!("../../doc-db.yaml.example"), Path::new("/")).unwrap();
+    cfg.provider.select = crate::config::Select::Openai;
+    let key = crate::network::select_api_key(|name| std::env::var(name).ok()).ok();
     match case.as_str() {
         "none" => {
-            let error = outcome.err().expect("API キーが無いのに起動できた");
+            assert!(key.is_none());
+            let runtime = tokio::runtime::Runtime::new().unwrap();
+            let error = runtime
+                .block_on(crate::network::select_with(
+                    &cfg,
+                    key,
+                    reqwest::Url::parse("http://127.0.0.1:9/").unwrap(),
+                ))
+                .err()
+                .expect("API キーが無いのに起動できた");
             assert!(
                 error.to_string().contains("OPENAI_API_DOCDB_KEY"),
                 "{error:#}"
             );
         }
-        "fallback" | "empty_primary" => assert!(outcome.is_ok()),
+        "fallback" | "empty_primary" => assert!(key.is_some()),
         other => panic!("未知のケース: {other}"),
     }
     println!("CHILD-OK");
