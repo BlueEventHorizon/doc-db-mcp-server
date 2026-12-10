@@ -1,0 +1,53 @@
+{
+  "applied_hash": "97c59a46363e482ea4ed3ec18a935b0544c363f1d57327927f0b71da06e4a77b",
+  "content_hash": "",
+  "doc_link_id": "dl-m8b039",
+  "keywords": [],
+  "last_check": {
+    "result": "success"
+  },
+  "path": "docs/specs/base/design/ADR-001_feature_split_criteria_for_additive_changes.md",
+  "purpose": "",
+  "references": [],
+  "sections": [
+    {
+      "content_hash": "3e206739489ec2f500b0bd4d550727afcc128b6bde0c2e1973913d27fc000d60",
+      "heading": "決定",
+      "position": 3,
+      "section_id": "dl-831d6n"
+    },
+    {
+      "content_hash": "73796f741a95856f523302c2707a541e5f535fc81fdbfbd783e868629a44f7c7",
+      "heading": "ステータス",
+      "position": 1,
+      "section_id": "dl-pcmc2e"
+    },
+    {
+      "content_hash": "88184011646dc74559711422ca4225b00d3a41d4d75eb28910cfacf4c32b6a64",
+      "heading": "改定履歴",
+      "position": 5,
+      "section_id": "dl-wggr6w"
+    },
+    {
+      "content_hash": "af8b43128836c720bc797dc220c47dd00bef574fb7cba6e4279f4a40977a5108",
+      "heading": "コンテキスト",
+      "position": 2,
+      "section_id": "dl-qdjhz5"
+    },
+    {
+      "content_hash": "b51a7d645336e438aaf9039c88fa3b8845e148cc0fbe89f66252638048c1c07b",
+      "heading": "ADR-001 追加feature判定は「新規要件定義書の作成有無」だけでなく実質的な影響範囲で行う",
+      "position": 0,
+      "section_id": "dl-rwhwzp"
+    },
+    {
+      "content_hash": "b771971fb861deaf940922e084ff4da0bebf7192c1b17dac1d1f5b651898134d",
+      "heading": "影響",
+      "position": 4,
+      "section_id": "dl-1sfk04"
+    }
+  ],
+  "summary": [],
+  "tasks": [],
+  "title": "ADR-001 追加feature判定は「新規要件定義書の作成有無」だけでなく実質的な影響範囲で行う"
+}
