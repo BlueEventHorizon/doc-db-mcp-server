@@ -1,0 +1,15 @@
+{
+  "documents": [],
+  "reverse_references": [],
+  "target_spec": {
+    "dirs": [
+      "docs/rules"
+    ],
+    "exclude": [],
+    "key": "rules",
+    "mode": "targets",
+    "paths": []
+  },
+  "toc_key": "rules",
+  "version": 1
+}

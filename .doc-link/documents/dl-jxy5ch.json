@@ -1,5 +1,5 @@
 {
-  "applied_hash": "f6c4841a0da7656712185e1269fb1ae8ef0387ab44e01b531d6eb4f55279ef39",
+  "applied_hash": "f4ac21c4f06b33e82bd5d372616869b25eb089052d02d60c34d700b065b13a7f",
   "content_hash": "",
   "doc_link_id": "dl-jxy5ch",
   "keywords": [],
@@ -47,12 +47,6 @@
       "section_id": "dl-2qa5fd"
     },
     {
-      "content_hash": "3ee7a455c8d2725e99bbe3b854e3f15224cfa324d45ad714c5516c7944d829cc",
-      "heading": "FNC-406 動作環境の確認",
-      "position": 10,
-      "section_id": "dl-h4x5tt"
-    },
-    {
       "content_hash": "564d114ae5cde178839df050b5c6bd61f892e581d5b5c6bbb704dcf4aa6edbf7",
       "heading": "検索品質",
       "position": 15,
@@ -65,16 +59,16 @@
       "section_id": "dl-488s7n"
     },
     {
-      "content_hash": "71ea00cabb8b936f34a68dd4bd00f5470a149dba2b6beb0cd24ffed7497e6810",
-      "heading": "FNC-404 Rerank",
-      "position": 8,
-      "section_id": "dl-3kfw8e"
-    },
-    {
       "content_hash": "78f163d323a0900eb7da565ae5e1a6c4256fd6ec4d8f8d1560b99115aeb6e988",
       "heading": "FNC-407 セキュリティ",
       "position": 11,
       "section_id": "dl-z8hszw"
+    },
+    {
+      "content_hash": "7a048d8514469108cbf8230f74ed5f1f4e47194de498a2d97697b5227e003eb8",
+      "heading": "FNC-403 Embedding",
+      "position": 7,
+      "section_id": "dl-1th94w"
     },
     {
       "content_hash": "7de9f53b5f697883d121d4b47cb8b39cf3a1e01d8f49b7df15e9f43a64f3defb",
@@ -83,7 +77,7 @@
       "section_id": "dl-sp12bh"
     },
     {
-      "content_hash": "8a4961e1177de3f0aa33618ff0e95ddd5a181f85af209345edf69c47603c07cf",
+      "content_hash": "a15acc8092c5db685b30b0f997d3b308609c41a012a3c3552dcf7895b79f078f",
       "heading": "APP-004 ローカル推論（Embedding / Rerank）要件定義書",
       "position": 0,
       "section_id": "dl-50at4b"
@@ -101,10 +95,28 @@
       "section_id": "dl-snzdy7"
     },
     {
+      "content_hash": "b210d59a02660b717ecbb40cd8030c666f0d8d804ecb1648e18ff278d8617edc",
+      "heading": "FNC-406 動作環境の確認",
+      "position": 10,
+      "section_id": "dl-h4x5tt"
+    },
+    {
       "content_hash": "c7220e7f88caa0d0a7549d85cddf4957844a3d313aa7f9d20e9a53a5655df459",
       "heading": "前提条件",
       "position": 3,
       "section_id": "dl-hzm8a1"
+    },
+    {
+      "content_hash": "c7f00504756f60aa0bb2c503690185e4998e304a7f513b5493185438add5d60e",
+      "heading": "未確定事項",
+      "position": 19,
+      "section_id": "dl-xps7s9"
+    },
+    {
+      "content_hash": "ce94066a63d7a6620e371e834a79cc805a84246c9c75d76c6bd72697595180d6",
+      "heading": "要件一覧",
+      "position": 4,
+      "section_id": "dl-7750e8"
     },
     {
       "content_hash": "ddfaf9ffe826df3218de509e67aec24d851f2c36c2642d0248e0a2f052d7233c",
@@ -113,22 +125,10 @@
       "section_id": "dl-rr67x6"
     },
     {
-      "content_hash": "df19b70d4de3f38d875b7d2f766778c34291b2e14f855837d588a0788d901bfc",
-      "heading": "未確定事項",
-      "position": 19,
-      "section_id": "dl-xps7s9"
-    },
-    {
-      "content_hash": "e6a35804d945b544efb03fee6570d69beff47989b6b97a08342204b1bcafb642",
-      "heading": "FNC-403 Embedding",
-      "position": 7,
-      "section_id": "dl-1th94w"
-    },
-    {
-      "content_hash": "fa7d2698a0eccaf31ef5efe98d7c420d607c7f50b1bacfea2fbb8d69c1cf3871",
-      "heading": "要件一覧",
-      "position": 4,
-      "section_id": "dl-7750e8"
+      "content_hash": "f5def7ceed45196dab62d93a23f5f6060d9b8494ad1cd8a2ec4d579eb09ae699",
+      "heading": "FNC-404 Rerank",
+      "position": 8,
+      "section_id": "dl-3kfw8e"
     }
   ],
   "summary": [],

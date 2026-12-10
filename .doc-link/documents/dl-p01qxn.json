@@ -1,0 +1,179 @@
+{
+  "applied_hash": "11d580260244157879fb78b41febbbbb84e7493ea3fab7f7b0f078416e55bbbf",
+  "content_hash": "",
+  "doc_link_id": "dl-p01qxn",
+  "keywords": [],
+  "last_check": {
+    "result": "success"
+  },
+  "path": "docs/specs/local-embedding/design/DES-004_local_inference_design.md",
+  "purpose": "",
+  "references": [],
+  "sections": [
+    {
+      "content_hash": "0636c9881ab64df7bc13da50a5144dd1ef1fdfc592220b36683598de839d12bd",
+      "heading": "4.5 S7 動作環境の確認",
+      "position": 9,
+      "section_id": "dl-75q2zs"
+    },
+    {
+      "content_hash": "1160fd384a0d77936c80c1bb42668bf7a2bcf95f0ed6eaf60727153a15595a8b",
+      "heading": "5.1 共有データ定義",
+      "position": 12,
+      "section_id": "dl-se8gf6"
+    },
+    {
+      "content_hash": "180b84018cce56f56e67cace9d2ccd2db5a88395c6232f0e5a63d0bba11daffe",
+      "heading": "6.7 起動の順序（INS-402）",
+      "position": 21,
+      "section_id": "dl-1tryem"
+    },
+    {
+      "content_hash": "1f8b0111ed4daadadc363dd71a0d83b8b48c0b7444773e11ad1396d983448728",
+      "heading": "6.2 推論の窓口（network.rs）",
+      "position": 16,
+      "section_id": "dl-4jhag3"
+    },
+    {
+      "content_hash": "222fb85c524b27ee3b4a88527eef50dd088906b52a50f5cd2fa3db00258bed58",
+      "heading": "4.4 S6 準備の手順",
+      "position": 8,
+      "section_id": "dl-wx14nx"
+    },
+    {
+      "content_hash": "2f2b8ab38d0459168302738fa3ed6bc7c2e8c1e74dadbce36f429ab81241f9c9",
+      "heading": "3. クラス定義",
+      "position": 3,
+      "section_id": "dl-aq1r3s"
+    },
+    {
+      "content_hash": "33f06db28e958524abfc577caeeb19316ad1465976215d0da25c1b0e7e3a9ba1",
+      "heading": "6.9 配布（INS-401・INS-403・ENV-401・PRP）",
+      "position": 23,
+      "section_id": "dl-vbyv13"
+    },
+    {
+      "content_hash": "387fce436e74a1639dba6e44fb61331e9bc8f50b2d6608ba81c5ae8fbabf1e6a",
+      "heading": "4.1 S1 起動",
+      "position": 5,
+      "section_id": "dl-5n1vsb"
+    },
+    {
+      "content_hash": "38d6a4d8ed4f82f499a5760d1e26478a0945c5451326add21f58d1e1d5f64dab",
+      "heading": "6.4 [provider]ごとの DB と[モデルの識別子]（PDB-01〜03・EMB-404〜407）",
+      "position": 18,
+      "section_id": "dl-9dpd8m"
+    },
+    {
+      "content_hash": "60d194f6affba9cc73b0d5f7fdee3e81dda4dc03f4fd247494a43b035d7837e1",
+      "heading": "4.6 S8 評価",
+      "position": 10,
+      "section_id": "dl-qfyzpc"
+    },
+    {
+      "content_hash": "6854f1968bf0d70c070a4502aab03cb90f64d8580e5fb8a70ab5e7c2be8868f4",
+      "heading": "6.5 Rerank（RR-401〜405）",
+      "position": 19,
+      "section_id": "dl-hww146"
+    },
+    {
+      "content_hash": "6aaffadf41d16b3d0482b026d141a5d0cd6a948ee4eb132760cacd29a80e888b",
+      "heading": "8. 未確定事項",
+      "position": 26,
+      "section_id": "dl-wr8bez"
+    },
+    {
+      "content_hash": "6b931391967046873b07d9aa6785b481cac8a17880e6a8923df3e02688394592",
+      "heading": "2. シナリオ表",
+      "position": 2,
+      "section_id": "dl-wbb9zt"
+    },
+    {
+      "content_hash": "6df3b04f012f1557942b046b268f714d85514618094761ba8fe97f4bae3ae907",
+      "heading": "5. 契約",
+      "position": 11,
+      "section_id": "dl-zdm4ke"
+    },
+    {
+      "content_hash": "7ddb9d8fdb7ec4306af97979d1d64d29dacf2af596e98c0c116b25e891e1ac40",
+      "heading": "6.8 エラー（ERR-401）",
+      "position": 22,
+      "section_id": "dl-5shq0k"
+    },
+    {
+      "content_hash": "880af81a943205917a5a681518611b921da52aa4f444f4e3bb5edd70c66baff4",
+      "heading": "4.2 S2・S3・S4 登録と検索",
+      "position": 6,
+      "section_id": "dl-n81mm3"
+    },
+    {
+      "content_hash": "8f3061a1732d5d6b582f2773a35e2e0d8eaf25a30c82cbb4ca625244073f9d96",
+      "heading": "DES-004 ローカル推論（Embedding / Rerank）設計書",
+      "position": 0,
+      "section_id": "dl-0fz34e"
+    },
+    {
+      "content_hash": "beeb2c65ca9fd8a380ca0c50d7ce4b34b693e5375e0b8a624e7ddebf2d571ada",
+      "heading": "5.2 モジュール表",
+      "position": 13,
+      "section_id": "dl-wpk3n9"
+    },
+    {
+      "content_hash": "c537325be0a743621624e2464061addf0813a567f066d582d5e4fde3595c8bf9",
+      "heading": "4. シーケンス図",
+      "position": 4,
+      "section_id": "dl-nznq1b"
+    },
+    {
+      "content_hash": "c885526e1e2b38896b0d98d5d2fac2ddc683ab10d2542c39ee92e56f6ae70ade",
+      "heading": "7. 追跡表",
+      "position": 25,
+      "section_id": "dl-qttj43"
+    },
+    {
+      "content_hash": "d6114b2464cea0e8454cc06c4e90d1d80b205e1a2e40647dfa3d20ac590a4c71",
+      "heading": "6.1 設定（CFG-401〜406）",
+      "position": 15,
+      "section_id": "dl-898fef"
+    },
+    {
+      "content_hash": "dd0b26abbf144e683c1d841530b08bda2926ca3d57b8d8cbc72ca01fb3340241",
+      "heading": "6. 詳細設計",
+      "position": 14,
+      "section_id": "dl-2p0r12"
+    },
+    {
+      "content_hash": "e8a547f6997760d8e183d8380d4674ab9638900b50ac32e01c7530352105007f",
+      "heading": "6.10 評価（QLT-403）",
+      "position": 24,
+      "section_id": "dl-q4820m"
+    },
+    {
+      "content_hash": "e8feb58bed3cb5979f20a00ce7fe0cef33be5c85ee7ab638be0df610a2b83cf0",
+      "heading": "6.6 検索の結果（PRV-07・CMP-401）",
+      "position": 20,
+      "section_id": "dl-fj6431"
+    },
+    {
+      "content_hash": "f1cf09dc0533866ebd5ca6c59c8ec6ae9e7564efdbc6029468bb35f2d12c7686",
+      "heading": "6.3 [provider の決め方]と[動作テスト]（PRV-01〜06）",
+      "position": 17,
+      "section_id": "dl-1e6y64"
+    },
+    {
+      "content_hash": "f9555053961b6611a954862c3d6f6884cb1c4333e8cb1a866fa7558df493fd6f",
+      "heading": "4.3 S5 引数の処理",
+      "position": 7,
+      "section_id": "dl-hph5s1"
+    },
+    {
+      "content_hash": "fb79ee1c5ad13111289756fa6afbf3ca88e2af0d9d92bff776a09a0cfa3103ce",
+      "heading": "1. 概要",
+      "position": 1,
+      "section_id": "dl-daddwg"
+    }
+  ],
+  "summary": [],
+  "tasks": [],
+  "title": "DES-004 ローカル推論（Embedding / Rerank）設計書"
+}
