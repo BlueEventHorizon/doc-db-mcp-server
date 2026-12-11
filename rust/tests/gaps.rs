@@ -1150,7 +1150,7 @@ async fn search_against_failing_upstream(
         }),
     );
     let (url, task) = bind(mock).await;
-    let api = OpenAi::mock(&cfg, url).unwrap();
+    let api = Inference::mock(&cfg, url).unwrap();
     let chunks = vec![
         chunk("a.md", "needle の説明", [1.0, 0.0, 0.0]),
         chunk("b.md", "別の内容", [0.0, 1.0, 0.0]),

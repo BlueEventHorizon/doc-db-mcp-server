@@ -192,8 +192,8 @@ async fn api_key_never_appears_in_responses_even_when_the_upstream_error_body_ec
         }),
     );
     let (api_url, api_task) = bind(mock).await;
-    let openai = OpenAi::mock(&cfg, api_url).unwrap();
-    let server = Server::with_openai(cfg, openai).unwrap();
+    let inference = Inference::mock(&cfg, api_url).unwrap();
+    let server = Server::with_inference(cfg, inference).unwrap();
     let options = StreamableHttpServerConfig::default().enforce_origin_validation();
     let (url, task) = bind(router(server.clone(), options)).await;
     let mut mcp = connect(url.join("mcp").unwrap()).await;

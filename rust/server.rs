@@ -21,7 +21,7 @@ use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard, Semaphore, watch};
 
 use crate::{
     VERSION, chunker, config,
-    network::{self, Fetcher, OpenAi},
+    network::{self, Fetcher, Inference},
     original, search,
     store::{self, KeyState, Reuse, Store},
 };
@@ -36,7 +36,7 @@ struct State {
     config: config::Config,
     store: Store,
     fetcher: Fetcher,
-    openai: OpenAi,
+    inference: Inference,
     locks: Mutex<HashMap<String, Weak<AsyncMutex<()>>>>,
     jobs: Mutex<Jobs>,
     job_capacity: Arc<Semaphore>,
@@ -382,14 +382,11 @@ fn require_series(key: &str, series: &str) -> Result<(), ErrorData> {
 impl Server {
     /// 起動の本体（DES-004 §4.1）。[provider] を決め、その provider の DB を開き、
     /// [モデルの識別子] を照合（記録が無ければ記録）してから返す。どれかに失敗すれば起動を中止する。
-    pub async fn start(mut config: config::Config) -> Result<Self> {
+    pub async fn start(config: config::Config) -> Result<Self> {
         let network::Selection {
             inference,
             fingerprint,
         } = network::select(&config).await?;
-        if inference.provider() == network::Provider::Local {
-            config.activate_local();
-        }
         if inference.switched() {
             tracing::warn!(
                 provider = inference.provider().as_str(),
@@ -403,8 +400,8 @@ impl Server {
                 "provider を決めました"
             );
         }
-        let server = Self::with_openai(config, inference)?;
-        let identity = server.0.openai.identity();
+        let server = Self::with_inference(config, inference)?;
+        let identity = server.0.inference.identity();
         let recorded = server
             .0
             .store
@@ -416,13 +413,18 @@ impl Server {
         Ok(server)
     }
 
-    pub(crate) fn with_openai(config: config::Config, openai: OpenAi) -> Result<Self> {
+    /// 推論窓口が選んだ provider の DB を開く（DES-004 §5.2 M-18・M-19・§6.4。PDB-01・PDB-02・CFG-405）。
+    /// DB の場所は provider と設定から導き（`Provider::db_path`）、次元数は推論窓口の埋め込み係の値を使う。
+    /// 設定（`embedding.*`・`server.db_path`）は読み込み時の値のまま変えない。
+    pub(crate) fn with_inference(config: config::Config, inference: Inference) -> Result<Self> {
         let fetcher = Fetcher::new(&config.fetcher)?;
-        let store = Store::open(&config.server.db_path, config.embedding.dim)?;
+        let db_path = inference.provider().db_path(&config);
+        let store = Store::open(db_path, inference.dim())?;
         tracing::info!(
-            db_path = %config.server.db_path,
-            embedding_model = %config.embedding.model,
-            embedding_dim = config.embedding.dim,
+            provider = inference.provider().as_str(),
+            db_path = %db_path,
+            embedding_model = %inference.model(),
+            embedding_dim = inference.dim(),
             retention_days = config.trash.retention_days,
             "サーバーを初期化しました"
         );
@@ -431,7 +433,7 @@ impl Server {
             config,
             store,
             fetcher,
-            openai,
+            inference,
             locks: Mutex::new(HashMap::new()),
             jobs: Mutex::new(Jobs::default()),
             job_capacity: Arc::new(Semaphore::new(MAX_RUNNING_SYNC_JOBS)),
@@ -615,7 +617,7 @@ impl Server {
             vectors,
             failed,
             error,
-        } = self.0.openai.embed_documents(input).await;
+        } = self.0.inference.embed_documents(input).await;
         Embedded {
             vectors,
             failed,
@@ -863,12 +865,12 @@ impl Server {
             literals: input.literals,
             lexical_fallback: input.lexical_fallback,
         };
-        let mut result = search::run(chunks, request, &self.0.config.bm25, &self.0.openai)
+        let mut result = search::run(chunks, request, &self.0.config.bm25, &self.0.inference)
             .await
             .map_err(internal)?;
         result.warnings.splice(0..0, original_warnings);
-        result.provider = Some(self.0.openai.provider().as_str());
-        if self.0.openai.switched() {
+        result.provider = Some(self.0.inference.provider().as_str());
+        if self.0.inference.switched() {
             // PRV-07: 切り替えた直後は、local の DB が空か古いことがある。
             let key = input.key.clone();
             let synced = self
@@ -888,7 +890,7 @@ impl Server {
                 0,
                 format!(
                     "provider switched to local at startup ({}); last sync of key {}: {synced}",
-                    self.0.openai.reason(),
+                    self.0.inference.reason(),
                     input.key
                 ),
             );
@@ -1092,6 +1094,12 @@ impl Server {
             file_id,
             executed_at: executed_at(),
         }))
+    }
+
+    /// テスト用: 起動後の設定。読み込み時の値のまま変わっていないことを確かめる（PDB-01・CFG-405）。
+    #[cfg(test)]
+    pub(crate) fn config(&self) -> &config::Config {
+        &self.0.config
     }
 
     pub fn begin_shutdown(&self) {

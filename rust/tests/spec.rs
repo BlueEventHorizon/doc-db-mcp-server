@@ -123,8 +123,8 @@ impl Env {
             }),
         );
         let (api_url, api_task) = bind(mock).await;
-        let openai = OpenAi::mock(&cfg, api_url).unwrap();
-        let server = Server::with_openai(cfg, openai).unwrap();
+        let inference = Inference::mock(&cfg, api_url).unwrap();
+        let server = Server::with_inference(cfg, inference).unwrap();
         let options = StreamableHttpServerConfig::default().enforce_origin_validation();
         let (url, task) = bind(router(server.clone(), options)).await;
         let mcp_url = url.join("mcp").unwrap();
@@ -719,7 +719,7 @@ async fn run_search_core(
         }),
     );
     let (url, task) = bind(mock).await;
-    let api = OpenAi::mock(&cfg, url).unwrap();
+    let api = Inference::mock(&cfg, url).unwrap();
     let request = search::Query {
         text: query.to_owned(),
         mode: Mode::parse(mode).unwrap(),
@@ -2205,7 +2205,7 @@ async fn try_search_embedding_down(
         post(|| async { (StatusCode::INTERNAL_SERVER_ERROR, "down") }),
     );
     let (url, task) = bind(mock).await;
-    let api = OpenAi::mock(&cfg, url).unwrap();
+    let api = Inference::mock(&cfg, url).unwrap();
     let request = search::Query {
         text: query.to_owned(),
         mode: Mode::parse(mode).unwrap(),
@@ -2329,7 +2329,7 @@ async fn run_rerank(
             }),
         );
     let (url, task) = bind(mock).await;
-    let api = OpenAi::mock(&cfg, url).unwrap();
+    let api = Inference::mock(&cfg, url).unwrap();
     let request = search::Query {
         text: query.to_owned(),
         mode: Mode::Rerank,

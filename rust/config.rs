@@ -303,15 +303,6 @@ impl Config {
         );
         Ok(cfg)
     }
-
-    /// 選んだ [provider] の値を、登録・検索が読む `embedding` と `server.db_path` に移す（PDB-01・PDB-02）。
-    /// `openai` のときは何も変えない。
-    pub fn activate_local(&mut self) {
-        self.server.db_path = self.local.db_path.clone();
-        self.embedding.model = self.local.model.clone();
-        self.embedding.dim = self.local.dim;
-        self.embedding.timeout_seconds = self.local.timeout_seconds;
-    }
 }
 
 /// `local` の DB の既定の場所。拡張子の前に `.local` を入れる（無ければ末尾に付ける）。

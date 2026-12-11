@@ -352,7 +352,7 @@ async fn openai_is_used_for_embedding_and_rerank_with_the_key_and_configured_mod
             }),
         );
     let (url, task) = bind(mock).await;
-    let api = OpenAi::mock(&cfg, url).unwrap();
+    let api = Inference::mock(&cfg, url).unwrap();
     let chunks = vec![chunk("a.md", "needle", [1.0, 0.0, 0.0])];
     let request = search::Query {
         text: "needle".to_owned(),

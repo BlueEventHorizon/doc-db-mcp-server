@@ -272,6 +272,16 @@ impl Provider {
             Self::Local => "local",
         }
     }
+
+    /// この provider の DB の場所（DES-004 §5.2 M-19・§6.4。PDB-01・PDB-02）。
+    /// `openai` は `server.db_path`、`local` は `local.db_path`（省略時の既定の名前は設定の読み込みで決まる）。
+    /// 2 つが同じパスなら、設定の読み込みで起動を中止している（M-15）。設定の値は書き換えない。
+    pub fn db_path(self, cfg: &config::Config) -> &str {
+        match self {
+            Self::Openai => &cfg.server.db_path,
+            Self::Local => &cfg.local.db_path,
+        }
+    }
 }
 
 /// Embedding の用途。`local` は用途ごとの接頭辞を付ける（EMB-403）。
@@ -284,22 +294,27 @@ enum Purpose {
 /// 動作テストとモデルの指紋に使う決まった文（DES-004 §6.3）。変えると既存の DB の指紋と照合できなくなる。
 pub const PROBE_TEXT: &str = "doc-db の動作テストと、モデルの指紋に使う決まった文です。";
 
-/// 1 つの推論 API の接続先。
+/// 1 つの推論 API の接続先。API キーは持たない（送るかどうかは、呼び出す側の型が決める）。
 struct Endpoint {
     client: Client,
     url: Url,
-    api_key: Option<String>,
     timeout: Duration,
 }
 
 impl Endpoint {
-    async fn post(&self, payload: &Value, timeout: Duration) -> Result<Vec<u8>> {
+    /// `api_key` が `Some` のときだけ `Authorization` を送る。
+    async fn post(
+        &self,
+        payload: &Value,
+        timeout: Duration,
+        api_key: Option<&str>,
+    ) -> Result<Vec<u8>> {
         let mut request = self
             .client
             .post(self.url.clone())
             .json(payload)
             .timeout(timeout);
-        if let Some(key) = &self.api_key {
+        if let Some(key) = api_key {
             request = request.bearer_auth(key);
         }
         let response = request.send().await.map_err(reqwest::Error::without_url)?;
@@ -310,7 +325,25 @@ impl Endpoint {
     }
 }
 
-struct Embedder {
+/// [provider] `openai` の 1 回の要求で Embedding するチャンクの件数。設定では変えない（DES-004 §6.2）。
+const OPENAI_BATCH_SIZE: usize = 100;
+
+/// 埋め込み係（DES-004 §3・§6.2）。どちらも OpenAI 互換の `/v1/embeddings` に `{"model", "input"}` を送る。
+enum Embedder {
+    /// [provider] `openai`。API キーを `Authorization` で送る。接頭辞は付けず、1 回の件数は 100 で固定。
+    OpenAi(OpenAiEmbedder),
+    /// [provider] `local`（ローカル推論サーバー）。API キーを持たず、`Authorization` を送らない（M-3・SEC-403）。
+    Local(LocalEmbedder),
+}
+
+struct OpenAiEmbedder {
+    endpoint: Endpoint,
+    api_key: String,
+    model: String,
+    dim: usize,
+}
+
+struct LocalEmbedder {
     endpoint: Endpoint,
     model: String,
     dim: usize,
@@ -319,9 +352,65 @@ struct Embedder {
     batch_size: usize,
 }
 
+impl Embedder {
+    fn endpoint(&self) -> &Endpoint {
+        match self {
+            Self::OpenAi(embedder) => &embedder.endpoint,
+            Self::Local(embedder) => &embedder.endpoint,
+        }
+    }
+
+    /// `Authorization` で送る API キー。`Local` は持たない。
+    fn api_key(&self) -> Option<&str> {
+        match self {
+            Self::OpenAi(embedder) => Some(&embedder.api_key),
+            Self::Local(_) => None,
+        }
+    }
+
+    fn model(&self) -> &str {
+        match self {
+            Self::OpenAi(embedder) => &embedder.model,
+            Self::Local(embedder) => &embedder.model,
+        }
+    }
+
+    fn dim(&self) -> usize {
+        match self {
+            Self::OpenAi(embedder) => embedder.dim,
+            Self::Local(embedder) => embedder.dim,
+        }
+    }
+
+    /// 用途の接頭辞（EMB-403）。`openai` は付けない（空）。
+    fn prefix(&self, purpose: Purpose) -> &str {
+        match (self, purpose) {
+            (Self::OpenAi(_), _) => "",
+            (Self::Local(embedder), Purpose::Query) => &embedder.query_prefix,
+            (Self::Local(embedder), Purpose::Document) => &embedder.document_prefix,
+        }
+    }
+
+    /// 記録する [モデルの識別子] の接頭辞の行（`openai` は空文字。DES-004 §6.4）。
+    fn prefixes(&self) -> (&str, &str) {
+        (self.prefix(Purpose::Query), self.prefix(Purpose::Document))
+    }
+
+    fn batch_size(&self) -> usize {
+        match self {
+            Self::OpenAi(_) => OPENAI_BATCH_SIZE,
+            Self::Local(embedder) => embedder.batch_size,
+        }
+    }
+}
+
 enum Reranker {
     /// [provider] `openai` の LLM Rerank。
-    Llm { endpoint: Endpoint, model: String },
+    Llm {
+        endpoint: Endpoint,
+        api_key: String,
+        model: String,
+    },
     /// ローカル推論サーバーの cross-encoder（RR-401）。
     CrossEncoder {
         endpoint: Endpoint,
@@ -340,9 +429,6 @@ pub struct Inference {
     rerank_factor: usize,
     revision: String,
 }
-
-/// 既存のテスト・呼び出し元の名前を保つための別名。
-pub type OpenAi = Inference;
 
 /// Rerank に渡す候補ごとの本文の最大文字数（日本語でも効くよう、語数ではなく文字数で切る）。
 const RERANK_PREVIEW_CHARS: usize = 1000;
@@ -497,7 +583,6 @@ fn cross_encoder(cfg: &config::Config) -> Result<Reranker> {
         endpoint: Endpoint {
             client: local_client()?,
             url: join(cfg.local.rerank_url(), "rerank")?,
-            api_key: None,
             timeout: Duration::from_secs(cfg.local.rerank_timeout_seconds),
         },
         batch_size: cfg.local.batch_size,
@@ -523,26 +608,23 @@ impl Inference {
             provider: Provider::Openai,
             reason,
             switched: false,
-            embedder: Embedder {
+            embedder: Embedder::OpenAi(OpenAiEmbedder {
                 endpoint: Endpoint {
                     client: client.clone(),
                     url: base_url.join("embeddings")?,
-                    api_key: Some(api_key.clone()),
                     timeout: embed_timeout,
                 },
+                api_key: api_key.clone(),
                 model: cfg.embedding.model.clone(),
                 dim: cfg.embedding.dim,
-                query_prefix: String::new(),
-                document_prefix: String::new(),
-                batch_size: 100,
-            },
+            }),
             rerank: Reranker::Llm {
                 endpoint: Endpoint {
                     client,
                     url: base_url.join("chat/completions")?,
-                    api_key: Some(api_key),
                     timeout: rerank_timeout,
                 },
+                api_key,
                 model: cfg.rerank.model.clone(),
             },
             rerank_fallback,
@@ -557,11 +639,10 @@ impl Inference {
             provider: Provider::Local,
             reason,
             switched,
-            embedder: Embedder {
+            embedder: Embedder::Local(LocalEmbedder {
                 endpoint: Endpoint {
                     client: local_client()?,
                     url: join(&cfg.local.base_url, "v1/embeddings")?,
-                    api_key: None,
                     timeout: Duration::from_secs(cfg.local.timeout_seconds),
                 },
                 model: cfg.local.model.clone(),
@@ -569,7 +650,7 @@ impl Inference {
                 query_prefix: cfg.local.query_prefix.clone(),
                 document_prefix: cfg.local.document_prefix.clone(),
                 batch_size: cfg.local.batch_size,
-            },
+            }),
             rerank: cross_encoder(cfg)?,
             rerank_fallback: None,
             rerank_factor: cfg.rerank.factor,
@@ -614,18 +695,30 @@ impl Inference {
 
     /// 1 回の要求で Embedding するチャンクの件数（EMB-405）。
     pub fn batch_size(&self) -> usize {
-        self.embedder.batch_size
+        self.embedder.batch_size()
+    }
+
+    /// 選んだ provider の Embedding のモデル（`openai` は `embedding.model`、`local` は `local.model`）。
+    pub fn model(&self) -> &str {
+        self.embedder.model()
+    }
+
+    /// 選んだ provider の Embedding の次元数（`openai` は `embedding.dim`、`local` は `local.dim`）。
+    /// DB を開くときの次元数の検査に使う（DES-004 §6.4・CFG-405）。
+    pub fn dim(&self) -> usize {
+        self.embedder.dim()
     }
 
     /// DB に記録する [モデルの識別子]（指紋を除く。EMB-404）。
     pub fn identity(&self) -> Vec<(&'static str, String)> {
+        let (query_prefix, document_prefix) = self.embedder.prefixes();
         vec![
             ("provider", self.provider.as_str().to_owned()),
-            ("model", self.embedder.model.clone()),
+            ("model", self.embedder.model().to_owned()),
             ("revision", self.revision.clone()),
-            ("dim", self.embedder.dim.to_string()),
-            ("query_prefix", self.embedder.query_prefix.clone()),
-            ("document_prefix", self.embedder.document_prefix.clone()),
+            ("dim", self.embedder.dim().to_string()),
+            ("query_prefix", query_prefix.to_owned()),
+            ("document_prefix", document_prefix.to_owned()),
         ]
     }
 
@@ -641,7 +734,12 @@ impl Inference {
         for batch in texts.chunks(self.batch_size().max(1)) {
             let start = embedded.vectors.len();
             match self
-                .embed_as(Purpose::Document, batch, self.embedder.endpoint.timeout, 3)
+                .embed_as(
+                    Purpose::Document,
+                    batch,
+                    self.embedder.endpoint().timeout,
+                    3,
+                )
                 .await
             {
                 Ok(vectors) => embedded.vectors.extend(vectors.into_iter().map(Some)),
@@ -664,7 +762,7 @@ impl Inference {
     /// 検索の文の Embedding。
     pub async fn embed_query(&self, text: &str) -> Result<Vec<f32>> {
         let vectors = self
-            .embed_as(Purpose::Query, &[text], self.embedder.endpoint.timeout, 3)
+            .embed_as(Purpose::Query, &[text], self.embedder.endpoint().timeout, 3)
             .await?;
         vectors
             .into_iter()
@@ -690,13 +788,10 @@ impl Inference {
         timeout: Duration,
         attempts: u32,
     ) -> Result<Vec<Vec<f32>>> {
-        let prefix = match purpose {
-            Purpose::Query => &self.embedder.query_prefix,
-            Purpose::Document => &self.embedder.document_prefix,
-        };
+        let prefix = self.embedder.prefix(purpose);
         let input: Vec<String> = texts.iter().map(|text| format!("{prefix}{text}")).collect();
         let payload =
-            json!({"model": self.embedder.model, "input": input, "encoding_format": "float"});
+            json!({"model": self.embedder.model(), "input": input, "encoding_format": "float"});
         let mut last_error = None;
         for attempt in 0..attempts {
             if attempt > 0 {
@@ -718,12 +813,16 @@ impl Inference {
         count: usize,
         timeout: Duration,
     ) -> Result<Vec<Vec<f32>>> {
-        let body = self.embedder.endpoint.post(payload, timeout).await?;
+        let body = self
+            .embedder
+            .endpoint()
+            .post(payload, timeout, self.embedder.api_key())
+            .await?;
         let reply: Embeddings = serde_json::from_slice(&body)?;
         let mut ordered = vec![Vec::new(); count];
         for row in reply.data {
             ensure!(
-                row.embedding.len() == self.embedder.dim
+                row.embedding.len() == self.embedder.dim()
                     && row.embedding.iter().all(|value| value.is_finite()),
                 "Embedding の値または次元数が不正です"
             );
@@ -793,7 +892,11 @@ async fn rerank_with(
     previews: &[String],
 ) -> Result<RerankOutcome> {
     let (scores, mut dropped) = match reranker {
-        Reranker::Llm { endpoint, model } => rerank_llm(endpoint, model, query, previews).await?,
+        Reranker::Llm {
+            endpoint,
+            api_key,
+            model,
+        } => rerank_llm(endpoint, api_key, model, query, previews).await?,
         Reranker::CrossEncoder {
             endpoint,
             batch_size,
@@ -817,6 +920,7 @@ type Scored = (Vec<Option<f64>>, Vec<String>);
 
 async fn rerank_llm(
     endpoint: &Endpoint,
+    api_key: &str,
     model: &str,
     query: &str,
     previews: &[String],
@@ -836,7 +940,9 @@ async fn rerank_llm(
             {"role": "user", "content": input}
         ]
     });
-    let body = endpoint.post(&payload, endpoint.timeout).await?;
+    let body = endpoint
+        .post(&payload, endpoint.timeout, Some(api_key))
+        .await?;
     let reply: Value = serde_json::from_slice(&body)?;
     let Some(content) = reply
         .pointer("/choices/0/message/content")
@@ -887,7 +993,7 @@ async fn rerank_cross(
         let offset = batch_number * batch_size.max(1);
         let payload =
             json!({"query": query, "texts": batch, "raw_scores": false, "truncate": true});
-        let body = endpoint.post(&payload, endpoint.timeout).await?;
+        let body = endpoint.post(&payload, endpoint.timeout, None).await?;
         let rows: Vec<CrossScore> =
             serde_json::from_slice(&body).context("Rerank の応答を解釈できません")?;
         for row in rows {

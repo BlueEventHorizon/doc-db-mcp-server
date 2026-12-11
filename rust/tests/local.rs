@@ -82,7 +82,8 @@ fn point_local_at(cfg: &mut Config, url: &Url) {
     cfg.local.rerank_base_url = Some(base);
 }
 
-/// EMB-403・SEC-403: local の Embedding は、文書と検索の文に別々の接頭辞を付け、API キーを送らない。
+/// EMB-403・SEC-403（DES-004 §6.2・M-3）: local の Embedding（`Embedder::Local`）は、文書と検索の文に
+/// 別々の接頭辞を付け、`Authorization` を送らない（API キーを持たない）。
 #[tokio::test]
 async fn local_embedding_adds_purpose_prefixes_and_sends_no_credentials() {
     let seen: Seen = Arc::default();
@@ -156,7 +157,7 @@ async fn openai_rerank_failure_falls_back_to_explicit_local_rerank() {
     let (openai_url, openai_task) = bind(openai).await;
     let mut cfg = base_config();
     point_local_at(&mut cfg, &local_url);
-    let api = OpenAi::mock(&cfg, openai_url).unwrap();
+    let api = Inference::mock(&cfg, openai_url).unwrap();
     let chunks = vec![chunk("a.md", "needle", [1.0, 0.0, 0.0])];
     let request = search::Query {
         text: "needle".to_owned(),
@@ -194,7 +195,7 @@ async fn openai_rerank_failure_without_explicit_local_rerank_keeps_merged_order(
     let (openai_url, task) = bind(openai).await;
     let cfg = base_config();
     assert!(cfg.local.rerank_base_url.is_none());
-    let api = OpenAi::mock(&cfg, openai_url).unwrap();
+    let api = Inference::mock(&cfg, openai_url).unwrap();
     let request = search::Query {
         text: "needle".to_owned(),
         mode: Mode::Rerank,
@@ -391,13 +392,13 @@ async fn query_result_reports_the_provider() {
     point_local_at(&mut cfg, &url);
     let api = Inference::mock_local(&cfg).unwrap();
     let workspace = Workspace::new();
-    cfg.server.db_path = workspace
+    // DES-004 M-19: local は local.db_path を開く。利用者の場所に DB を作らないよう、一時のディレクトリに向ける。
+    cfg.local.db_path = workspace
         .0
         .join("docdb.local.sqlite")
         .to_string_lossy()
         .into_owned();
-    cfg.embedding.dim = 3;
-    let server = Server::with_openai(cfg, api).unwrap();
+    let server = Server::with_inference(cfg, api).unwrap();
     let (mcp_url, mcp_task) = bind(router(server, StreamableHttpServerConfig::default())).await;
     let mut mcp = Mcp {
         client: Client::builder()
@@ -801,9 +802,10 @@ async fn sync_saves_the_other_batches_and_reports_the_failed_batch_in_document_e
     point_local_at(&mut cfg, &url);
     let api = Inference::mock_local(&cfg).unwrap();
     let workspace = Workspace::new();
+    // DES-004 M-19: local は local.db_path を開く。利用者の場所に DB を作らないよう、一時のディレクトリに向ける。
     let db_path = workspace.0.join("docdb.local.sqlite");
-    cfg.server.db_path = db_path.to_string_lossy().into_owned();
-    let server = Server::with_openai(cfg, api).unwrap();
+    cfg.local.db_path = db_path.to_string_lossy().into_owned();
+    let server = Server::with_inference(cfg, api).unwrap();
     let (mcp_url, mcp_task) = bind(router(server, StreamableHttpServerConfig::default())).await;
     let mut mcp = Mcp {
         client: Client::builder()
@@ -869,4 +871,67 @@ async fn sync_saves_the_other_batches_and_reports_the_failed_batch_in_document_e
         vec![0, 1, 4],
         "取れた分の Embedding だけが保存される"
     );
+}
+
+/// PDB-01（主）・PDB-02・CFG-405（DES-004 §5.2 M-19・§6.4）: local を選んで起動しても、設定の `embedding.*`
+/// （openai の値）と `server.db_path` は読み込み時の値のまま変わらない。DB は `local.db_path` に開き、
+/// 次元数は `local.dim` で検査する。openai の DB は作らない。
+/// 検出できる破り方: 設定を local の値で書き換える（設定の値が変わる）、DB の場所か次元数を `server.db_path`・
+/// `embedding.dim` から取る（openai の DB ができるか、既存の 3 次元の Embedding と食い違って起動に失敗する）。
+#[tokio::test]
+async fn starting_with_local_opens_the_local_db_with_the_local_dim_and_keeps_the_config() {
+    let workspace = Workspace::new();
+    let seen: Seen = Arc::default();
+    let (url, task) = local_stub([1.0, 0.0, 0.0], Some(json!(1)), seen).await;
+    let mut cfg = base_config();
+    point_local_at(&mut cfg, &url);
+    cfg.provider.select = Select::Local;
+    // openai の次元数を、local（3）と違う値にする。
+    cfg.embedding.dim = 5;
+    // どちらの DB も一時のディレクトリに置く（利用者の場所に DB を作らない）。
+    let openai_db = workspace.0.join("docdb.sqlite");
+    let local_db = workspace.0.join("docdb.local.sqlite");
+    cfg.server.db_path = openai_db.to_string_lossy().into_owned();
+    cfg.local.db_path = local_db.to_string_lossy().into_owned();
+    // local の DB に、3 次元の Embedding を持つ既存のデータを置く。5 次元で開けば、次元数の検査で起動に失敗する。
+    seed_legacy_sqlite(&local_db, "# 見出し\n本文");
+    let loaded = (
+        cfg.embedding.model.clone(),
+        cfg.embedding.dim,
+        cfg.embedding.timeout_seconds,
+        cfg.server.db_path.clone(),
+    );
+
+    let server = Server::start(cfg)
+        .await
+        .unwrap_or_else(|error| panic!("local で起動できない: {error:#}"));
+    task.abort();
+
+    let config = server.config();
+    assert_eq!(
+        (
+            config.embedding.model.clone(),
+            config.embedding.dim,
+            config.embedding.timeout_seconds,
+            config.server.db_path.clone(),
+        ),
+        loaded,
+        "embedding.* と server.db_path は読み込み時の値のまま"
+    );
+    assert!(
+        !openai_db.exists(),
+        "openai の DB（server.db_path）を作らない"
+    );
+    let db = Connection::open(&local_db).unwrap();
+    let recorded = |name: &str| -> String {
+        db.query_row(
+            "SELECT value FROM model_identity WHERE name=?1",
+            [name],
+            |row| row.get(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(recorded("provider"), "local");
+    assert_eq!(recorded("model"), config.local.model);
+    assert_eq!(recorded("dim"), "3", "local.dim で開いた DB に記録する");
 }

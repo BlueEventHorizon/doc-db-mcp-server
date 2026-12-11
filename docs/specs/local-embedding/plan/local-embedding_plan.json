@@ -482,7 +482,7 @@
       "task_id": "TASK-004",
       "title": "旧名の別名 OpenAi を消し、Embedder を §6.2 の列挙型にし、DB の場所と次元数を選んだ provider から導く",
       "priority": 92,
-      "status": "pending",
+      "status": "completed",
       "design_id": "DES-004",
       "depends_on": [
         "TASK-003"

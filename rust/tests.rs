@@ -17,7 +17,7 @@ use tokio::{
 };
 
 use super::{
-    Router, StreamableHttpServerConfig, config::Config, network::OpenAi, router, server::Server,
+    Router, StreamableHttpServerConfig, config::Config, network::Inference, router, server::Server,
 };
 
 // 要件・設計の記述を 1 つずつ確かめるテスト（rust/tests/spec.rs）。
@@ -227,8 +227,8 @@ async fn streamable_http_preserves_go_database_and_sync_contract() {
             json!({"choices":[{"message":{"content":"{\"ranking\":[{\"id\":\"0\",\"score\":0.8}]}"}}]}).to_string()
         }));
     let (api_url, api_task) = bind(mock).await;
-    let openai = OpenAi::mock(&cfg, api_url).unwrap();
-    let server = Server::with_openai(cfg, openai).unwrap();
+    let inference = Inference::mock(&cfg, api_url).unwrap();
+    let server = Server::with_inference(cfg, inference).unwrap();
     let options = StreamableHttpServerConfig::default().enforce_origin_validation();
     let (url, task) = bind(router(server.clone(), options)).await;
     let mut mcp = Mcp {
@@ -523,8 +523,8 @@ impl FlakyServer {
             inputs: Arc::default(),
         };
         let (api_url, api_task) = bind(flaky.router()).await;
-        let openai = OpenAi::mock(&cfg, api_url).unwrap();
-        let server = Server::with_openai(cfg, openai).unwrap();
+        let inference = Inference::mock(&cfg, api_url).unwrap();
+        let server = Server::with_inference(cfg, inference).unwrap();
         let options = StreamableHttpServerConfig::default().enforce_origin_validation();
         let (url, task) = bind(router(server.clone(), options)).await;
         let url = url.join("mcp").unwrap();
@@ -926,8 +926,8 @@ async fn all_returns_merged_pool_and_greps_only_literals() {
             post(|| async { (axum::http::StatusCode::INTERNAL_SERVER_ERROR, "{}") }),
         );
     let (api_url, api_task) = bind(mock).await;
-    let openai = OpenAi::mock(&cfg, api_url).unwrap();
-    let server = Server::with_openai(cfg, openai).unwrap();
+    let inference = Inference::mock(&cfg, api_url).unwrap();
+    let server = Server::with_inference(cfg, inference).unwrap();
     let options = StreamableHttpServerConfig::default().enforce_origin_validation();
     let (url, task) = bind(router(server.clone(), options)).await;
     let mut mcp = connect(url.join("mcp").unwrap()).await;

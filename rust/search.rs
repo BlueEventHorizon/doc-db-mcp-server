@@ -7,7 +7,7 @@ use std::{
 };
 use unicode_normalization::UnicodeNormalization;
 
-use crate::{config, network::OpenAi, store::Chunk};
+use crate::{config, network::Inference, store::Chunk};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Mode {
@@ -94,7 +94,7 @@ pub async fn run(
     chunks: Vec<Chunk>,
     request: Query,
     cfg: &config::Bm25,
-    api: &OpenAi,
+    api: &Inference,
 ) -> Result<SearchResult> {
     let Query {
         text: query,

@@ -844,7 +844,9 @@ pub fn sweep_pending(db: &mut Connection, entry: Pending) -> Result<bool> {
 }
 
 /// 指紋が同じモデルの値とみなすコサイン類似度の下限（DES-004 §6.4）。
-/// Metal の計算は実行ごとにビット単位で同じとは限らないが、別のモデルなら類似度は大きく下がる。
+/// 0.999 は測定に基づかない**暫定の値**である（TBD-403）。同じモデルでも実行ごとに値が揺れるので
+/// 許容差は要るが（DES-004 §6.4 の測定済みの根拠）、その大きさは未確定で、
+/// `scripts/local/measure_fingerprint.py` での利用者の測定で確定する。確定するまで、この値を変えない。
 pub const FINGERPRINT_MIN_SIMILARITY: f64 = 0.999;
 
 /// [モデルの識別子] を照合し、記録が無ければ記録する（EMB-404・EMB-406・EMB-407）。
