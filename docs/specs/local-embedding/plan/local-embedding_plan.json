@@ -609,7 +609,7 @@
       "task_id": "TASK-008",
       "title": "実物のローカル推論サーバーで登録と検索を確かめる手順を用意し、利用者の結果を確かめる",
       "priority": 85,
-      "status": "in_progress",
+      "status": "completed",
       "design_id": "DES-004",
       "depends_on": [
         "TASK-006",
@@ -762,7 +762,7 @@
       "task_id": "TASK-014",
       "title": "利用者の測定の手順を用意し、結果を TBD-401・TBD-403 の確定の案にまとめる",
       "priority": 70,
-      "status": "pending",
+      "status": "in_progress",
       "design_id": "DES-004",
       "depends_on": [
         "TASK-010",
