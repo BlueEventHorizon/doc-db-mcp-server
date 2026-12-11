@@ -533,7 +533,7 @@
       "task_id": "TASK-006",
       "title": "試作に無いテストを足す（CFG-402・PDB-03・M-19・EMB-407・PRV-06・INS-402・ERR-401）",
       "priority": 90,
-      "status": "pending",
+      "status": "completed",
       "design_id": "DES-004",
       "depends_on": [
         "TASK-005"

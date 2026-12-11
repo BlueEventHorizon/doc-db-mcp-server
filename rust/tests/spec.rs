@@ -1734,7 +1734,8 @@ fn startup_fails_when_stored_embeddings_do_not_match_the_configured_dim() {
 
 /// このテストバイナリ自身を子プロセスとして起動し、`test` の 1 件だけを実行する。
 /// 環境変数を、このプロセスの他のテストに影響させずに変えるため（`unsafe` は禁止されている）。
-pub(super) fn run_child(test: &str, case: &str, set: &[(&str, &str)], remove: &[&str]) {
+/// 子プロセスの標準出力を返す（出力の内容を確かめるテストのため）。
+pub(super) fn run_child(test: &str, case: &str, set: &[(&str, &str)], remove: &[&str]) -> String {
     let mut command = std::process::Command::new(std::env::current_exe().unwrap());
     command
         .args(["--exact", test, "--nocapture", "--test-threads=1"])
@@ -1754,6 +1755,7 @@ pub(super) fn run_child(test: &str, case: &str, set: &[(&str, &str)], remove: &[
         stdout.contains("CHILD-OK"),
         "{case}: 子プロセスのテストが実行されていない: {stdout}{stderr}"
     );
+    stdout.into_owned()
 }
 
 pub(super) fn child_case() -> Option<String> {

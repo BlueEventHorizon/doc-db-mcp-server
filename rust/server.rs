@@ -370,6 +370,26 @@ fn state_error(key: &str, state: &KeyState, must_exist: bool) -> Option<ErrorDat
     }
 }
 
+/// 選んだ provider と理由を、起動のログに出す（DES-004 M-16・PRV-06）。
+/// `auto` で `local` へ切り替えたときは WARN、それ以外（明示・キーが無い・動作テストに合格）は INFO。
+/// 起動の手順（`Server::start`）から分けてあるのは、ログの水準と内容を、OpenAI の接続先を差し替えた
+/// 推論窓口で確かめられるようにするため（振る舞いは分ける前と同じ）。
+pub(crate) fn log_selection(inference: &Inference) {
+    if inference.switched() {
+        tracing::warn!(
+            provider = inference.provider().as_str(),
+            reason = inference.reason(),
+            "provider を決めました（OpenAI の動作テストに合格しないため local へ切り替えました）"
+        );
+    } else {
+        tracing::info!(
+            provider = inference.provider().as_str(),
+            reason = inference.reason(),
+            "provider を決めました"
+        );
+    }
+}
+
 fn require_series(key: &str, series: &str) -> Result<(), ErrorData> {
     require_key(key)?;
     if series.is_empty() {
@@ -387,19 +407,6 @@ impl Server {
             inference,
             fingerprint,
         } = network::select(&config).await?;
-        if inference.switched() {
-            tracing::warn!(
-                provider = inference.provider().as_str(),
-                reason = inference.reason(),
-                "provider を決めました（OpenAI の動作テストに合格しないため local へ切り替えました）"
-            );
-        } else {
-            tracing::info!(
-                provider = inference.provider().as_str(),
-                reason = inference.reason(),
-                "provider を決めました"
-            );
-        }
         let server = Self::with_inference(config, inference)?;
         let identity = server.0.inference.identity();
         let recorded = server
@@ -410,6 +417,8 @@ impl Server {
         if recorded {
             tracing::info!("DB にモデルの識別子を記録しました（EMB-407）");
         }
+        // M-16: 選んだ provider と理由は、識別子の照合（M-6）が通った後に出す。照合に失敗して中止する起動では出さない。
+        log_selection(&server.0.inference);
         Ok(server)
     }
 
@@ -1222,7 +1231,7 @@ static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
         ),
         tool::<QueryInput>(
             "query",
-            "Embedding・BM25・全文一致で候補チャンクを検索する。origin_signals で各候補の検出経路を確認できる。全文一致は、質問から検出した特殊な語（ID・ファイル名・識別子）、引用符で囲まれた語句、literals の語を探す。rerank は候補を LLM で並べ替える。",
+            "Embedding・BM25・全文一致で候補チャンクを検索する。origin_signals で各候補の検出経路を確認できる。全文一致は、質問から検出した特殊な語（ID・ファイル名・識別子）、引用符で囲まれた語句、literals の語を探す。rerank は候補を Rerank で並べ替える（provider が local ならローカル推論サーバーの cross-encoder、openai なら LLM）。",
         ),
         tool::<EmptyInput>("list_indexes", "利用可能なインデックスを列挙する"),
         tool::<KeyInput>(

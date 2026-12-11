@@ -281,6 +281,8 @@ pub async fn run(
                 }
             }
             Err(error) => {
+                // 原因の連鎖ごと出す（予備の Rerank も失敗したとき、予備の原因を落とさない。RR-402）。
+                let error = format!("{error:#}");
                 tracing::warn!(%error, "Rerank に失敗したため合算した順序を保持します");
                 warnings.push(format!("rerank failed, kept merged order: {error}"));
             }
