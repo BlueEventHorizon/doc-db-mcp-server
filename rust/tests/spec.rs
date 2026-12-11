@@ -1608,20 +1608,39 @@ fn without_section(yaml: &str, name: &str) -> String {
     kept.join("\n")
 }
 
-/// CFG-03 / DES §9.1: 必須の節が欠けた設定は起動を中止する。例外は log・trash と、APP-004 CFG-403 の
+/// CFG-03 / DES §9.1: 必須の節が欠けた設定は起動を中止する。既存の節のうちの例外は log・trash と、APP-004 CFG-403 の
 /// embedding・rerank（openai の値。省略すると同梱の設定サンプルと同じ値）で、省略すると既定値になる
 /// （trash の既定値は、ops の `trash_section_is_optional_with_documented_defaults` が確かめる）。
+/// このほか、APP-004 CFG-404 の provider・local の節も省略できる。
+/// テスト名は旧 CFG-03 のときのもので、DES-001 の要件とテストの対応表が指しているため残している
+/// （embedding・rerank も省略できることを、このテストが確かめている）。
+/// APP-004 CFG-401: CFG-403 の節を除く必須の節（server・chunker・bm25・fetcher）の欠落は、引き続き起動を中止する。
+/// APP-004 CFG-403・CFG-406: embedding と rerank の節を省略すると、各項目（model・dim・timeout_seconds・factor）が
+/// 同梱の設定サンプルと同じ値になる（旧 CFG-03 の「embedding・rerank の節は必須」を置き換える）。
 #[test]
 fn config_requires_every_section_except_log_and_trash() {
     let yaml = example_yaml();
     assert!(parse_yaml(&yaml).is_ok());
     let full = parse_yaml(&yaml).unwrap();
     let cut = without_section(&without_section(&yaml, "embedding"), "rerank");
+    assert!(
+        yaml.lines().any(|line| line.starts_with("embedding:"))
+            && yaml.lines().any(|line| line.starts_with("rerank:"))
+            && !cut
+                .lines()
+                .any(|line| line.starts_with("embedding:") || line.starts_with("rerank:")),
+        "embedding と rerank の節を取り除けていない"
+    );
     let defaults = parse_yaml(&cut).expect("embedding と rerank は省略できる（CFG-403）");
     assert_eq!(defaults.embedding.model, full.embedding.model);
     assert_eq!(defaults.embedding.dim, full.embedding.dim);
+    assert_eq!(
+        defaults.embedding.timeout_seconds,
+        full.embedding.timeout_seconds
+    );
     assert_eq!(defaults.rerank.model, full.rerank.model);
     assert_eq!(defaults.rerank.factor, full.rerank.factor);
+    assert_eq!(defaults.rerank.timeout_seconds, full.rerank.timeout_seconds);
     for section in ["server", "chunker", "bm25", "fetcher"] {
         let cut = without_section(&yaml, section);
         assert_ne!(cut, yaml, "{section} の節を取り除けていない");
@@ -1748,29 +1767,73 @@ fn child_openai_key() {
     let Some(case) = child_case() else {
         return;
     };
-    // PRE-401: provider.select が openai のときだけ、API キーが必須（キーが無ければ起動を中止する）。
+    // APP-004 PRE-401: provider.select が openai のときだけ、API キーが必須（キーが無ければ起動を中止する）。
+    // キーは、起動と同じく環境変数から決める（OPENAI_API_DOCDB_KEY を優先し、無いか空なら OPENAI_API_KEY）。
     let mut cfg =
         Config::parse(include_bytes!("../../doc-db.yaml.example"), Path::new("/")).unwrap();
     cfg.provider.select = crate::config::Select::Openai;
     let key = crate::network::select_api_key(|name| std::env::var(name).ok()).ok();
     match case.as_str() {
         "none" => {
-            assert!(key.is_none());
+            assert!(key.is_none(), "環境変数が無いのに API キーが決まった");
             let runtime = tokio::runtime::Runtime::new().unwrap();
-            let error = runtime
-                .block_on(crate::network::select_with(
-                    &cfg,
-                    key,
-                    reqwest::Url::parse("http://127.0.0.1:9/").unwrap(),
-                ))
-                .err()
-                .expect("API キーが無いのに起動できた");
-            assert!(
-                error.to_string().contains("OPENAI_API_DOCDB_KEY"),
-                "{error:#}"
-            );
+            runtime.block_on(async move {
+                // OpenAI の mock。動作テストの要求が来たら数える（キーが無ければ 0 回のはず）。
+                let openai_hits = Arc::new(AtomicUsize::new(0));
+                let counter = openai_hits.clone();
+                let openai = Router::new().route(
+                    "/embeddings",
+                    post(move || {
+                        counter.fetch_add(1, Ordering::SeqCst);
+                        async {
+                            json!({"data": [{"index": 0, "embedding": [1, 0, 0]}]}).to_string()
+                        }
+                    }),
+                );
+                let (openai_url, openai_task) = bind(openai).await;
+
+                // PRE-401（a）・PRV-04: openai を明示してキーが無ければ、動作テストをせずに起動を中止し、
+                // local へ切り替えない。原因（キーが無いこと）と、local か auto を選べることを報告する。
+                let error = network::select_with(&cfg, key.clone(), openai_url.clone())
+                    .await
+                    .err()
+                    .expect("API キーが無いのに起動できた");
+                let message = format!("{error:#}");
+                for needle in ["OPENAI_API_DOCDB_KEY", "OPENAI_API_KEY", "local", "auto"] {
+                    assert!(message.contains(needle), "{needle} がない: {message}");
+                }
+                assert_eq!(
+                    openai_hits.load(Ordering::SeqCst),
+                    0,
+                    "キーが無いのに動作テストを行った"
+                );
+
+                // PRE-401（b）・SEC-403: auto でキーが無ければ、キーを求めずに local へ進む（理由 no_api_key）。
+                let local = Router::new().route(
+                    "/v1/embeddings",
+                    post(|| async {
+                        json!({"data": [{"index": 0, "embedding": [1, 0, 0]}]}).to_string()
+                    }),
+                );
+                let (local_url, local_task) = bind(local).await;
+                cfg.provider.select = crate::config::Select::Auto;
+                cfg.local.base_url = local_url.as_str().trim_end_matches('/').to_owned();
+                cfg.local.dim = 3;
+                let chosen = network::select_with(&cfg, key, openai_url)
+                    .await
+                    .expect("auto でキーが無いのに local で起動できない");
+                assert_eq!(chosen.inference.provider(), network::Provider::Local);
+                assert_eq!(chosen.inference.reason(), "no_api_key");
+                assert_eq!(openai_hits.load(Ordering::SeqCst), 0);
+                openai_task.abort();
+                local_task.abort();
+            });
         }
-        "fallback" | "empty_primary" => assert!(key.is_some()),
+        "fallback" | "empty_primary" => assert_eq!(
+            key.as_deref(),
+            Some("fallback-key"),
+            "OPENAI_API_DOCDB_KEY が無いか空なら OPENAI_API_KEY を使う"
+        ),
         other => panic!("未知のケース: {other}"),
     }
     println!("CHILD-OK");
@@ -1778,6 +1841,8 @@ fn child_openai_key() {
 
 /// PRE-01 / DES §10: `OPENAI_API_DOCDB_KEY` と `OPENAI_API_KEY` の両方が未設定なら起動を中止する。
 /// `OPENAI_API_DOCDB_KEY` が無いか空なら、`OPENAI_API_KEY` を使う。
+/// APP-004 PRE-401・PRV-04 で置き換え: 起動を中止するのは provider.select が openai のときで、動作テストを行わず、
+/// local へ切り替えない。auto でキーが無ければ local へ進む。キーの優先順位は変わらない。
 #[test]
 fn api_key_is_required_at_startup_with_the_documented_fallback() {
     let test = "tests::spec::child_openai_key";

@@ -451,6 +451,8 @@ async fn child_startup() {
 
 /// GC-03: 起動時の削除予約の処理は、サーバーが待受を始める（MCP の要求に応答する）前に完了する
 /// （起動直後の query に、期限切れの予約が残した record が混ざらない）。
+/// 起動には動作テスト（APP-004 PRV-03）が入るため、子プロセスは provider.select を local に明示し（PRV-04）、
+/// loopback に立てたローカル推論サーバーの stub に答えさせる。API キーは渡さない（APP-004 PRE-401（b）・SEC-403）。
 #[tokio::test(flavor = "multi_thread")]
 async fn expired_reservations_are_swept_before_the_server_answers_mcp_requests() {
     let mut env = Env::new().await;
