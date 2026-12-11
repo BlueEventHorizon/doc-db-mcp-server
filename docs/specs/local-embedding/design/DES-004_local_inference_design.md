@@ -375,7 +375,7 @@ local: # 節ごと省略できる
   document_prefix: "検索文書: "
   batch_size: 32
   timeout_seconds: 60
-  rerank_base_url: http://127.0.0.1:8081 # 省略時はこの値。RR-405 の予備は、明示したときだけ
+  # rerank_base_url: http://127.0.0.1:8081 # 省略時はこの値。明示すると RR-405 の予備が作られるので、省略時と同じ動作にするには書かない
   rerank_model: cl-nagoya/ruri-v3-reranker-310m
   rerank_revision: bb46934ee9ed09f850b9fcff17501b3ef7ddb2b3
   rerank_timeout_seconds: 30
