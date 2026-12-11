@@ -429,7 +429,7 @@
       "task_id": "TASK-002",
       "title": "provider の決め方の抜け（S1e の起動時の接続先検査・OpenAI の原因の報告）を直す",
       "priority": 94,
-      "status": "pending",
+      "status": "completed",
       "design_id": "DES-004",
       "depends_on": [
         "TASK-001"
@@ -682,7 +682,7 @@
       "task_id": "TASK-011",
       "title": "動作環境の確認 scripts/local/check_local_env.py を作る",
       "priority": 78,
-      "status": "pending",
+      "status": "completed",
       "design_id": "DES-004",
       "depends_on": [
         "TASK-009"
@@ -707,7 +707,7 @@
       "task_id": "TASK-012",
       "title": "指紋の揺れの測定 scripts/local/measure_fingerprint.py を作る",
       "priority": 77,
-      "status": "pending",
+      "status": "completed",
       "design_id": "DES-004",
       "depends_on": [
         "TASK-009"

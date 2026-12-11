@@ -432,3 +432,261 @@ async fn query_result_reports_the_provider() {
     mcp_task.abort();
     assert_eq!(result["provider"], "local", "{result}");
 }
+
+/// OpenAI の mock。`healthy` なら動作テストに合格する 3 次元の Embedding を、そうでなければ HTTP 401 を返す。
+async fn openai_stub(healthy: bool) -> (Url, JoinHandle<()>) {
+    let app = if healthy {
+        Router::new().route(
+            "/embeddings",
+            post(|| async { json!({"data": [{"index": 0, "embedding": [0, 1, 0]}]}).to_string() }),
+        )
+    } else {
+        Router::new().route(
+            "/embeddings",
+            post(|| async { (axum::http::StatusCode::UNAUTHORIZED, "no") }),
+        )
+    };
+    bind(app).await
+}
+
+/// SEC-401（DES-004 M-7）: 名前を解決したアドレスの並びは、1 つ以上あり、すべて loopback のときだけ合格する。
+/// 起動時の検査（check_loopback）と接続時の解決（LoopbackDns）が使う判定を、外部の DNS に依存せずに確かめる。
+#[test]
+fn resolved_addresses_pass_only_when_all_are_loopback() {
+    let addresses = |list: &[&str]| -> Vec<std::net::SocketAddr> {
+        list.iter()
+            .map(|address| address.parse().unwrap())
+            .collect()
+    };
+    assert!(network::all_loopback(&addresses(&["127.0.0.1:8081"])));
+    assert!(network::all_loopback(&addresses(&[
+        "127.0.0.1:8081",
+        "[::1]:8081"
+    ])));
+    assert!(!network::all_loopback(&[]), "解決結果が空なら不合格");
+    assert!(
+        !network::all_loopback(&addresses(&["127.0.0.1:8081", "10.0.0.1:8081"])),
+        "1 つでも loopback 以外があれば不合格"
+    );
+    assert!(!network::all_loopback(&addresses(&[
+        "[::1]:8081",
+        "[2001:db8::1]:8081"
+    ])));
+    assert!(!network::all_loopback(&addresses(&["192.168.1.2:8081"])));
+}
+
+/// SEC-401（DES-004 M-7）: 名前は、解決した結果が loopback 以外を含めば、起動時の検査で不合格になる。
+/// 名前の解決を差し替え、外部の DNS に頼らずに「解決できた上で loopback 以外だった」場合を確かめる
+/// （DNS を引けない環境で「解決できない」に置き換わって成功してしまわないように）。
+#[tokio::test]
+async fn names_resolving_to_non_loopback_addresses_fail_the_startup_check() {
+    let resolve_to = |ips: Vec<&'static str>| {
+        move |_host: String, port: u16| async move {
+            Ok(ips
+                .iter()
+                .map(|ip| std::net::SocketAddr::new(ip.parse().unwrap(), port))
+                .collect())
+        }
+    };
+    for ips in [vec!["10.0.0.1"], vec!["127.0.0.1", "10.0.0.1"], vec![]] {
+        let error =
+            network::check_loopback_with("http://rerank.example:8081", resolve_to(ips.clone()))
+                .await
+                .err()
+                .unwrap_or_else(|| panic!("{ips:?} に解決される名前で合格してしまった"));
+        assert!(
+            format!("{error:#}").contains("rerank.example は loopback 以外に解決されます"),
+            "{ips:?}: {error:#}"
+        );
+    }
+    network::check_loopback_with(
+        "http://rerank.example:8081",
+        resolve_to(vec!["127.0.0.1", "::1"]),
+    )
+    .await
+    .expect("すべて loopback に解決される名前は合格する");
+}
+
+/// S1e（SEC-401・RR-405・CFG-405）: openai の経路（明示、または auto で合格）で、予備の Rerank の接続先
+/// （local.rerank_base_url）を明示し、それが loopback でなければ、動作テストに合格しても起動を中止する。
+/// 設定の読み込み（IP の literal の検査）を経ずに値を入れ、起動時の検査が openai の経路で呼ばれることを確かめる。
+#[tokio::test]
+async fn openai_with_explicit_non_loopback_rerank_url_aborts_startup() {
+    let (openai_url, task) = openai_stub(true).await;
+    let mut cfg = base_config();
+    let key = || Some("test-credential".to_owned());
+    // IP の literal（形の検査で不合格）と、名前（解決して検査する。既存の local_endpoints_must_be_loopback と
+    // 同じ example.com。DNS を引けない環境でも「名前を解決できません」で中止するので、結果は環境によらない）。
+    for (url, host) in [
+        ("http://10.0.0.1:8081", "10.0.0.1"),
+        ("http://example.com:8081", "example.com"),
+    ] {
+        cfg.local.rerank_base_url = Some(url.to_owned());
+        for select in [Select::Openai, Select::Auto] {
+            cfg.provider.select = select;
+            let error = network::select_with(&cfg, key(), openai_url.clone())
+                .await
+                .err()
+                .unwrap_or_else(|| {
+                    panic!("{url} {select:?}: loopback でない予備の接続先で起動できてしまった")
+                });
+            let message = format!("{error:#}");
+            assert!(
+                message.contains(host) && message.contains("loopback に限ります"),
+                "{url} {select:?}: {message}"
+            );
+        }
+    }
+    // 対照: 予備の接続先が loopback（IP の literal と、解決すると loopback になる名前）なら起動できる。
+    for url in ["http://127.0.0.1:8081", "http://localhost:8081"] {
+        cfg.local.rerank_base_url = Some(url.to_owned());
+        for select in [Select::Openai, Select::Auto] {
+            cfg.provider.select = select;
+            let chosen = network::select_with(&cfg, key(), openai_url.clone())
+                .await
+                .unwrap_or_else(|error| panic!("{url} {select:?}: {error:#}"));
+            assert_eq!(chosen.inference.provider(), Provider::Openai);
+        }
+    }
+    task.abort();
+}
+
+/// CFG-405・RR-405: local.rerank_base_url を明示しない openai の起動では、予備の cross-encoder を作らないので、
+/// Rerank の接続先を検査しない（検査の対象が無い）。local の接続先が loopback でない値でも、openai の経路では
+/// local の接続先を検査せずに起動できる。
+#[tokio::test]
+async fn openai_without_explicit_rerank_url_skips_the_rerank_check() {
+    let mut cfg = base_config();
+    assert!(cfg.local.rerank_base_url.is_none());
+    assert_eq!(network::openai_rerank_check_target(&cfg), None);
+    cfg.local.rerank_base_url = Some("http://127.0.0.1:9".to_owned());
+    assert_eq!(
+        network::openai_rerank_check_target(&cfg),
+        Some("http://127.0.0.1:9")
+    );
+    cfg.local.rerank_base_url = None;
+
+    let (openai_url, task) = openai_stub(true).await;
+    // 検査されれば不合格になる値（設定の読み込みを経ずに入れる）。
+    cfg.local.base_url = "http://10.0.0.1:8080".to_owned();
+    for select in [Select::Openai, Select::Auto] {
+        cfg.provider.select = select;
+        let chosen =
+            network::select_with(&cfg, Some("test-credential".to_owned()), openai_url.clone())
+                .await
+                .unwrap_or_else(|error| panic!("{select:?}: {error:#}"));
+        assert_eq!(chosen.inference.provider(), Provider::Openai);
+    }
+    task.abort();
+}
+
+/// PRV-02・PRV-06（DES-004 §6.3）: auto で OpenAI の動作テストが不合格になり、local にも接続できないとき、
+/// 起動を中止する報告に、OpenAI の原因と local の原因の両方を並べる。
+#[tokio::test]
+async fn auto_reports_both_causes_when_openai_and_local_both_fail() {
+    let (openai_url, task) = openai_stub(false).await;
+    // 接続できない local: 空いた loopback の port を取り、閉じてから使う。
+    let closed = {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        listener.local_addr().unwrap()
+    };
+    let mut cfg = base_config();
+    cfg.local.base_url = format!("http://{closed}");
+    cfg.provider.select = Select::Auto;
+    let error = network::select_with(&cfg, Some("test-credential".to_owned()), openai_url)
+        .await
+        .err()
+        .expect("OpenAI も local も使えないのに起動できてしまった");
+    task.abort();
+    let message = format!("{error:#}");
+    assert!(
+        message.contains("OpenAI の原因") && message.contains("HTTP 401"),
+        "OpenAI の原因が無い: {message}"
+    );
+    assert!(
+        message.contains(&format!(
+            "ローカル推論サーバー（http://{closed}）に接続できない"
+        )),
+        "local の原因が無い: {message}"
+    );
+}
+
+/// 動作テストに不合格になる local の stub（`/v1/embeddings` は `delay` だけ待って `body` を返す）に対して、
+/// local を明示して起動する。エラーの文・受けた要求の回数・かかった時間を返す。
+/// 動作テストの制限時間は 1 秒、Embedding の制限時間は 60 秒（別の値であることを確かめるため）。
+async fn failing_probe(body: String, delay: Duration) -> (String, usize, Duration) {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = calls.clone();
+    let app = Router::new().route(
+        "/v1/embeddings",
+        post(move || {
+            let counter = counter.clone();
+            let body = body.clone();
+            async move {
+                counter.fetch_add(1, Ordering::SeqCst);
+                sleep(delay).await;
+                body
+            }
+        }),
+    );
+    let (url, task) = bind(app).await;
+    let mut cfg = base_config();
+    cfg.local.base_url = url.as_str().trim_end_matches('/').to_owned();
+    cfg.local.timeout_seconds = 60;
+    cfg.provider.probe_timeout_seconds = 1;
+    cfg.provider.select = Select::Local;
+    let started = std::time::Instant::now();
+    let error = network::select_with(&cfg, None, Url::parse("http://127.0.0.1:9/").unwrap())
+        .await
+        .err()
+        .expect("動作テストに合格してしまった");
+    let elapsed = started.elapsed();
+    task.abort();
+    (format!("{error:#}"), calls.load(Ordering::SeqCst), elapsed)
+}
+
+/// PRV-03（DES-004 §6.3・M-2）: 次元数が設定と違うベクトルを返すと、動作テストは不合格。
+/// 失敗は 3 回試し、間に 1 秒・2 秒待つ（合計 3 秒以上）。
+#[tokio::test]
+async fn probe_fails_on_dimension_mismatch_after_three_attempts() {
+    let body = json!({"data": [{"index": 0, "embedding": [1, 0, 0, 0]}]}).to_string();
+    let (message, calls, elapsed) = failing_probe(body, Duration::ZERO).await;
+    assert!(message.contains("値または次元数が不正です"), "{message}");
+    assert_eq!(calls, 3, "3 回試す");
+    assert!(
+        elapsed >= Duration::from_secs(3),
+        "1 秒・2 秒の待ち: {elapsed:?}"
+    );
+}
+
+/// PRV-03（DES-004 §6.3・M-2）: 有限でない値を返すと、動作テストは不合格。
+/// JSON は無限大・NaN を表せないので、f32 の範囲を超える数（1e39）を返す。f32 へ読むと無限大になる。
+#[tokio::test]
+async fn probe_fails_on_non_finite_values_after_three_attempts() {
+    assert!(
+        serde_json::from_str::<f32>("1e39").unwrap().is_infinite(),
+        "1e39 は f32 では無限大として読まれる（この手段の前提）"
+    );
+    let body = json!({"data": [{"index": 0, "embedding": [1e39, 0, 0]}]}).to_string();
+    let (message, calls, elapsed) = failing_probe(body, Duration::ZERO).await;
+    assert!(message.contains("値または次元数が不正です"), "{message}");
+    assert_eq!(calls, 3, "3 回試す");
+    assert!(
+        elapsed >= Duration::from_secs(3),
+        "1 秒・2 秒の待ち: {elapsed:?}"
+    );
+}
+
+/// PRV-03（DES-004 §6.3・M-2）: 制限時間（provider.probe_timeout_seconds = 1 秒）内に返らなければ、動作テストは不合格。
+/// Embedding の制限時間（60 秒）ではなく、動作テストの制限時間が効く。stub は 5 秒待ってから正しい値を返すので、
+/// 動作テストの制限時間が効かなければ 1 回目が成功して動作テストに合格してしまい、このテストは失敗する。
+#[tokio::test]
+async fn probe_fails_on_timeout_using_the_probe_timeout() {
+    let body = json!({"data": [{"index": 0, "embedding": [1, 0, 0]}]}).to_string();
+    let (message, calls, elapsed) = failing_probe(body, Duration::from_secs(5)).await;
+    assert_eq!(calls, 3, "3 回試す: {message}");
+    assert!(
+        elapsed >= Duration::from_secs(3) && elapsed < Duration::from_secs(10),
+        "1 回 1 秒の制限 × 3 回と、1 秒・2 秒の待ち: {elapsed:?} {message}"
+    );
+}

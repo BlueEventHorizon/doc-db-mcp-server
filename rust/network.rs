@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use std::{
     fs::File,
     io::{self, Read},
-    net::{IpAddr, Ipv4Addr, Ipv6Addr},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     path::{Component, Path},
     time::Duration,
 };
@@ -406,7 +406,7 @@ impl Resolve for LoopbackDns {
     fn resolve(&self, name: Name) -> Resolving {
         Box::pin(async move {
             let addresses: Vec<_> = tokio::net::lookup_host((name.as_str(), 0)).await?.collect();
-            if addresses.is_empty() || addresses.iter().any(|address| !address.ip().is_loopback()) {
+            if !all_loopback(&addresses) {
                 return Err(io::Error::new(
                     io::ErrorKind::PermissionDenied,
                     "ローカル推論サーバーの接続先が loopback ではありません",
@@ -418,21 +418,60 @@ impl Resolve for LoopbackDns {
     }
 }
 
+/// SEC-401: 名前を解決した結果のアドレスが 1 つ以上あり、すべて loopback であるか（M-7）。
+/// 起動時の検査（`check_loopback`）と接続時の解決（`LoopbackDns`）が同じ判定を使う。
+pub(crate) fn all_loopback(addresses: &[SocketAddr]) -> bool {
+    !addresses.is_empty() && addresses.iter().all(|address| address.ip().is_loopback())
+}
+
 /// SEC-401: 接続先のホストを解決し、すべてのアドレスが loopback であることを確かめる。
 pub async fn check_loopback(url: &str) -> Result<()> {
+    check_loopback_with(url, |host, port| async move {
+        Ok(tokio::net::lookup_host((host.as_str(), port))
+            .await?
+            .collect())
+    })
+    .await
+}
+
+/// `check_loopback` の本体。名前の解決（`resolve`）を引数に取り、外部の DNS に頼らずに、
+/// 解決した結果が loopback 以外のときに中止することを確かめられるようにしてある。
+pub(crate) async fn check_loopback_with<F, Fut>(url: &str, resolve: F) -> Result<()>
+where
+    F: FnOnce(String, u16) -> Fut,
+    Fut: std::future::Future<Output = io::Result<Vec<SocketAddr>>>,
+{
     config::loopback_url_shape(url)?;
     let parsed = Url::parse(url)?;
     let host = parsed.host_str().context("ホストがありません")?;
     let host = host.trim_matches(['[', ']']);
     let port = parsed.port_or_known_default().unwrap_or(80);
-    let addresses: Vec<_> = tokio::net::lookup_host((host, port))
+    let addresses = resolve(host.to_owned(), port)
         .await
-        .with_context(|| format!("接続先の名前を解決できません: {host}"))?
-        .collect();
+        .with_context(|| format!("接続先の名前を解決できません: {host}"))?;
     ensure!(
-        !addresses.is_empty() && addresses.iter().all(|address| address.ip().is_loopback()),
+        all_loopback(&addresses),
         "ローカル推論サーバーの接続先は loopback に限ります（{host} は loopback 以外に解決されます）"
     );
+    Ok(())
+}
+
+/// `openai` の経路で、起動時に接続先検査（M-7）に通す Rerank の接続先（DES-004 §4.1・§6.5・CFG-405）。
+/// `local.rerank_base_url` を明示したとき（予備の cross-encoder を作るとき）だけ `Some` を返す。
+/// 明示しなければ予備を作らないので、検査しない。
+pub(crate) fn openai_rerank_check_target(cfg: &config::Config) -> Option<&str> {
+    cfg.local.rerank_base_url.as_deref()
+}
+
+/// S1e（SEC-401・RR-405）: `openai` の動作テストに合格した後、予備の Rerank の接続先を検査する。
+async fn check_openai_rerank_fallback(cfg: &config::Config) -> Result<()> {
+    if let Some(url) = openai_rerank_check_target(cfg) {
+        check_loopback(url).await.with_context(|| {
+            format!(
+                "local.rerank_base_url（{url}）が不正です（SEC-401）。ローカル推論サーバーの接続先は loopback に限ります"
+            )
+        })?;
+    }
     Ok(())
 }
 
@@ -860,6 +899,7 @@ pub(crate) async fn select_with(
             let fingerprint = inference.probe(probe_timeout).await.context(
                 "OpenAI の動作テストに合格しません。provider.select を local か auto にすると、ローカル推論サーバーで動きます",
             )?;
+            check_openai_rerank_fallback(cfg).await?;
             Ok(Selection {
                 inference,
                 fingerprint,
@@ -870,28 +910,48 @@ pub(crate) async fn select_with(
         (config::Select::Auto, Some(key)) => {
             let inference = Inference::openai(cfg, key, openai_url, "probe_passed".to_owned())?;
             match inference.probe(probe_timeout).await {
-                Ok(fingerprint) => Ok(Selection {
-                    inference,
-                    fingerprint,
-                }),
+                Ok(fingerprint) => {
+                    check_openai_rerank_fallback(cfg).await?;
+                    Ok(Selection {
+                        inference,
+                        fingerprint,
+                    })
+                }
                 Err(error) => {
                     tracing::warn!(error = %format!("{error:#}"), "OpenAI の動作テストに合格しないため、local に切り替えます");
-                    select_local(cfg, format!("probe_failed: {error:#}"), true).await
+                    // DES-004 §6.3: local も使えないときは、OpenAI の原因も並べて報告する。
+                    select_local(cfg, format!("probe_failed: {error:#}"), true)
+                        .await
+                        .with_context(|| {
+                            format!(
+                                "OpenAI の動作テストに合格しないため local に切り替えましたが、local も使えません（OpenAI の原因: {error:#}）"
+                            )
+                        })
                 }
             }
         }
     }
 }
 
+/// `local` を選ぶとき（明示・`auto` でキーなし・`auto` で OpenAI が不合格）は、Embedding と Rerank の
+/// 両方の接続先を検査してから動作テストを行う（DES-004 §4.1）。
 async fn select_local(cfg: &config::Config, reason: String, switched: bool) -> Result<Selection> {
     check_loopback(&cfg.local.base_url)
         .await
-        .context("local.base_url が不正です（SEC-401）")?;
-    if cfg.local.rerank_base_url.is_some() || cfg.provider.select != config::Select::Openai {
-        check_loopback(cfg.local.rerank_url())
-            .await
-            .context("local.rerank_base_url が不正です（SEC-401）")?;
-    }
+        .with_context(|| {
+            format!(
+                "local.base_url（{}）が不正です（SEC-401）。ローカル推論サーバーの接続先は loopback に限ります",
+                cfg.local.base_url
+            )
+        })?;
+    check_loopback(cfg.local.rerank_url())
+        .await
+        .with_context(|| {
+            format!(
+                "local.rerank_base_url（{}）が不正です（SEC-401）。ローカル推論サーバーの接続先は loopback に限ります",
+                cfg.local.rerank_url()
+            )
+        })?;
     let inference = Inference::local(cfg, reason, switched)?;
     let timeout = Duration::from_secs(cfg.provider.probe_timeout_seconds);
     let fingerprint = inference.probe(timeout).await.with_context(|| {
