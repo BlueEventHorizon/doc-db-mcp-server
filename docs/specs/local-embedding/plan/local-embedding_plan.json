@@ -609,7 +609,7 @@
       "task_id": "TASK-008",
       "title": "実物のローカル推論サーバーで登録と検索を確かめる手順を用意し、利用者の結果を確かめる",
       "priority": 85,
-      "status": "pending",
+      "status": "in_progress",
       "design_id": "DES-004",
       "depends_on": [
         "TASK-006",
@@ -731,7 +731,7 @@
       "task_id": "TASK-013",
       "title": "評価 scripts/eval/run_eval.py に --provider を足す",
       "priority": 76,
-      "status": "pending",
+      "status": "completed",
       "design_id": "DES-004",
       "depends_on": [
         "TASK-006",

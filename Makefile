@@ -16,8 +16,8 @@ help:
 	@echo "  make version          - VERSION ファイルの値を表示"
 	@echo "  make test             - cargo test --locked"
 	@echo "  make test-go          - 移植前の Go 版の比較用テスト"
-	@echo "  make test-scripts     - scripts/ の回帰テスト（doc_db_server.sh は実機の doc-db に触れない。spec_test_matrix.py、同梱 SKILL の manifest、準備の手順 provision_models.py は loopback の Hub の stub を相手にする。設定の既定のモデルと revision が準備の手順の表と一致すること（model_defaults_test.py）はファイルを読むだけで通信しない。動作環境の確認 check_local_env.py はローカル推論サーバーと端末のコマンドの stub を相手にする。指紋の揺れの測定 measure_fingerprint.py は loopback の Embedding の stub を相手にする）"
-	@echo "  make eval             - 検索品質の評価（要 make build と OPENAI_API_DOCDB_KEY。QLT-02/03。scripts/eval/）"
+	@echo "  make test-scripts     - scripts/ の回帰テスト（doc_db_server.sh は実機の doc-db に触れない。spec_test_matrix.py、同梱 SKILL の manifest、準備の手順 provision_models.py は loopback の Hub の stub を相手にする。設定の既定のモデルと revision が準備の手順の表と一致すること（model_defaults_test.py）はファイルを読むだけで通信しない。動作環境の確認 check_local_env.py はローカル推論サーバーと端末のコマンドの stub を相手にする。指紋の揺れの測定 measure_fingerprint.py は loopback の Embedding の stub を相手にする。評価 run_eval.py は偽の doc-db を相手にする）"
+	@echo "  make eval             - 検索品質の評価（make build の後。EVAL_PROVIDER=openai（既定）は環境変数の OpenAI API キーで、EVAL_PROVIDER=local は利用者が起動したローカル推論サーバーで測る。QLT-02/03・APP-004 QLT-403。scripts/eval/）"
 	@echo "  make spec-matrix      - 要件・設計とテストの対応表を生成して DES-001 §11.1 に書く（VER-02。書いたあとに dprint fmt）"
 	@echo "  make spec-matrix-check - DES-001 §11.1 の対応表が、テストのコメントから生成した表と一致するか確かめる"
 	@echo "  make verify           - verify-version + verify-tag を順に実行"
@@ -53,13 +53,17 @@ test-scripts:
 	@python3 scripts/local/model_defaults_test.py
 	@python3 scripts/local/check_local_env_test.py
 	@python3 scripts/local/measure_fingerprint_test.py
+	@python3 scripts/eval/run_eval_test.py
 
 # 検索品質の評価。このリポジトリの文書をコーパスにして、質問ごとの文書再現率を測る（scripts/eval/）。
 # 既定の基準は APP-001 QLT-02（種類ごとの再現率 0.90 以上）と QLT-04（返却チャンク数の平均 30 以下）。
 # 変えるときは EVAL_ARGS で渡す（例: make eval EVAL_ARGS="--min-recall 0.95 --top-n 20"）。
+# provider は基準とは別の EVAL_PROVIDER で選ぶ（openai | local。既定 openai。APP-004 QLT-403）。
+# 例: make eval EVAL_PROVIDER=local（基準の EVAL_ARGS はそのまま）。
 EVAL_ARGS ?= --min-recall 0.90 --max-avg-chunks 30
+EVAL_PROVIDER ?= openai
 eval:
-	@python3 scripts/eval/run_eval.py --binary ./$(BIN) $(EVAL_ARGS)
+	@python3 scripts/eval/run_eval.py --binary ./$(BIN) --provider $(EVAL_PROVIDER) $(EVAL_ARGS)
 
 # 要件・設計とテストの対応表（APP-001 VER-02）。テストのコメントに書いた要件 ID から生成する。
 spec-matrix:

@@ -5,16 +5,22 @@
 質問（scripts/eval/queries.json）で、引き当てるべき文書が候補に含まれるか（文書再現率）を測る。
 
 使い方:
-    make build && make eval
-    python3 scripts/eval/run_eval.py --binary ./doc-db [--min-recall 0.95] [--max-avg-chunks 40]
+    make build && make eval                       # provider openai（既定）
+    make build && make eval EVAL_PROVIDER=local   # provider local
+    python3 scripts/eval/run_eval.py --binary ./doc-db [--provider openai|local] [--min-recall 0.95] [--max-avg-chunks 40]
 
-準備と注意:
-- OpenAI API キーを、環境変数 OPENAI_API_DOCDB_KEY（なければ OPENAI_API_KEY）で渡す。キーは表示しない。
-- コーパス（このリポジトリの公開文書）を、一時ディレクトリの DB に登録するため、OpenAI の Embedding API を
-  呼ぶ（費用はごく小さい）。一時ディレクトリの HOME・DB・設定を使い、利用者の ~/.doc-db には触れない。
+準備と注意（provider は --provider で 1 つ指定する。省略時は openai。APP-004 QLT-403・DES-004 M-20）:
+- openai: OpenAI API キーを、環境変数 OPENAI_API_DOCDB_KEY（なければ OPENAI_API_KEY）で渡す。キーは表示しない。
+  コーパス（このリポジトリの公開文書）を一時ディレクトリの DB に登録するため、OpenAI の Embedding API を
+  呼ぶ（費用はごく小さい）。
+- local: API キーは要らない。子の doc-db へも渡さない（親の環境にあっても外す。SEC-403）。利用者が、
+  設定の既定の接続先（Embedding は http://127.0.0.1:8080、Rerank は http://127.0.0.1:8081）で
+  ローカル推論サーバーを起動しておく。
+- どちらも、一時ディレクトリの HOME・DB・設定（provider.select を --provider の値にする。M-21）を使い、
+  利用者の ~/.doc-db には触れない。
 - Python 3.9+ の標準ライブラリだけで動く（外部パッケージは使わない）。
 
-終了コード: 0=合格、1=基準を下回った、2=評価を実行できなかった。
+終了コード: 0=合格、1=基準を下回った、2=評価を実行できなかった（その provider が使えない・コーパスが欠ける等）。
 """
 
 from __future__ import annotations
@@ -63,6 +69,22 @@ CONFIGS = [
     ("all", "all", False),
     ("all+literals", "all", True),
 ]
+PROVIDERS = ("openai", "local")
+# provider openai の API キーの環境変数（APP-004 PRE-401。前を優先する）
+API_KEY_VARS = ("OPENAI_API_DOCDB_KEY", "OPENAI_API_KEY")
+
+# 起動を待つ時間（DES-004 §6.3・§4.1）。doc-db は、provider を決め（動作テスト）、DB を開いてモデルの識別子を
+# 照合した後に待ち受けを始める（M-16）。--provider で provider を明示するので、動作テストは 1 つの provider
+# だけで、最長は 1 回の制限時間 t（provider.probe_timeout_seconds。既定 10）× 3 回と、間の待ち 1 秒・2 秒の
+# 3t+3 秒（既定で 33 秒）。これに、DB を開く・モデルの識別子を照合する・待ち受けを始めるための余裕
+# STARTUP_MARGIN_SECONDS を足す（既定で 63 秒）。
+DEFAULT_PROBE_TIMEOUT_SECONDS = 10
+PROBE_ATTEMPTS = 3
+PROBE_RETRY_WAITS_SECONDS = (1, 2)
+STARTUP_MARGIN_SECONDS = 30
+STARTUP_POLL_SECONDS = 0.2
+
+SECTION_RE = re.compile(r"^([A-Za-z_]\w*):\s*(#.*)?$")
 
 
 def load_client_module():
@@ -91,47 +113,182 @@ def free_port() -> int:
         return sock.getsockname()[1]
 
 
-def write_config(home: Path, port: int) -> None:
-    """同梱の設定サンプルから、一時ディレクトリ用の設定を作る（PyYAML は使わず、行単位で置換）。"""
-    lines = []
-    for line in (ROOT / "doc-db.yaml.example").read_text(encoding="utf-8").splitlines():
-        if re.match(r"\s+port:\s*\d+", line):
-            line = f"  port: {port}"
-        elif re.match(r"\s+db_path:", line):
-            line = f'  db_path: "{home}/docdb.sqlite"'
-        elif re.match(r"\s+path:\s*\"~/\.doc-db/doc-db\.log\"", line):
-            line = f'  path: "{home}/doc-db.log"'
-        lines.append(line)
+def config_overrides(home: Path, port: int, provider: str) -> dict:
+    """一時の設定で置き換える値（節 → {キー: 値の文字列}）。DES-004 M-21。
+
+    DB は provider ごとに別のファイルにする（M-19。server.db_path と local.db_path が同じパスなら、
+    doc-db は起動を中止する）。値はどちらも一時の HOME の下に置き、利用者の ~/.doc-db に触れない。
+    """
+    return {
+        "server": {
+            "port": str(port),
+            "db_path": json.dumps(f"{home}/docdb.sqlite"),
+        },
+        "provider": {"select": provider},
+        "local": {"db_path": json.dumps(f"{home}/docdb.local.sqlite")},
+        "log": {"path": json.dumps(f"{home}/doc-db.log")},
+    }
+
+
+def render_config(text: str, overrides: dict) -> str:
+    """設定のサンプルの本文の、指定した節の直下のキーの値を置き換える（PyYAML は使わず、行単位）。
+
+    - 置き換えるのは、その節の直下（節の最初の項目と同じ字下げ）の、コメントでない行だけ。別の節の同じ名前の
+      キー（server.db_path と local.db_path など）や、コメントアウトした行は書き換えない
+    - 節の中にキーが無ければ、節の最後の項目の後に足す。節が無ければ、末尾に節ごと足す（同じキーを 2 つにしない）
+    """
+    lines = text.splitlines()
+    out: list[str] = []
+    done: dict[str, set] = {section: set() for section in overrides}
+    section = None
+    indent = None
+    last_item = None  # 現在の節の、最後の項目の out の位置
+
+    def close_section():
+        if section not in overrides:
+            return
+        missing = [k for k in overrides[section] if k not in done[section]]
+        position = (last_item if last_item is not None else len(out) - 1) + 1
+        pad = indent or "  "
+        for offset, key in enumerate(missing):
+            out.insert(position + offset, f"{pad}{key}: {overrides[section][key]}")
+            done[section].add(key)
+
+    for line in lines:
+        match = SECTION_RE.match(line)
+        if match:
+            close_section()
+            section, indent, last_item = match.group(1), None, None
+            out.append(line)
+            if section in overrides:
+                last_item = len(out) - 1
+            continue
+        stripped = line.strip()
+        if section is not None and stripped and not stripped.startswith("#"):
+            item = re.match(r"^(\s+)([A-Za-z_]\w*):", line)
+            if item:
+                if indent is None:
+                    indent = item.group(1)
+                if item.group(1) == indent and section in overrides:
+                    key = item.group(2)
+                    if key in overrides[section] and key not in done[section]:
+                        line = f"{indent}{key}: {overrides[section][key]}"
+                        done[section].add(key)
+            out.append(line)
+            if section in overrides:
+                last_item = len(out) - 1
+            continue
+        out.append(line)
+    close_section()
+    for name, values in overrides.items():
+        missing = [k for k in values if k not in done[name]]
+        if missing:
+            out.append(f"{name}:")
+            out += [f"  {key}: {values[key]}" for key in missing]
+    return "\n".join(out) + "\n"
+
+
+def section_value(text: str, section: str, key: str) -> str | None:
+    """設定の本文から、節の直下のキーの値（引用符と行末のコメントを除く）を返す。無ければ None。"""
+    current = None
+    for line in text.splitlines():
+        match = SECTION_RE.match(line)
+        if match:
+            current = match.group(1)
+            continue
+        if current != section or line.strip().startswith("#"):
+            continue
+        item = re.match(rf"^\s+{re.escape(key)}:(.*)$", line)
+        if item:
+            raw = item.group(1).strip()
+            if raw[:1] in ('"', "'"):
+                end = raw.find(raw[0], 1)
+                return raw[1:end] if end > 0 else raw[1:]
+            return re.split(r"\s+#", raw, maxsplit=1)[0].strip()
+    return None
+
+
+def write_config(home: Path, port: int, provider: str = "openai") -> Path:
+    """同梱の設定サンプルから、一時ディレクトリ用の設定を作り、そのパスを返す（DES-004 M-21）。"""
+    text = (ROOT / "doc-db.yaml.example").read_text(encoding="utf-8")
     config_dir = home / ".doc-db"
     config_dir.mkdir(parents=True, exist_ok=True)
-    (config_dir / "doc-db.yaml").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    path = config_dir / "doc-db.yaml"
+    path.write_text(
+        render_config(text, config_overrides(home, port, provider)), encoding="utf-8"
+    )
+    return path
 
 
-def start_server(binary: Path, home: Path, key: str, port: int, module):
+def probe_timeout_seconds(config_text: str) -> float:
+    """設定の provider.probe_timeout_seconds（無ければ既定の 10 秒）。"""
+    value = section_value(config_text, "provider", "probe_timeout_seconds")
+    return float(value) if value else float(DEFAULT_PROBE_TIMEOUT_SECONDS)
+
+
+def startup_wait_seconds(probe_timeout: float) -> float:
+    """起動を待つ時間（秒）。動作テストの最長（3t+3 秒）に余裕を足す（上の定数の説明を参照）。"""
+    longest_probe = PROBE_ATTEMPTS * probe_timeout + sum(PROBE_RETRY_WAITS_SECONDS)
+    return longest_probe + STARTUP_MARGIN_SECONDS
+
+
+def api_key_for(provider: str, environ) -> str | None:
+    """provider が求める API キーを返す。local は求めないので常に None（SEC-403）。"""
+    if provider != "openai":
+        return None
+    for name in API_KEY_VARS:
+        if environ.get(name):
+            return environ[name]
+    return None
+
+
+def child_env(home: Path, key: str | None) -> dict:
+    """子の doc-db の環境を、許可した変数だけで新しく組み立てる（親の環境から引き継ぐのは PATH だけ）。
+
+    親の環境を写さないので、親にある API キーや他の秘密の変数は子に入らない。API キーは key を渡したとき
+    （provider openai）だけ入れる（SEC-403。local は API キーを使わない）。親の環境を写す作りに変えると、
+    この保証は無くなる。
+    """
+    env = {"PATH": os.environ.get("PATH", ""), "HOME": str(home)}
+    if key:
+        env["OPENAI_API_DOCDB_KEY"] = key
+    return env
+
+
+def start_server(
+    binary: Path, home: Path, env: dict, port: int, module, wait_seconds: float
+):
     log = open(home / "server.log", "ab")
     proc = subprocess.Popen(
         [str(binary)],
-        env={
-            "PATH": os.environ.get("PATH", ""),
-            "HOME": str(home),
-            "OPENAI_API_DOCDB_KEY": key,
-        },
+        env=env,
         stdout=subprocess.DEVNULL,
         stderr=log,
     )
     client = module.Client(300)
     client.url = f"http://127.0.0.1:{port}/mcp"
-    for _ in range(150):
+    deadline = time.monotonic() + wait_seconds
+    while True:
         if proc.poll() is not None:
             raise RuntimeError(
-                f"サーバーが起動直後に終了しました（終了コード {proc.returncode}）。ログ: {home / 'server.log'}"
+                f"サーバーが起動直後に終了しました（終了コード {proc.returncode}。その provider が使えない可能性があります）。"
+                f"ログ: {home / 'server.log'}"
             )
         try:
             client.initialize()
             return proc, client
         except Exception:
-            time.sleep(0.2)
-    raise RuntimeError("サーバーに接続できませんでした")
+            if time.monotonic() >= deadline:
+                break
+            time.sleep(STARTUP_POLL_SECONDS)
+    proc.terminate()
+    try:
+        proc.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+    raise RuntimeError(
+        f"サーバーに接続できませんでした（{wait_seconds:.0f} 秒待ちました）"
+    )
 
 
 def register_corpus(client, files: list[str]) -> None:
@@ -154,6 +311,50 @@ def register_corpus(client, files: list[str]) -> None:
             return
         time.sleep(2)
     raise RuntimeError("コーパスの登録がタイムアウトしました")
+
+
+def queries_problems(kinds, queries) -> list[str]:
+    """質問のファイルの形の誤りを返す（無ければ空）。
+
+    評価の途中や基準の判定で未捕捉の例外（Python の終了コード 1 = 基準を下回った、と区別できない）に
+    ならないよう、doc-db を起動する前に確かめる（DES-004 M-20）。
+    """
+    if not isinstance(kinds, dict) or not kinds:
+        return ["kinds が空でない object ではありません"]
+    if not isinstance(queries, list) or not queries:
+        return ["queries が空でない配列ではありません"]
+    problems = []
+    for index, item in enumerate(queries):
+        where = f"queries[{index}]"
+        if not isinstance(item, dict):
+            problems.append(f"{where} が object ではありません")
+            continue
+        where = f"queries[{index}]（id {item.get('id')!r}）"
+        for field in ("id", "query"):
+            if not isinstance(item.get(field), str) or not item.get(field):
+                problems.append(f"{where} の {field} が空でない文字列ではありません")
+        if item.get("kind") not in kinds:
+            problems.append(
+                f"{where} の kind {item.get('kind')!r} が kinds にありません"
+            )
+        truth = item.get("truth")
+        if (
+            not isinstance(truth, list)
+            or not truth
+            or not all(isinstance(p, str) for p in truth)
+        ):
+            problems.append(f"{where} の truth が空でない文字列の配列ではありません")
+        literals = item.get("literals")
+        if literals is not None and (
+            not isinstance(literals, list)
+            or not all(isinstance(p, str) for p in literals)
+        ):
+            problems.append(f"{where} の literals が文字列の配列ではありません")
+    used = {item.get("kind") for item in queries if isinstance(item, dict)}
+    for kind in kinds:
+        if kind not in used:
+            problems.append(f"kinds の {kind!r} に質問がありません")
+    return problems
 
 
 def run_queries(client, queries: list[dict], top_n: int) -> list[dict]:
@@ -244,7 +445,7 @@ def report(
     return "\n".join(out) + "\n"
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="doc-db の検索品質を評価する（APP-001 QLT-02/03）"
     )
@@ -252,6 +453,12 @@ def main() -> int:
         "--binary",
         default=str(ROOT / "doc-db"),
         help="評価する doc-db のバイナリ（既定: ./doc-db。make build で作る）",
+    )
+    parser.add_argument(
+        "--provider",
+        choices=PROVIDERS,
+        default="openai",
+        help="評価する provider（既定 openai）。一時の設定の provider.select に書く（APP-004 QLT-403）",
     )
     parser.add_argument("--queries", default=str(EVAL_DIR / "queries.json"))
     parser.add_argument(
@@ -281,7 +488,7 @@ def main() -> int:
     parser.add_argument(
         "--keep-tmp", action="store_true", help="一時ディレクトリを残す（デバッグ用）"
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     binary = Path(args.binary).resolve()
     if not binary.exists():
@@ -290,16 +497,33 @@ def main() -> int:
             file=sys.stderr,
         )
         return 2
-    key = os.environ.get("OPENAI_API_DOCDB_KEY") or os.environ.get("OPENAI_API_KEY")
-    if not key:
+    key = api_key_for(args.provider, os.environ)
+    if args.provider == "openai" and not key:
         print(
-            "ERROR: 環境変数 OPENAI_API_DOCDB_KEY（または OPENAI_API_KEY）が必要です",
+            "ERROR: --provider openai には、環境変数 OPENAI_API_DOCDB_KEY（または OPENAI_API_KEY）が必要です"
+            "（--provider local は API キーを使いません）",
             file=sys.stderr,
         )
         return 2
 
-    spec = json.loads(Path(args.queries).read_text(encoding="utf-8"))
-    kinds, queries = spec["kinds"], spec["queries"]
+    # 質問のファイル（利用者が --queries で渡す）を読めないときも「実行できなかった」（終了コード 2。M-20）。
+    try:
+        spec = json.loads(Path(args.queries).read_text(encoding="utf-8"))
+        kinds, queries = spec["kinds"], spec["queries"]
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        print(
+            f"ERROR: 質問のファイルを読めません: {args.queries}（{type(error).__name__}: {error}）",
+            file=sys.stderr,
+        )
+        return 2
+    problems = queries_problems(kinds, queries)
+    if problems:
+        print(
+            f"ERROR: 質問のファイルの形が正しくありません: {args.queries}\n- "
+            + "\n- ".join(problems),
+            file=sys.stderr,
+        )
+        return 2
     files = corpus()
     missing_truth = sorted({p for q in queries for p in q["truth"] if p not in files})
     if missing_truth:
@@ -308,21 +532,35 @@ def main() -> int:
         )
         return 2
 
-    module = load_client_module()
-    home = Path(tempfile.mkdtemp(prefix="docdb-eval-"))
+    # MCP のクライアントの読み込みと一時の環境（M-21）を作れないときも、終了コード 2。
+    try:
+        module = load_client_module()
+        home = Path(tempfile.mkdtemp(prefix="docdb-eval-"))
+    except Exception as error:  # noqa: BLE001 — 評価を実行できなかった理由を、そのまま知らせる
+        print(f"ERROR: 評価の準備ができません: {error}", file=sys.stderr)
+        return 2
     proc = None
     try:
         port = free_port()
-        write_config(home, port)
-        proc, client = start_server(binary, home, key, port, module)
+        config = write_config(home, port, args.provider)
+        wait = startup_wait_seconds(
+            probe_timeout_seconds(config.read_text(encoding="utf-8"))
+        )
+        print(
+            f"doc-db を provider {args.provider} で起動します（最長 {wait:.0f} 秒待ちます）…",
+            file=sys.stderr,
+        )
+        proc, client = start_server(
+            binary, home, child_env(home, key), port, module, wait
+        )
         version = subprocess.run(
             [str(binary), "--version"],
             capture_output=True,
             text=True,
-            env={"PATH": os.environ.get("PATH", ""), "HOME": str(home)},
+            env=child_env(home, None),
         ).stdout.strip()
         print(
-            f"コーパス {len(files)} 文書を登録します（doc-db {version}）…",
+            f"コーパス {len(files)} 文書を登録します（doc-db {version}、provider {args.provider}）…",
             file=sys.stderr,
         )
         register_corpus(client, files)
@@ -346,18 +584,24 @@ def main() -> int:
 
     meta = [
         f"- バイナリ: doc-db {version}",
+        f"- provider: {args.provider}",
         f"- コーパス: {len(files)} 文書、質問: {len(queries)} 件、top_n: {args.top_n}",
     ]
     if args.label:
         meta.insert(0, f"- 対象: {args.label}")
     text = report(rows, kinds, "検索品質の評価", meta, len(files))
     print(text)
-    if args.markdown:
-        Path(args.markdown).write_text(text, encoding="utf-8")
-    if args.json:
-        Path(args.json).write_text(
-            json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8"
-        )
+    # 結果を書けないときは、基準の判定をせずに終了コード 2（1 = 基準を下回った、と取り違えさせない。M-20）。
+    try:
+        if args.markdown:
+            Path(args.markdown).write_text(text, encoding="utf-8")
+        if args.json:
+            Path(args.json).write_text(
+                json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8"
+            )
+    except OSError as error:
+        print(f"ERROR: 結果を書けません: {error}", file=sys.stderr)
+        return 2
 
     failed = False
     allsel = [r for r in rows if r["config"] == "all"]
