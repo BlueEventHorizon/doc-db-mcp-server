@@ -607,26 +607,22 @@ impl Server {
         Ok(UpsertOutcome::Processed(error))
     }
 
-    /// 100 件ずつ Embedding を得る。失敗したバッチは `None` で埋め、位置と原因を返す。
+    /// 推論窓口から文書の Embedding を得る。1 回の件数（provider ごと: openai は 100、local は
+    /// `local.batch_size`）ずつの分割と、失敗した位置・原因の判定は窓口が行う（DES-004 M-12・M-17）。
+    /// 失敗した位置は `None` で、原因は既存どおり `embed: ` で始まる文言にする（DES-001 §10.2）。
     async fn embed_texts(&self, input: &[&str]) -> Embedded {
-        let mut embedded = Embedded {
-            vectors: Vec::with_capacity(input.len()),
-            failed: Vec::new(),
-            error: String::new(),
-        };
-        for batch in input.chunks(self.0.openai.batch_size().max(1)) {
-            match self.0.openai.embed(batch).await {
-                Ok(batch) => embedded.vectors.extend(batch.into_iter().map(Some)),
-                Err(batch_error) => {
-                    tracing::warn!(error = %batch_error, "Embedding に失敗したチャンクを本文のみで保存します");
-                    embedded.error = format!("embed: {batch_error}");
-                    let start = embedded.vectors.len();
-                    embedded.failed.extend(start..start + batch.len());
-                    embedded.vectors.resize_with(start + batch.len(), || None);
-                }
-            }
+        let network::DocumentEmbeddings {
+            vectors,
+            failed,
+            error,
+        } = self.0.openai.embed_documents(input).await;
+        Embedded {
+            vectors,
+            failed,
+            error: error
+                .map(|error| format!("embed: {error}"))
+                .unwrap_or_default(),
         }
-        embedded
     }
 
     async fn upsert_into(&self, key: &str, series: &str, doc: Document, result: &mut UpsertResult) {

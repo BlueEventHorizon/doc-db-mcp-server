@@ -90,7 +90,8 @@ async fn local_embedding_adds_purpose_prefixes_and_sends_no_credentials() {
     let mut cfg = base_config();
     point_local_at(&mut cfg, &url);
     let api = Inference::mock_local(&cfg).unwrap();
-    api.embed(&["本文"]).await.unwrap();
+    let documents = api.embed_documents(&["本文"]).await;
+    assert!(documents.error.is_none() && documents.failed.is_empty());
     api.embed_query("質問").await.unwrap();
     task.abort();
     let seen = seen.lock().unwrap();
@@ -688,5 +689,184 @@ async fn probe_fails_on_timeout_using_the_probe_timeout() {
     assert!(
         elapsed >= Duration::from_secs(3) && elapsed < Duration::from_secs(10),
         "1 回 1 秒の制限 × 3 回と、1 秒・2 秒の待ち: {elapsed:?} {message}"
+    );
+}
+
+/// 文書の Embedding の stub。入力ごとに、1 つ目の成分を入力の文字数にしたベクトルを返す（順序を確かめるため）。
+/// `fail` を含む入力がある要求には HTTP 500 を返す。受けた要求ごとの入力の並びを `requests` に記録する。
+async fn length_stub(
+    fail: &'static str,
+    requests: Arc<Mutex<Vec<Vec<String>>>>,
+) -> (Url, JoinHandle<()>) {
+    let app = Router::new().route(
+        "/v1/embeddings",
+        post(move |body: Bytes| {
+            let requests = requests.clone();
+            async move {
+                let body: Value = serde_json::from_slice(&body).unwrap();
+                let input: Vec<String> = body["input"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|text| text.as_str().unwrap().to_owned())
+                    .collect();
+                requests.lock().unwrap().push(input.clone());
+                if input.iter().any(|text| text.contains(fail)) {
+                    return (
+                        axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                        "boom".to_owned(),
+                    );
+                }
+                let data: Vec<_> = input
+                    .iter()
+                    .enumerate()
+                    .map(|(index, text)| {
+                        json!({"index": index, "embedding": [text.chars().count() as f32, 1.0, 0.0]})
+                    })
+                    .collect();
+                (axum::http::StatusCode::OK, json!({"data": data}).to_string())
+            }
+        }),
+    );
+    bind(app).await
+}
+
+/// EMB-405・PRV-05（DES-004 M-12・M-17）: 文書の Embedding は、推論窓口が batch_size（2）件以下の組に分けて送り、
+/// 結果は入力と同じ順に並ぶ（5 件 → 要求 3 回・各 2 件以下）。
+#[tokio::test]
+async fn embed_documents_splits_by_batch_size_and_keeps_the_input_order() {
+    let requests: Arc<Mutex<Vec<Vec<String>>>> = Arc::default();
+    let (url, task) = length_stub("FAIL", requests.clone()).await;
+    let mut cfg = base_config();
+    point_local_at(&mut cfg, &url);
+    let prefix = cfg.local.document_prefix.chars().count();
+    let api = Inference::mock_local(&cfg).unwrap();
+    let texts = ["1", "22", "333", "4444", "55555"];
+    let result = api.embed_documents(&texts).await;
+    task.abort();
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests.len(), 3, "{requests:?}");
+    assert!(
+        requests.iter().all(|input| input.len() <= 2),
+        "{requests:?}"
+    );
+    let sent: Vec<String> = requests.iter().flatten().cloned().collect();
+    let expected: Vec<String> = texts
+        .iter()
+        .map(|text| format!("{}{text}", cfg.local.document_prefix))
+        .collect();
+    assert_eq!(sent, expected, "組を順に並べると元の並びになる");
+    assert!(result.failed.is_empty() && result.error.is_none());
+    let firsts: Vec<f32> = result
+        .vectors
+        .iter()
+        .map(|vector| vector.as_ref().unwrap()[0])
+        .collect();
+    let lengths: Vec<f32> = (1..=5).map(|length| (prefix + length) as f32).collect();
+    assert_eq!(firsts, lengths, "結果は入力と同じ順");
+}
+
+/// EMB-405・PRV-05（DES-004 M-12）: 2 回目の組だけが失敗すると、その位置（2・3）と原因が返り、
+/// 他の組（0・1・4）の結果は返る。provider は切り替えない（失敗した組は再試行の後に諦め、次の組も同じ接続先へ送る）。
+#[tokio::test]
+async fn embed_documents_reports_the_failed_batch_positions_and_keeps_the_others() {
+    let requests: Arc<Mutex<Vec<Vec<String>>>> = Arc::default();
+    let (url, task) = length_stub("FAIL", requests.clone()).await;
+    let mut cfg = base_config();
+    point_local_at(&mut cfg, &url);
+    let api = Inference::mock_local(&cfg).unwrap();
+    let result = api.embed_documents(&["a", "b", "FAIL", "c", "d"]).await;
+    task.abort();
+    assert_eq!(result.failed, vec![2, 3]);
+    let error = result.error.expect("原因が返る");
+    assert!(
+        error.downcast_ref::<network::EmbeddingFailed>().is_some(),
+        "{error:#}"
+    );
+    assert!(format!("{error}").contains("HTTP 500"), "{error}");
+    let present: Vec<bool> = result.vectors.iter().map(Option::is_some).collect();
+    assert_eq!(present, vec![true, true, false, false, true]);
+    // 1 組目は 1 回、2 組目は 3 回試し、3 組目は 1 回。
+    assert_eq!(requests.lock().unwrap().len(), 5);
+}
+
+/// EMB-405・PRV-05（DES-004 M-12、DES-001 §5.2 M2・§10.2）: server を通した同期で、2 回目の組だけが失敗すると、
+/// 取れた分（チャンク 0・1・4）の Embedding が保存され、失敗した位置（2・3）が document_errors の
+/// skipped_chunks に入る。文書は失敗にせず、本文は全チャンク保存される。
+#[tokio::test]
+async fn sync_saves_the_other_batches_and_reports_the_failed_batch_in_document_errors() {
+    let requests: Arc<Mutex<Vec<Vec<String>>>> = Arc::default();
+    let (url, task) = length_stub("FAILMARK", requests).await;
+    let mut cfg = base_config();
+    point_local_at(&mut cfg, &url);
+    let api = Inference::mock_local(&cfg).unwrap();
+    let workspace = Workspace::new();
+    let db_path = workspace.0.join("docdb.local.sqlite");
+    cfg.server.db_path = db_path.to_string_lossy().into_owned();
+    let server = Server::with_openai(cfg, api).unwrap();
+    let (mcp_url, mcp_task) = bind(router(server, StreamableHttpServerConfig::default())).await;
+    let mut mcp = Mcp {
+        client: Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(15))
+            .build()
+            .unwrap(),
+        url: mcp_url.join("mcp").unwrap(),
+        id: 0,
+        session: None,
+    };
+    let response = mcp
+        .post("initialize", json!({"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"test","version":"1"}}))
+        .await;
+    mcp.session = response
+        .headers()
+        .get("Mcp-Session-Id")
+        .map(|header| header.to_str().unwrap().to_owned());
+    mcp_body(response).await;
+    mcp.post("notifications/initialized", Value::Null).await;
+    mcp.tool(
+        "upsert_documents",
+        json!({"key": "test", "series": "branch", "documents": [{"path": "seed.md", "content": "# Seed\nseed"}]}),
+    )
+    .await;
+    let body = "# S0\nbody 0\n# S1\nbody 1\n# S2\nbody 2 FAILMARK\n# S3\nbody 3\n# S4\nbody 4\n";
+    let status = mcp
+        .sync(json!([{"path": "five.md", "content": body}]))
+        .await;
+    task.abort();
+    mcp_task.abort();
+    assert_eq!(status["processed"], 1, "{status}");
+    assert_eq!(status["failed"], 0, "文書は失敗にしない: {status}");
+    let error = &status["document_errors"][0];
+    assert_eq!(error["path"], "five.md", "{status}");
+    assert_eq!(error["code"], "EMBEDDING_FAILED", "{status}");
+    assert_eq!(error["skipped_chunks"], json!([2, 3]), "{status}");
+    let errors = status["errors"].to_string();
+    assert!(
+        errors.contains("embed: ") && errors.contains("HTTP 500"),
+        "{status}"
+    );
+
+    let db = Connection::open(&db_path).unwrap();
+    let indexes = |sql: &str| -> Vec<i64> {
+        let mut stmt = db.prepare(sql).unwrap();
+        stmt.query_map([], |row| row.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    let file_chunks =
+        "FROM chunks c JOIN records r ON r.id = c.record_id WHERE r.file_id = 'five.md'";
+    assert_eq!(
+        indexes(&format!("SELECT c.chunk_index {file_chunks} ORDER BY 1")),
+        vec![0, 1, 2, 3, 4],
+        "本文は全チャンク保存される"
+    );
+    assert_eq!(
+        indexes(&format!(
+            "SELECT c.chunk_index {file_chunks} AND c.id IN (SELECT chunk_id FROM embeddings) ORDER BY 1"
+        )),
+        vec![0, 1, 4],
+        "取れた分の Embedding だけが保存される"
     );
 }

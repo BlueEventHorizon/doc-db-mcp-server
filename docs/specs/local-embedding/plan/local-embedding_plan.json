@@ -455,7 +455,7 @@
       "task_id": "TASK-003",
       "title": "文書の Embedding の分割と失敗位置の返却を推論窓口へ移す",
       "priority": 93,
-      "status": "pending",
+      "status": "completed",
       "design_id": "DES-004",
       "depends_on": [
         "TASK-002"

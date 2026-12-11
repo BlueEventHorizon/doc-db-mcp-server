@@ -356,6 +356,15 @@ pub struct RerankOutcome {
     pub warnings: Vec<String>,
 }
 
+/// 文書の Embedding の結果（DES-004 M-12）。`vectors` は入力と同じ長さ・同じ順で、失敗した位置は `None`。
+/// `failed` は失敗した入力の位置（0 起点・昇順）。`error` は失敗の原因（`EmbeddingFailed`）で、
+/// 複数の組が失敗したときは最後の組の原因だけを持つ（DES-001 §10 の表の現状のまま）。
+pub struct DocumentEmbeddings {
+    pub vectors: Vec<Option<Vec<f32>>>,
+    pub failed: Vec<usize>,
+    pub error: Option<anyhow::Error>,
+}
+
 #[derive(Deserialize)]
 struct Embeddings {
     data: Vec<EmbeddingRow>,
@@ -620,10 +629,36 @@ impl Inference {
         ]
     }
 
-    /// 文書（チャンク）の Embedding。
-    pub async fn embed(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>> {
-        self.embed_as(Purpose::Document, texts, self.embedder.endpoint.timeout, 3)
-            .await
+    /// 文書（チャンク）の Embedding（DES-004 M-12・M-17。EMB-405・PRV-05）。
+    /// 1 回の件数（`batch_size`。0 なら 1）以下の組に分け、組を順に送る。組を順に並べると元の並びになる。
+    /// 失敗した組は、その位置を `None` で埋めて `failed` に入れ、残りの組を続ける。provider は切り替えない。
+    pub async fn embed_documents(&self, texts: &[&str]) -> DocumentEmbeddings {
+        let mut embedded = DocumentEmbeddings {
+            vectors: Vec::with_capacity(texts.len()),
+            failed: Vec::new(),
+            error: None,
+        };
+        for batch in texts.chunks(self.batch_size().max(1)) {
+            let start = embedded.vectors.len();
+            match self
+                .embed_as(Purpose::Document, batch, self.embedder.endpoint.timeout, 3)
+                .await
+            {
+                Ok(vectors) => embedded.vectors.extend(vectors.into_iter().map(Some)),
+                Err(error) => {
+                    tracing::warn!(
+                        %error,
+                        start,
+                        count = batch.len(),
+                        "Embedding に失敗したチャンクを本文のみで保存します"
+                    );
+                    embedded.failed.extend(start..start + batch.len());
+                    embedded.vectors.resize_with(start + batch.len(), || None);
+                    embedded.error = Some(error);
+                }
+            }
+        }
+        embedded
     }
 
     /// 検索の文の Embedding。
