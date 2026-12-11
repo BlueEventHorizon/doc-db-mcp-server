@@ -16,7 +16,7 @@ help:
 	@echo "  make version          - VERSION ファイルの値を表示"
 	@echo "  make test             - cargo test --locked"
 	@echo "  make test-go          - 移植前の Go 版の比較用テスト"
-	@echo "  make test-scripts     - scripts/ の回帰テスト（doc_db_server.sh は実機の doc-db に触れない。spec_test_matrix.py、同梱 SKILL の manifest、準備の手順 provision_models.py は loopback の Hub の stub を相手にする。動作環境の確認 check_local_env.py はローカル推論サーバーと端末のコマンドの stub を相手にする。指紋の揺れの測定 measure_fingerprint.py は loopback の Embedding の stub を相手にする）"
+	@echo "  make test-scripts     - scripts/ の回帰テスト（doc_db_server.sh は実機の doc-db に触れない。spec_test_matrix.py、同梱 SKILL の manifest、準備の手順 provision_models.py は loopback の Hub の stub を相手にする。設定の既定のモデルと revision が準備の手順の表と一致すること（model_defaults_test.py）はファイルを読むだけで通信しない。動作環境の確認 check_local_env.py はローカル推論サーバーと端末のコマンドの stub を相手にする。指紋の揺れの測定 measure_fingerprint.py は loopback の Embedding の stub を相手にする）"
 	@echo "  make eval             - 検索品質の評価（要 make build と OPENAI_API_DOCDB_KEY。QLT-02/03。scripts/eval/）"
 	@echo "  make spec-matrix      - 要件・設計とテストの対応表を生成して DES-001 §11.1 に書く（VER-02。書いたあとに dprint fmt）"
 	@echo "  make spec-matrix-check - DES-001 §11.1 の対応表が、テストのコメントから生成した表と一致するか確かめる"
@@ -50,6 +50,7 @@ test-scripts:
 	@python3 scripts/spec_test_matrix_test.py
 	@python3 scripts/skill_manifest_test.py
 	@python3 scripts/local/provision_models_test.py
+	@python3 scripts/local/model_defaults_test.py
 	@python3 scripts/local/check_local_env_test.py
 	@python3 scripts/local/measure_fingerprint_test.py
 

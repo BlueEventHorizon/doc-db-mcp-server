@@ -659,7 +659,7 @@
       "task_id": "TASK-010",
       "title": "設定の既定のモデルと revision が、準備の手順の表と一致することをテストする",
       "priority": 79,
-      "status": "pending",
+      "status": "completed",
       "design_id": "DES-004",
       "depends_on": [
         "TASK-009",
