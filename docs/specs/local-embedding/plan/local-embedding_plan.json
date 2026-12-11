@@ -559,7 +559,7 @@
       "task_id": "TASK-007",
       "title": "設定のサンプル doc-db.yaml.example に provider と local の節を足す",
       "priority": 89,
-      "status": "pending",
+      "status": "completed",
       "design_id": "DES-004",
       "depends_on": [
         "TASK-004"

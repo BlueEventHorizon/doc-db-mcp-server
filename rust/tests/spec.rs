@@ -1588,7 +1588,7 @@ fn parse_yaml(yaml: &str) -> anyhow::Result<Config> {
 }
 
 /// 設定の最上位の節 `name:` を、その下のインデントされた行ごと取り除く。
-fn without_section(yaml: &str, name: &str) -> String {
+pub(super) fn without_section(yaml: &str, name: &str) -> String {
     let header = format!("{name}:");
     let mut skipping = false;
     let mut kept = Vec::new();

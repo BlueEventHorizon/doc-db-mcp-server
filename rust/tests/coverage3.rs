@@ -8,7 +8,7 @@
 use super::fake_embed::fake_chunk;
 use super::spec::{
     Env, child_case, chunk, doc, has_signal, hit, paths_of, run_child, run_search_fake,
-    start_stalled_sync, wait_job,
+    start_stalled_sync, wait_job, without_section,
 };
 use super::*;
 use crate::search::{self, Mode};
@@ -486,9 +486,19 @@ async fn expired_reservations_are_swept_before_the_server_answers_mcp_requests()
         }),
     );
     let (stub_url, stub_task) = bind(stub).await;
+    // 同梱の設定サンプルの provider と local の節を取り除いてから、stub に向けた節を書き足す
+    // （サンプルにも節があるので、そのまま書き足すと同じキーが 2 つになる）。
+    let sample = include_str!("../../doc-db.yaml.example");
+    let sample = without_section(&without_section(sample, "provider"), "local");
+    assert!(
+        !sample
+            .lines()
+            .any(|line| line.starts_with("provider:") || line.starts_with("local:")),
+        "provider と local の節を取り除けていない"
+    );
     let yaml = format!(
         "{}\nprovider:\n  select: local\nlocal:\n  base_url: \"{}\"\n  rerank_base_url: \"{}\"\n  dim: 3\n  db_path: \"{}\"\n",
-        include_str!("../../doc-db.yaml.example").replace("port: 58080", &format!("port: {port}")),
+        sample.replace("port: 58080", &format!("port: {port}")),
         stub_url.as_str().trim_end_matches('/'),
         stub_url.as_str().trim_end_matches('/'),
         env.db.display()

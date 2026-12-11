@@ -372,13 +372,23 @@ async fn provider_selection_follows_the_documented_rules() {
 #[tokio::test]
 async fn local_endpoints_must_be_loopback() {
     let yaml = include_str!("../../doc-db.yaml.example");
+    // 同梱の設定サンプルの `local.base_url` の行を置き換える（サンプルには `local` の節があるので、節を書き足すと
+    // 同じキーが 2 つになる）。
+    let sample_line = "  base_url: \"http://127.0.0.1:8080\"";
+    assert_eq!(
+        yaml.matches(sample_line).count(),
+        1,
+        "設定のサンプルに local.base_url の行が 1 つある"
+    );
+    let with_base_url =
+        |url: &str| yaml.replacen(sample_line, &format!("  base_url: \"{url}\""), 1);
     for url in [
         "http://10.0.0.1:8080",
         "http://192.168.1.2:8080",
         "https://127.0.0.1:8080",
         "http://user:pw@127.0.0.1:8080",
     ] {
-        let mutated = format!("{yaml}\nlocal:\n  base_url: \"{url}\"\n");
+        let mutated = with_base_url(url);
         assert!(
             Config::parse(mutated.as_bytes(), Path::new("/")).is_err(),
             "{url} は拒否されるはず"
@@ -389,11 +399,10 @@ async fn local_endpoints_must_be_loopback() {
         "http://[::1]:8080",
         "http://localhost:8080",
     ] {
-        let mutated = format!("{yaml}\nlocal:\n  base_url: \"{url}\"\n");
-        assert!(
-            Config::parse(mutated.as_bytes(), Path::new("/")).is_ok(),
-            "{url} は受理されるはず"
-        );
+        let mutated = with_base_url(url);
+        let cfg = Config::parse(mutated.as_bytes(), Path::new("/"))
+            .unwrap_or_else(|error| panic!("{url} は受理されるはず: {error:#}"));
+        assert_eq!(cfg.local.base_url, url, "置き換えた接続先が読まれている");
     }
     assert!(
         network::check_loopback("http://localhost:8080")
@@ -1319,6 +1328,72 @@ async fn existing_config_without_the_new_sections_loads_and_selects_openai() {
         "/home/u/.doc-db/docdb.sqlite",
         "openai の DB は既存の server.db_path（PDB-02）"
     );
+}
+
+/// CFG-404（主）・CFG-401・CFG-403・CFG-406（DES-004 §6.1・§6.9）: 同梱の設定サンプル `doc-db.yaml.example` は、
+/// `provider` と `local` の節を持ち、そのまま設定として受理され（CFG-401）、その節の値は、節を書かない設定を読んだときの
+/// 省略時の値（`rust/config.rs` の `Default`）と一致する。`local.rerank_base_url` はサンプルで明示しない
+/// （明示すると RR-405 の予備が作られる意味に変わる。CFG-405）ので、どちらも `None` である。
+/// あわせて、`embedding`・`rerank`（CFG-403・CFG-406）の値も、省略時の値と一致する。
+/// 検出できる破り方: サンプルから `provider` か `local` の節を消す、サンプルの値と `Config` の既定値の片方だけを変える
+/// （例: `local.revision` の更新漏れ）、サンプルで `rerank_base_url` を明示する、サンプルを受理されない形にする。
+#[test]
+fn example_has_provider_and_local_sections_matching_the_defaults() {
+    let yaml = include_str!("../../doc-db.yaml.example");
+    for header in ["provider:", "local:"] {
+        assert_eq!(
+            yaml.lines().filter(|line| *line == header).count(),
+            1,
+            "設定のサンプルに {header} の節が 1 つある"
+        );
+    }
+    let home = Path::new("/home/u");
+    let sample = Config::parse(yaml.as_bytes(), home)
+        .unwrap_or_else(|error| panic!("設定のサンプルが受理されない: {error:#}"));
+    assert!(
+        !LEGACY_YAML.contains("provider:") && !LEGACY_YAML.contains("local:"),
+        "比べる相手は、provider と local の節を書かない設定であること"
+    );
+    let defaults = Config::parse(LEGACY_YAML.as_bytes(), home).unwrap();
+
+    assert_eq!(sample.provider.select, defaults.provider.select);
+    assert_eq!(sample.provider.select, Select::Auto);
+    assert_eq!(
+        sample.provider.probe_timeout_seconds,
+        defaults.provider.probe_timeout_seconds
+    );
+    let (s, d) = (&sample.local, &defaults.local);
+    assert_eq!(s.base_url, d.base_url);
+    assert_eq!(s.model, d.model);
+    assert_eq!(s.revision, d.revision);
+    assert_eq!(s.dim, d.dim);
+    assert_eq!(s.query_prefix, d.query_prefix);
+    assert_eq!(s.document_prefix, d.document_prefix);
+    assert_eq!(s.batch_size, d.batch_size);
+    assert_eq!(s.timeout_seconds, d.timeout_seconds);
+    assert_eq!(
+        s.rerank_base_url, None,
+        "サンプルは rerank_base_url を明示しない（RR-405 の予備を作らない）"
+    );
+    assert_eq!(d.rerank_base_url, None);
+    assert_eq!(s.rerank_url(), d.rerank_url());
+    assert_eq!(s.rerank_model, d.rerank_model);
+    assert_eq!(s.rerank_revision, d.rerank_revision);
+    assert_eq!(s.rerank_timeout_seconds, d.rerank_timeout_seconds);
+    assert_eq!(s.db_path, d.db_path);
+    assert_ne!(s.db_path, sample.server.db_path, "M-19・PDB-01");
+
+    // embedding と rerank は、比べる相手（LEGACY_YAML）が値を書いているので、`Default` と直接比べる。
+    let (embedding, rerank) = (
+        crate::config::Embedding::default(),
+        crate::config::Rerank::default(),
+    );
+    assert_eq!(sample.embedding.model, embedding.model);
+    assert_eq!(sample.embedding.dim, embedding.dim);
+    assert_eq!(sample.embedding.timeout_seconds, embedding.timeout_seconds);
+    assert_eq!(sample.rerank.model, rerank.model);
+    assert_eq!(sample.rerank.factor, rerank.factor);
+    assert_eq!(sample.rerank.timeout_seconds, rerank.timeout_seconds);
 }
 
 /// M-19・PDB-01（DES-004 §5.2 M-15・M-19）: `server.db_path` と `local.db_path` が同じパスの設定は、設定の読み込みで

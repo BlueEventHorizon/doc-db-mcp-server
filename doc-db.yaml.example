@@ -1,32 +1,69 @@
-# doc-db MCP Server 設定ファイルサンプル（DES-001 §9.2）。
+# doc-db MCP Server 設定ファイルサンプル（DES-001 §9.2・DES-004 §6.1）。
 #
 # 利用方法:
 #   mkdir -p ~/.doc-db
 #   cp doc-db.yaml.example ~/.doc-db/doc-db.yaml
 #   # 必要に応じて値を編集
 #
-# 原則として全項目必須。未知のキーや型不一致は起動時に fail-fast でエラー（CFG-03）。
-# 例外（省略可）:
+# 未知のキー・型の不一致・値域外の値・必須項目の欠落は、起動時に fail-fast でエラー（CFG-03・APP-004 CFG-401）。
+# 必須: server・chunker・bm25・fetcher の節の項目（下記の省略可を除く）。
+# 省略可（省略時はこのサンプルと同じ値が適用される）:
+#   - provider セクション（節ごと、および各項目。APP-004 CFG-404）
+#   - embedding セクション（節ごと、および各項目。provider openai の値。APP-004 CFG-403）
+#   - rerank セクション（節ごと、および各項目。model・timeout_seconds は openai の値（CFG-403）、
+#     factor は両 provider 共通（CFG-406））
+#   - local セクション（節ごと、および各項目。provider local の値。APP-004 CFG-404）
 #   - log セクション（省略時 path=~/.doc-db/doc-db.log, level=info が適用される。
 #     既存の doc-db.yaml に log セクションを追記しなくても動作する後方互換措置。v0.1.12+）
+#   - trash セクション（節ごと、および各項目）
 #   - bm25.b（省略時 0.75）
 #   - fetcher.enabled（省略時 false。URL 取得は既定で無効）
 #   - fetcher.allow_private（省略時 false）
-# OpenAI API キーは設定ファイルではなく環境変数 OPENAI_API_DOCDB_KEY（または OPENAI_API_KEY）で渡す。
+# OpenAI API キーは provider openai を使うときだけ要る（APP-004 PRE-401・SEC-403）。
+# 設定ファイルではなく環境変数 OPENAI_API_DOCDB_KEY（または OPENAI_API_KEY）で渡す。
 
 server:
   port: 58080                      # HTTP ポート（1〜65535）。dynamic range から選定して他 dev server との衝突を回避
   db_path: "~/.doc-db/docdb.sqlite"  # SQLite ファイルパス。先頭 `~/` は $HOME に展開される (v0.1.10+)
 
+# Embedding と Rerank の provider の決め方（APP-004 PRV-01〜03）。節ごと省略できる（CFG-404）。
+provider:
+  select: auto                     # openai | local | auto（省略時 auto）。auto は起動時に 1 回決める:
+                                   #   API キーが無ければ local、あれば OpenAI の動作テストに合格で openai・不合格で local（PRV-02）
+  probe_timeout_seconds: 10        # 動作テストの 1 回の制限時間（秒。省略時 10。PRV-03）
+
+# provider openai の Embedding の値。節ごと、および各項目を省略できる（APP-004 CFG-403）。
 embedding:
   model: "text-embedding-3-large"  # Embedding モデル（変更時は DB 再構築が必要。reference doc-db SKILL と同モデル）
   dim: 3072                        # ベクトル次元数（text-embedding-3-large=3072 / -3-small=1536）
   timeout_seconds: 60              # API タイムアウト
 
+# model・timeout_seconds は provider openai の値（CFG-403）、factor は両 provider 共通（CFG-406）。各項目を省略できる。
 rerank:
   model: "gpt-4o-mini"             # LLM Rerank モデル
-  factor: 3                        # Rerank に渡す件数の倍率（top_n × factor 件。RR-03）
+  factor: 3                        # Rerank に渡す件数の倍率（top_n × factor 件。RR-03・RR-403。省略時 3）
   timeout_seconds: 30              # API タイムアウト
+
+# provider local（ローカル推論サーバー）の値（APP-004 CFG-404・DES-004 §6.1）。節ごと、および各項目を省略できる。
+# 接続先は loopback（127.0.0.1 / ::1、または解決した結果がすべて loopback の名前）に限る（SEC-401）。
+local:
+  base_url: "http://127.0.0.1:8080"  # Embedding のローカル推論サーバーの接続先（省略時 http://127.0.0.1:8080）
+  model: "cl-nagoya/ruri-v3-310m"  # Embedding モデル（EMB-402。モデルの識別子として DB に記録される。EMB-404）
+  revision: "18b60fb8c2b9df296fb4212bb7d23ef94e579cd3"  # Embedding モデルの固定した revision（EMB-402）
+  dim: 768                         # ベクトル次元数（省略時 768）
+  query_prefix: "検索クエリ: "     # 検索の文に付ける接頭辞（EMB-403）
+  document_prefix: "検索文書: "    # 文書に付ける接頭辞（EMB-403）
+  batch_size: 32                   # 1 回の要求で送るチャンクの件数の上限（EMB-405・RR-403。省略時 32）
+  timeout_seconds: 60              # Embedding のタイムアウト（秒。省略時 60）
+  # rerank_base_url: "http://127.0.0.1:8081"
+  #                                  Rerank（cross-encoder）のローカル推論サーバーの接続先。省略時は http://127.0.0.1:8081。
+  #                                  明示すると、provider openai の Rerank が失敗したときに local の cross-encoder で並べる（RR-405・CFG-405）
+  rerank_model: "cl-nagoya/ruri-v3-reranker-310m"  # Rerank（cross-encoder）モデル（RR-401）
+  rerank_revision: "bb46934ee9ed09f850b9fcff17501b3ef7ddb2b3"  # Rerank モデルの固定した revision（RR-401）
+  rerank_timeout_seconds: 30       # Rerank のタイムアウト（秒。省略時 30）
+  # db_path: "~/.doc-db/docdb.local.sqlite"
+  #                                  provider local の DB。省略時は server.db_path の拡張子の前に .local を入れた場所（PDB-01・PDB-02）。
+  #                                  server.db_path と同じパスは指定できない（起動を中止する）
 
 chunker:
   max_chunk_size: 1500             # チャンクあたり最大文字数（CHK-03 確定値）
