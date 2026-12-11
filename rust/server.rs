@@ -870,6 +870,15 @@ impl Server {
             .map_err(internal)?;
         result.warnings.splice(0..0, original_warnings);
         result.provider = Some(self.0.inference.provider().as_str());
+        if let Some(error) = touch_error {
+            tracing::warn!(%error, "最終アクセス時刻を更新できません");
+            result.warnings.insert(
+                0,
+                "TouchKey failed: サーバーログを確認してください".to_owned(),
+            );
+        }
+        // DES-004 §6.6: 切り替えの警告は、他の警告（TouchKey failed を含む）より前、
+        // warnings の先頭に置く。そのため、先頭への挿入を最後に行う。
         if self.0.inference.switched() {
             // PRV-07: 切り替えた直後は、local の DB が空か古いことがある。
             let key = input.key.clone();
@@ -893,13 +902,6 @@ impl Server {
                     self.0.inference.reason(),
                     input.key
                 ),
-            );
-        }
-        if let Some(error) = touch_error {
-            tracing::warn!(%error, "最終アクセス時刻を更新できません");
-            result.warnings.insert(
-                0,
-                "TouchKey failed: サーバーログを確認してください".to_owned(),
             );
         }
         to_value(result)

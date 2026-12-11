@@ -509,7 +509,7 @@
       "task_id": "TASK-005",
       "title": "切り替えの警告を warnings の先頭に置く",
       "priority": 91,
-      "status": "pending",
+      "status": "completed",
       "design_id": "DES-004",
       "depends_on": [
         "TASK-004"

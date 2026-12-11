@@ -935,3 +935,133 @@ async fn starting_with_local_opens_the_local_db_with_the_local_dim_and_keeps_the
     assert_eq!(recorded("model"), config.local.model);
     assert_eq!(recorded("dim"), "3", "local.dim で開いた DB に記録する");
 }
+
+/// 推論窓口 `inference` で server を立て、KEY `k` に文書を 1 件登録した後、最終アクセス時刻の更新
+/// （`store::touch`）を失敗させるトリガーを別の接続で DB に作ってから、query の `warnings` を返す。
+/// DB は一時のディレクトリに置く（`server.db_path` と `local.db_path` の両方を向ける）。
+async fn query_warnings_with_failing_touch(mut cfg: Config, inference: Inference) -> Vec<String> {
+    let workspace = Workspace::new();
+    cfg.server.db_path = workspace
+        .0
+        .join("docdb.sqlite")
+        .to_string_lossy()
+        .into_owned();
+    cfg.local.db_path = workspace
+        .0
+        .join("docdb.local.sqlite")
+        .to_string_lossy()
+        .into_owned();
+    let db_path = inference.provider().db_path(&cfg).to_owned();
+    let server = Server::with_inference(cfg, inference).unwrap();
+    let (mcp_url, mcp_task) = bind(router(server, StreamableHttpServerConfig::default())).await;
+    let mut mcp = Mcp {
+        client: Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(8))
+            .build()
+            .unwrap(),
+        url: mcp_url.join("mcp").unwrap(),
+        id: 0,
+        session: None,
+    };
+    let response = mcp
+        .post("initialize", json!({"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"test","version":"1"}}))
+        .await;
+    mcp.session = response
+        .headers()
+        .get("Mcp-Session-Id")
+        .map(|header| header.to_str().unwrap().to_owned());
+    mcp_body(response).await;
+    mcp.post("notifications/initialized", Value::Null).await;
+    mcp.tool(
+        "upsert_documents",
+        json!({"key": "k", "series": "main", "documents": [{"path": "a.md", "content": "# A\nneedle"}]}),
+    )
+    .await;
+    // 本番のコードを変えずに、最終アクセス時刻の更新だけを失敗させる。
+    Connection::open(&db_path)
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER fail_touch BEFORE UPDATE OF last_accessed_at ON keys
+             BEGIN SELECT RAISE(ABORT, 'touch is disabled by the test'); END;",
+        )
+        .unwrap();
+    let result = mcp
+        .tool(
+            "query",
+            json!({"key": "k", "series": "main", "query": "needle"}),
+        )
+        .await;
+    mcp_task.abort();
+    serde_json::from_value(result["warnings"].clone())
+        .unwrap_or_else(|error| panic!("warnings を読めない: {error} {result}"))
+}
+
+/// PRV-07（主）（DES-004 §6.6・M-9）: auto で OpenAI の動作テストに不合格になり local へ切り替えて起動したとき、
+/// 最終アクセス時刻の更新に失敗しても、`warnings` の先頭は切り替えの警告
+/// （`provider switched to local at startup (<原因>); last sync of key <KEY>: <時刻>`）である。
+/// `TouchKey failed` の警告は消えずに、その次に並ぶ。
+/// 検出できる破り方: 切り替えの警告を入れた後に別の警告を先頭へ入れる（`TouchKey failed` が先頭を取る）、
+/// 更新の失敗で切り替えの警告か `TouchKey failed` を落とす、警告の文言から原因・KEY・最終の同期の時刻を落とす。
+#[tokio::test]
+async fn switched_startup_puts_the_switch_warning_first_even_when_touch_fails() {
+    let seen: Seen = Arc::default();
+    let (local_url, local_task) = local_stub([1.0, 0.0, 0.0], None, seen).await;
+    let (openai_url, openai_task) = openai_stub(false).await;
+    let mut cfg = base_config();
+    point_local_at(&mut cfg, &local_url);
+    cfg.provider.select = Select::Auto;
+    // auto・キーあり・OpenAI が不合格 → local へ切り替える（本物の OpenAI と環境変数の API キーは使わない）。
+    let selection = network::select_with(&cfg, Some("test-credential".to_owned()), openai_url)
+        .await
+        .unwrap_or_else(|error| panic!("local へ切り替えて起動できない: {error:#}"));
+    openai_task.abort();
+    assert!(selection.inference.switched());
+    let warnings = query_warnings_with_failing_touch(cfg, selection.inference).await;
+    local_task.abort();
+    let first = warnings.first().map(String::as_str).unwrap_or_default();
+    assert!(
+        first.starts_with("provider switched to local at startup (probe_failed: "),
+        "{warnings:?}"
+    );
+    assert!(first.contains("HTTP 401"), "原因を含む: {warnings:?}");
+    assert!(first.contains("; last sync of key k: "), "{warnings:?}");
+    assert!(
+        !first.ends_with(": never") && !first.contains("unknown"),
+        "登録した KEY の最終の同期の時刻: {warnings:?}"
+    );
+    assert_eq!(
+        warnings.get(1).map(String::as_str),
+        Some("TouchKey failed: サーバーログを確認してください"),
+        "{warnings:?}"
+    );
+}
+
+/// PRV-07（DES-004 §6.6・M-9）: 切り替えていない起動（local の明示）では、最終アクセス時刻の更新に失敗しても、
+/// 切り替えの警告は `warnings` に無く、`TouchKey failed` が従来どおり先頭に来る。
+/// 検出できる破り方: 切り替えの有無によらず警告を付ける、切り替えていないときの警告の順序を変える。
+#[tokio::test]
+async fn non_switched_startup_has_no_switch_warning() {
+    let seen: Seen = Arc::default();
+    let (local_url, local_task) = local_stub([1.0, 0.0, 0.0], None, seen).await;
+    let mut cfg = base_config();
+    point_local_at(&mut cfg, &local_url);
+    cfg.provider.select = Select::Local;
+    let selection = network::select_with(&cfg, None, Url::parse("http://127.0.0.1:9/").unwrap())
+        .await
+        .unwrap_or_else(|error| panic!("local で起動できない: {error:#}"));
+    assert!(!selection.inference.switched());
+    let warnings = query_warnings_with_failing_touch(cfg, selection.inference).await;
+    local_task.abort();
+    assert!(
+        warnings
+            .iter()
+            .all(|warning| !warning.starts_with("provider switched to local at startup")),
+        "{warnings:?}"
+    );
+    assert_eq!(
+        warnings.first().map(String::as_str),
+        Some("TouchKey failed: サーバーログを確認してください"),
+        "{warnings:?}"
+    );
+}
