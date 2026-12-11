@@ -144,4 +144,48 @@ rc=$?
 [[ $rc -eq 0 && $out == *"何もしません"* ]]
 check "stop: 未登録で、動いている doc-db もなければ、何もしない" $?
 
+# ---- 起動の待ち時間（DES-004 §4.1・§6.3・M-16）。doc-db は動作テストとモデルの識別子の照合の後に待受を始める。
+# 14. 待ち時間は、動作テストの最長（auto で OpenAI が不合格の後に local が続く場合: 2 ×（3t + 3）秒）より長い。
+#     設定に行が無い古い版（偽の doc-db は provider.probe_timeout_seconds を出さない）は、既定の t = 10（最長 66 秒）で決める。
+limit="$(bash -c 'source "$1"; listen_timeout_seconds' _ "$SCRIPT" 2>&1)"
+[[ $limit =~ ^[0-9]+$ && $limit -gt 66 ]]
+check "待ち時間（${limit} 秒）が、既定の動作テストの最長（66 秒）より長い" $?
+mkdir -p "$TMP/bin-probe"
+cat >"$TMP/bin-probe/doc-db" <<'EOF'
+#!/usr/bin/env bash
+case "${1:-}" in
+--show-config) printf 'server.port:     59995\nprovider.probe_timeout_seconds: 20\n' ;;
+--version) echo "0.0.0-test" ;;
+esac
+EOF
+chmod +x "$TMP/bin-probe/doc-db"
+limit="$(DOCDB_BIN="$TMP/bin-probe/doc-db" bash -c 'source "$1"; listen_timeout_seconds' _ "$SCRIPT" 2>&1)"
+[[ $limit =~ ^[0-9]+$ && $limit -gt 126 ]]
+check "待ち時間（${limit} 秒）が、設定の制限時間 20 秒での動作テストの最長（126 秒）より長い" $?
+
+# 15. server-start: 待受の開始が旧の上限（10 秒）より遅れても、待ち続けて成功を報告する。
+#     偽の launchctl（print は未登録、bootstrap は 11 秒後に loopback で待受を始める）を PATH の先頭に置く。実機の launchctl は呼ばない。
+mkdir -p "$TMP/fakebin"
+cat >"$TMP/fakebin/launchctl" <<EOF
+#!/usr/bin/env bash
+case "\${1:-}" in
+print) exit 1 ;;
+bootstrap)
+	(sleep 11; exec python3 -m http.server 59995 --bind 127.0.0.1) >/dev/null 2>&1 &
+	echo \$! >"$TMP/delayed.pid"
+	;;
+*) exit 1 ;;
+esac
+EOF
+chmod +x "$TMP/fakebin/launchctl"
+started_at=$SECONDS
+out="$(PATH="$TMP/fakebin:$PATH" DOCDB_BIN="$TMP/bin-probe/doc-db" DOCDB_LAUNCH_PLIST="$TMP/one/com.example.doc-db.plist" bash "$SCRIPT" start 2>&1)"
+rc=$?
+elapsed=$((SECONDS - started_at))
+LISTENER_PID="$(cat "$TMP/delayed.pid" 2>/dev/null || true)"
+[[ $rc -eq 0 && $out == *"待受の開始を待っています"* && $out == *"OK: ポート 59995 で待受中です"* && $elapsed -ge 10 ]]
+check "server-start: 待受の開始が 10 秒より遅れても成功を報告する（${elapsed} 秒）" $?
+[[ -z $LISTENER_PID ]] || { kill "$LISTENER_PID" 2>/dev/null; wait "$LISTENER_PID" 2>/dev/null; }
+LISTENER_PID=""
+
 exit $FAILED

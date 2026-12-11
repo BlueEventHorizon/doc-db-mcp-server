@@ -583,7 +583,7 @@
       "task_id": "TASK-020",
       "title": "待受の開始を、provider の決定とモデルの識別子の照合の後にし、起動を待つ側の待ち時間を合わせる",
       "priority": 88,
-      "status": "pending",
+      "status": "completed",
       "design_id": "DES-004",
       "depends_on": [
         "TASK-006"

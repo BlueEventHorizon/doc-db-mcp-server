@@ -85,6 +85,11 @@ async fn run_with(arguments: &[String]) -> Result<()> {
         println!("server.port:     {}", cfg.server.port);
         // INS-402: 動作テストも接続もしない。設定された決め方と、provider ごとの値を表示する。
         println!("provider.select: {}", cfg.provider.select.as_str());
+        // scripts/doc_db_server.sh が、起動の待ち時間（動作テストの最長より長く）をこの値から決める。
+        println!(
+            "provider.probe_timeout_seconds: {}",
+            cfg.provider.probe_timeout_seconds
+        );
         println!(
             "openai.model:    {} ({} dim)",
             cfg.embedding.model, cfg.embedding.dim
@@ -104,16 +109,21 @@ async fn run_with(arguments: &[String]) -> Result<()> {
     }
 
     configure_logging(&cfg.log)?;
-    // local_path を持つサーバーを利用者のネットワークへ公開しない。
     let addr = (Ipv4Addr::LOCALHOST, cfg.server.port);
+    let interval = Duration::from_secs(cfg.trash.interval_seconds);
+    let server = server::Server::start(cfg).await?;
+    server.sweep(false).await;
+    // 待受は、provider の決定・動作テスト・DB を開く・モデルの識別子の照合（Server::start）が通り、
+    // 期限切れの削除予約を回収した（GC-03）後に始める（APP-004 PRV-02・EMB-404・PRV-06、DES-004 §4.1・§5.2 M-16 の
+    // 事前条件「M-6 が通った」）。照合に失敗して中止する起動では、ポートを一度も待受にしない。
+    // signal の登録も待受の直前にする。動作テストは最長で数十秒かかる（DES-004 §6.3）ので、その間の
+    // SIGINT / SIGTERM は既定の動作（終了）のままにし、起動の途中で止められるようにする。
+    // local_path を持つサーバーを利用者のネットワークへ公開しない。
     let listener = TcpListener::bind(addr)
         .await
         .context("MCP の待受を開始できません")?;
-    let interval = Duration::from_secs(cfg.trash.interval_seconds);
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut terminate = signal(SignalKind::terminate())?;
-    let server = server::Server::start(cfg).await?;
-    server.sweep(false).await;
 
     let transport = StreamableHttpServerConfig::default()
         .enforce_origin_validation()

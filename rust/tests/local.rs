@@ -1872,6 +1872,8 @@ async fn version_help_and_show_config_neither_need_config_nor_connect() {
     let home_text = home.to_str().unwrap();
     for expected in [
         "provider.select: auto".to_owned(),
+        // scripts/doc_db_server.sh が起動の待ち時間を決めるために読む行（DES-004 §6.3）。
+        "provider.probe_timeout_seconds: 10".to_owned(),
         format!("server.db_path:  {home_text}/.doc-db/docdb.sqlite"),
         format!("local.db_path:   {home_text}/.doc-db/local.sqlite"),
         "openai.model:    text-embedding-3-large (3072 dim)".to_owned(),
@@ -1895,6 +1897,122 @@ async fn version_help_and_show_config_neither_need_config_nor_connect() {
         0,
         "プロキシ経由で接続した（OpenAI への動作テストなど）"
     );
+}
+
+/// `startup_that_fails_the_identity_check_never_listens` の子プロセス側。単独で実行したときは何もしない。
+/// 起動の本体（`run_with`）を動かし、それが終わるまでの間、設定のポートへの接続を繰り返し試みる。
+#[tokio::test(flavor = "multi_thread")]
+async fn child_identity_mismatch() {
+    let Some(case) = child_case() else {
+        return;
+    };
+    assert_eq!(case, "identity_mismatch");
+    let port: u16 = std::env::var("DOCDB_STARTUP_PORT")
+        .unwrap()
+        .parse()
+        .unwrap();
+    let server = tokio::spawn(async { crate::run_with(&[]).await });
+    let mut attempts = 0_usize;
+    let mut connected = 0_usize;
+    while !server.is_finished() {
+        attempts += 1;
+        if tokio::net::TcpStream::connect(("127.0.0.1", port))
+            .await
+            .is_ok()
+        {
+            connected += 1;
+        }
+        sleep(Duration::from_millis(1)).await;
+    }
+    let error = server
+        .await
+        .unwrap()
+        .expect_err("モデルの識別子が記録と食い違うのに起動できてしまった");
+    let message = format!("{error:#}");
+    assert!(
+        message.contains("model: 記録=") && message.contains("DB を作り直す"),
+        "照合の失敗ではない理由で起動が終わった: {message}"
+    );
+    assert!(attempts > 0, "接続を一度も試みていない");
+    assert_eq!(
+        connected, 0,
+        "照合に失敗した起動で、ポート {port} が待受になった（{attempts} 回のうち {connected} 回接続できた）"
+    );
+    println!("CHILD-OK");
+}
+
+/// PRV-02（主）・EMB-404・PRV-06（DES-004 §2 S1・§4.1・§5.2 M-16 の事前条件「M-6 が通った」）: 待受は、provider の
+/// 決定・動作テスト・モデルの識別子の照合（`Server::start`）が通った後に始める。識別子が DB の記録と食い違って
+/// 起動を中止するときは、設定の `server.port` を一度も待受にしない。
+/// 子プロセスで、HOME を一時のディレクトリに向けて起動の本体（`run_with`）を動かす（利用者の `~/.doc-db` を読まない・
+/// 書かない。API キーは渡さない。ローカル推論サーバーは loopback の stub）。DB は、先に同じ stub と既定の
+/// `local.model` で起動して識別子を記録しておき、子プロセスには `local.model` を変えた設定を渡す。stub は動作テストへの
+/// 応答を 300 ミリ秒遅らせ、待受を先に始める実装なら、その間にポートへ確実に接続できるようにする。
+/// 検出できる破り方: `TcpListener::bind` を `Server::start` の前に戻す（照合の前に待受が始まり、子プロセスの接続が成功する）。
+#[tokio::test(flavor = "multi_thread")]
+async fn startup_that_fails_the_identity_check_never_listens() {
+    let workspace = Workspace::new();
+    let home = std::env::current_dir()
+        .unwrap()
+        .join(&workspace.0)
+        .join("home");
+    fs::create_dir_all(home.join(".doc-db")).unwrap();
+    let stub = Router::new().route(
+        "/v1/embeddings",
+        post(|body: Bytes| async move {
+            sleep(Duration::from_millis(300)).await;
+            let body: Value = serde_json::from_slice(&body).unwrap();
+            let count = body["input"].as_array().unwrap().len();
+            let data: Vec<_> = (0..count)
+                .map(|index| json!({"index": index, "embedding": [1, 0, 0]}))
+                .collect();
+            json!({"data": data}).to_string()
+        }),
+    );
+    let (stub_url, stub_task) = bind(stub).await;
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let stub_base = stub_url.as_str().trim_end_matches('/');
+    let yaml = |model: &str| {
+        format!(
+            "{}\nprovider:\n  select: local\nlocal:\n  base_url: \"{stub_base}\"\n  rerank_base_url: \"{stub_base}\"\n  model: \"{model}\"\n  dim: 3\n  db_path: \"~/.doc-db/docdb.local.sqlite\"\n",
+            LEGACY_YAML.replace("port: 58080", &format!("port: {port}"))
+        )
+    };
+
+    // 既定のモデルで起動して、DB に識別子を記録する。
+    let recorded = Config::parse(yaml("cl-nagoya/ruri-v3-310m").as_bytes(), &home).unwrap();
+    drop(
+        Server::start(recorded)
+            .await
+            .unwrap_or_else(|error| panic!("記録のための起動ができない: {error:#}")),
+    );
+    assert_eq!(
+        identity_rows(&home.join(".doc-db/docdb.local.sqlite"))
+            .into_iter()
+            .find(|(name, _)| name == "model")
+            .map(|(_, value)| value)
+            .as_deref(),
+        Some("cl-nagoya/ruri-v3-310m")
+    );
+
+    // 子プロセスには、モデルを変えた設定を渡す（識別子の照合 M-6 に失敗する）。
+    fs::write(home.join(".doc-db/doc-db.yaml"), yaml("other/model")).unwrap();
+    let set = vec![
+        ("HOME", home.to_str().unwrap().to_owned()),
+        ("DOCDB_STARTUP_PORT", port.to_string()),
+    ];
+    child(
+        "tests::local::child_identity_mismatch",
+        "identity_mismatch",
+        set,
+        NO_PROXY_OR_API_KEY_VARS,
+    )
+    .await;
+    stub_task.abort();
 }
 
 /// `local_inference_requests_bypass_environment_proxies` の子プロセス側。単独で実行したときは何もしない。
