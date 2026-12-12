@@ -3,6 +3,8 @@
 
 このリポジトリ自身の Markdown 文書をコーパスにして、日本語の長文・短い語・特殊な語を含む文章・英語の
 質問（scripts/eval/queries.json）で、引き当てるべき文書が候補に含まれるか（文書再現率）を測る。
+コーパスは、固定したコミット（CORPUS_COMMIT）の文書を git から一時ディレクトリへ取り出したもので、作業ツリーの
+文書は読まない（いつ測っても同じ文書が相手になり、基準値と比べられる）。リポジトリの完全な履歴が要る。
 
 使い方:
     make build && make eval                       # provider openai（既定）
@@ -28,6 +30,7 @@ from __future__ import annotations
 import argparse
 import glob
 import importlib.util
+import io
 import json
 import os
 import re
@@ -35,6 +38,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 from pathlib import Path
@@ -45,8 +49,12 @@ CLIENT_PATH = (
     ROOT / ".claude" / "skills" / "query-doc-db" / "scripts" / "docdb_client.py"
 )
 
-# コーパス: このリポジトリの公開 Markdown。履歴だけの CHANGELOG と、重複する旧 SKILL（mcp版）、
-# 作業用ディレクトリは含めない。
+# コーパス: このリポジトリの公開 Markdown を、固定したコミットから取り出したもの（作業ツリーの文書は読まない）。
+# 作業ツリーの文書は変更とともに増減するので、それを相手に測ると、実装の変化とコーパスの変化を区別できず、
+# 基準値（BASELINE.md・APP-004 QLT-401）と比べられない。評価セット（queries.json）を変えるときだけ、この値を
+# 更新し、基準値を測り直す。1b20e33 は APP-004 QLT-401 の local の値を測ったコミット（29 文書）。
+CORPUS_COMMIT = "1b20e333ed18c9ea9aeaf607bf77d99faeb0189a"
+# 履歴だけの CHANGELOG と、重複する旧 SKILL（mcp版）、作業用ディレクトリは含めない。
 CORPUS_GLOBS = [
     "README.md",
     "CLAUDE.md",
@@ -94,11 +102,34 @@ def load_client_module():
     return module
 
 
-def corpus() -> list[str]:
+def extract_corpus(dest: Path, commit: str | None = None) -> Path:
+    """このリポジトリの git から commit（省略時は CORPUS_COMMIT）の木を dest に取り出し、dest を返す（失敗は RuntimeError）。"""
+    commit = commit or CORPUS_COMMIT
+    result = subprocess.run(
+        ["git", "-C", str(ROOT), "archive", "--format=tar", commit],
+        capture_output=True,
+    )
+    if result.returncode != 0:
+        detail = result.stderr.decode("utf-8", errors="replace").strip()
+        raise RuntimeError(
+            f"コーパスのコミット {commit} を git から取り出せません（{detail}）。"
+            "このリポジトリの完全な履歴（shallow clone でない）が要ります"
+        )
+    dest.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(fileobj=io.BytesIO(result.stdout)) as archive:
+        try:
+            archive.extractall(dest, filter="data")
+        except TypeError:  # filter を持たない古い Python 3.9（自分のリポジトリの archive なので中身は信頼できる）
+            archive.extractall(dest)
+    return dest
+
+
+def corpus(root: Path) -> list[str]:
+    """root（固定したコミットを取り出したディレクトリ）の下のコーパスの文書の相対パスを返す。"""
     found: set[str] = set()
     for pattern in CORPUS_GLOBS:
-        for path in glob.glob(str(ROOT / pattern), recursive=True):
-            rel = "/" + os.path.relpath(path, ROOT).replace(os.sep, "/")
+        for path in glob.glob(str(root / pattern), recursive=True):
+            rel = "/" + os.path.relpath(path, root).replace(os.sep, "/")
             if any(part in rel + "/" for part in CORPUS_EXCLUDE_PARTS):
                 continue
             if rel.endswith(("/CHANGELOG.md", "/test_traceability.md")):
@@ -291,8 +322,8 @@ def start_server(
     )
 
 
-def register_corpus(client, files: list[str]) -> None:
-    documents = [{"path": rel, "local_path": str(ROOT / rel)} for rel in files]
+def register_corpus(client, files: list[str], root: Path) -> None:
+    documents = [{"path": rel, "local_path": str(root / rel)} for rel in files]
     job = client.call(
         "sync_documents", {"key": KEY, "series": SERIES, "documents": documents}
     )
@@ -524,13 +555,6 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
-    files = corpus()
-    missing_truth = sorted({p for q in queries for p in q["truth"] if p not in files})
-    if missing_truth:
-        print(
-            f"ERROR: 正解の文書がコーパスにありません: {missing_truth}", file=sys.stderr
-        )
-        return 2
 
     # MCP のクライアントの読み込みと一時の環境（M-21）を作れないときも、終了コード 2。
     try:
@@ -541,6 +565,18 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     proc = None
     try:
+        # コーパスは固定したコミットから一時の HOME の下へ取り出す（作業ツリーの文書は読まない）
+        corpus_root = extract_corpus(home / "corpus")
+        files = corpus(corpus_root)
+        missing_truth = sorted(
+            {p for q in queries for p in q["truth"] if p not in files}
+        )
+        if missing_truth:
+            print(
+                f"ERROR: 正解の文書がコーパス（commit {CORPUS_COMMIT[:7]}）にありません: {missing_truth}",
+                file=sys.stderr,
+            )
+            return 2
         port = free_port()
         config = write_config(home, port, args.provider)
         wait = startup_wait_seconds(
@@ -563,7 +599,7 @@ def main(argv: list[str] | None = None) -> int:
             f"コーパス {len(files)} 文書を登録します（doc-db {version}、provider {args.provider}）…",
             file=sys.stderr,
         )
-        register_corpus(client, files)
+        register_corpus(client, files, corpus_root)
         rows = run_queries(client, queries, args.top_n)
     except Exception as error:  # noqa: BLE001 — 評価を実行できなかった理由を、そのまま知らせる
         print(f"ERROR: {error}", file=sys.stderr)
@@ -585,7 +621,7 @@ def main(argv: list[str] | None = None) -> int:
     meta = [
         f"- バイナリ: doc-db {version}",
         f"- provider: {args.provider}",
-        f"- コーパス: {len(files)} 文書、質問: {len(queries)} 件、top_n: {args.top_n}",
+        f"- コーパス: commit {CORPUS_COMMIT[:7]} の {len(files)} 文書、質問: {len(queries)} 件、top_n: {args.top_n}",
     ]
     if args.label:
         meta.insert(0, f"- 対象: {args.label}")

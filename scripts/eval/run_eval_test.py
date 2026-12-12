@@ -17,12 +17,14 @@ MCP の initialize・sync_documents・get_sync_status・query に答え、自分
 - 終了コード 0（合格）・1（基準を下回る）・2（実行できない）の取り違え（M-20）。質問のファイルを読めない・中身の形が
   崩れている（truth の欠け・質問の無い種類・空の queries 等）・結果を書けないときに、未捕捉の例外（Python の
   終了コード 1）で終わる
+- コーパスを、固定したコミット（CORPUS_COMMIT）ではなく作業ツリーの文書から集める／取り出せないのに続ける
 - Makefile の eval が `--provider $(EVAL_PROVIDER)` を渡さない・基準値の EVAL_ARGS を落とす、help に API キーを
   必須とする記述が残る（QLT-403）
 """
 
 import ast
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -94,6 +96,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply({{"jsonrpc": "2.0", "id": request["id"], "result": {{"serverInfo": {{"name": "doc-db"}}}}}})
         name = request["params"]["name"]
         if name == "sync_documents":
+            # 登録を頼まれた文書（path・local_path・中身の SHA-256）を、別のファイルに記録する
+            import hashlib
+            documents = request["params"]["arguments"]["documents"]
+            with open(RECORD + ".sync", "w", encoding="utf-8") as f:
+                json.dump([
+                    {{"path": d["path"], "local_path": d["local_path"],
+                      "sha256": hashlib.sha256(Path(d["local_path"]).read_bytes()).hexdigest()}}
+                    for d in documents
+                ], f)
             result = {{"job_id": "job-1"}}
         elif name == "get_sync_status":
             result = {{"status": "done", "errors": [], "document_errors": []}}
@@ -564,6 +575,112 @@ class RunTest(unittest.TestCase):
         )
         self.assertEqual(code, 2, err)
         self.assertIn("結果を書けません", err)
+
+    # コーパスは固定したコミットから取り出す。作業ツリーの文書を読むと、文書の増減で値が動き、基準値と比べられない
+    def test_corpus_comes_from_the_fixed_commit_not_the_working_tree(self):
+        code, out, err = self.h.run(
+            self.args(self.h.binary("ok"), "--provider", "local"), base_environ()
+        )
+        self.assertEqual(code, 0, err)
+        synced = json.loads(
+            Path(str(self.h.record) + ".sync").read_text(encoding="utf-8")
+        )
+        paths = {d["path"] for d in synced}
+        # 固定したコミット（1b20e33）の文書の数。作業ツリーでは、この後に足した文書で増えている
+        self.assertEqual(len(paths), 29, sorted(paths))
+        # そのコミットより後に足した文書は入らない
+        self.assertNotIn(
+            "docs/specs/local-embedding/design/DES-004_local_inference_design.md",
+            paths,
+        )
+        self.assertTrue(
+            (
+                ROOT
+                / "docs/specs/local-embedding/design/DES-004_local_inference_design.md"
+            ).exists()
+        )
+        # 読ませるのは一時の HOME の下に取り出したもので、作業ツリーのファイルではない
+        for document in synced:
+            self.assertFalse(
+                Path(document["local_path"]).is_relative_to(ROOT),
+                document["local_path"],
+            )
+        # 中身は、全文書がそのコミットの版と一致する（作業ツリーと中身が違う文書を含むことも確かめ、
+        # 一覧だけコミットから取り中身を作業ツリーから読む誤りを検出できるようにする）
+        differs_from_working_tree = []
+        for document in synced:
+            committed = subprocess.run(
+                [
+                    "git",
+                    "-C",
+                    str(ROOT),
+                    "show",
+                    f"{run_eval.CORPUS_COMMIT}:{document['path']}",
+                ],
+                capture_output=True,
+                check=True,
+            ).stdout
+            self.assertEqual(
+                document["sha256"],
+                hashlib.sha256(committed).hexdigest(),
+                document["path"],
+            )
+            working = ROOT / document["path"]
+            if not working.exists() or working.read_bytes() != committed:
+                differs_from_working_tree.append(document["path"])
+        self.assertTrue(differs_from_working_tree)
+        # 取り出したコーパスは、評価の後に一時の環境ごと消える（--keep-tmp を付けていない。M-20）
+        for document in synced:
+            self.assertFalse(
+                Path(document["local_path"]).exists(), document["local_path"]
+            )
+        self.assertIn(f"commit {run_eval.CORPUS_COMMIT[:7]} の 29 文書", out)
+
+    # (e) 終了コード 2（実行できない）: 固定したコミットを取り出せない（shallow clone 等）。doc-db を起動しない
+    def run_recording_tmp(self, args: list) -> tuple:
+        """main を呼び、作られた一時の HOME のパスも返す。(終了コード, 標準エラー, 一時の HOME の並び)。"""
+        made = []
+        real_mkdtemp = tempfile.mkdtemp
+
+        def recording_mkdtemp(*a, **k):
+            path = real_mkdtemp(*a, **k)
+            made.append(Path(path))
+            return path
+
+        with mock.patch.object(run_eval.tempfile, "mkdtemp", recording_mkdtemp):
+            code, _, err = self.h.run(args, base_environ())
+        return code, err, made
+
+    def test_exit_code_2_when_the_corpus_commit_cannot_be_extracted(self):
+        with mock.patch.object(run_eval, "CORPUS_COMMIT", "0" * 40):
+            code, err, made = self.run_recording_tmp(
+                self.args(self.h.binary("ok"), "--provider", "local")
+            )
+        self.assertEqual(code, 2, err)
+        self.assertIn("取り出せません", err)
+        self.assertEqual(self.h.records(), [])
+        # 失敗の経路でも、一時の HOME（取り出しの途中のものを含む）は消える（M-20）
+        self.assertTrue(made)
+        for path in made:
+            self.assertFalse(path.exists(), path)
+
+    # (e) 終了コード 2: 正解の文書が、固定したコミットのコーパスに無い。doc-db を起動せず、一時の HOME は消える
+    def test_exit_code_2_when_a_truth_is_not_in_the_fixed_corpus(self):
+        spec = json.loads(json.dumps(QUERIES))
+        # この feature で足した文書（固定したコミットには無い。作業ツリーにはある）
+        spec["queries"][0]["truth"] = [
+            "docs/specs/local-embedding/design/DES-004_local_inference_design.md"
+        ]
+        self.h.queries.write_text(json.dumps(spec), encoding="utf-8")
+        code, err, made = self.run_recording_tmp(
+            self.args(self.h.binary("ok"), "--provider", "local")
+        )
+        self.assertEqual(code, 2, err)
+        self.assertIn("正解の文書がコーパス", err)
+        self.assertEqual(self.h.records(), [])
+        self.assertTrue(made)
+        for path in made:
+            self.assertFalse(path.exists(), path)
 
     def test_unknown_provider_is_rejected(self):
         with contextlib.redirect_stderr(io.StringIO()):
