@@ -1,0 +1,150 @@
+# 引き継ぎ: local-embedding（Embedding と Rerank をローカル推論サーバーへ移す）
+
+次にこの作業を続ける AI への引き継ぎの入口。2026-12-12 時点。前の環境（64GB の Mac）では、もう動かせない。
+
+> このファイルと `handoff/` は作業の引き継ぎのための一時の資料である。main へ merge する前に削除する（§7）。
+
+## 1. 目的と決定済みの事項
+
+- **背景**: doc-db の Embedding と Rerank は OpenAI API を使っていたが、その API キーの支払い元が近く使えなくなる。利用者の要求は「セキュアで高品質」
+- **方針（決定済み）**: ローカルで動く Hugging Face Text Embeddings Inference（TEI 1.10.0、以下「ローカル推論サーバー」）を使う。OpenAI の経路も残す
+  - Embedding: `cl-nagoya/ruri-v3-310m`、revision `18b60fb8c2b9df296fb4212bb7d23ef94e579cd3`、768 次元、接頭辞は検索の文 `検索クエリ: `・文書 `検索文書: `
+  - Rerank: `cl-nagoya/ruri-v3-reranker-310m`、revision `bb46934ee9ed09f850b9fcff17501b3ef7ddb2b3`
+  - OpenAI 側の Rerank は gpt-4o-mini のまま
+  - `provider.select` は `openai` / `local` / `auto`
+- **進め方**: forge の差分開発（feature `local-embedding`、branch `feature/local-embedding`）。start-implement → 利用者の測定 → `/forge:merge-specs` → リリース
+- 現在の版: `VERSION` を見る（この時点は 0.5.3。リリースは Breaking のため minor の bump の予定）
+
+## 2. 読む文書（正本）
+
+| 文書                                                                                          | 内容                                                                                |
+| --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| [CLAUDE.md](CLAUDE.md)                                                                        | プロジェクトの規則・リリースの段階（フェーズ 0〜6）                                 |
+| [APP-004 要件定義書](docs/specs/local-embedding/requirements/APP-004_local_embedding_spec.md) | この feature の要件。未決は TBD-401・TBD-403（末尾の表）                            |
+| [DES-004 設計書](docs/specs/local-embedding/design/DES-004_local_inference_design.md)         | 設計。§6.9（準備・動作環境・指紋）、§6.10（評価）、§5 の契約 M-01〜M-21             |
+| [GLS-001 用語集](docs/specs/local-embedding/glossary/GLS-001_local_embedding_glossary.md)     | `[用語]` の定義。日常の意味で読まない                                               |
+| [計画書](docs/specs/local-embedding/plan/local-embedding_plan.json)                           | タスクの状態。**状態は forge の script でだけ変える**（手で編集しない）             |
+| [実装戦略書](docs/specs/local-embedding/plan/local-embedding_strategy.md)                     | フェーズ分割・リスク                                                                |
+| 既存の仕様: [APP-001](docs/specs/base/requirements/) / [DES-001](docs/specs/base/design/)     | merge-specs で APP-004・DES-004 を反映する先                                        |
+| [scripts/eval/BASELINE.md](scripts/eval/BASELINE.md)                                          | 評価の基準値。「コーパスの固定」節が現在の基準値（固定したコミット `1b20e33`）      |
+| [scripts/local/](scripts/local/)                                                              | `provision_models.py`（取得と照合）・`check_local_env.py`・`measure_fingerprint.py` |
+| [handoff/local-embedding/measure/PROCEDURE.md](handoff/local-embedding/measure/PROCEDURE.md)  | TASK-014 の測定の手順（(a)〜(d)、§5 のまとめ方）                                    |
+| [handoff/local-embedding/verify/PROCEDURE.md](handoff/local-embedding/verify/PROCEDURE.md)    | TASK-008 の実物での確認の手順（完了済み。再実行するときに使う）                     |
+
+## 3. 進み具合
+
+計画書のタスク（2026-12-12 時点）:
+
+| タスク             | 状態            | 内容                                                                       |
+| ------------------ | --------------- | -------------------------------------------------------------------------- |
+| TASK-001〜013, 020 | completed       | 実装・テスト・準備の script・評価の `--provider`・実物での確認（TASK-008） |
+| **TASK-014**       | **in_progress** | 利用者の測定をまとめ、TBD-401・TBD-403 を確定する（§4）                    |
+| TASK-015           | pending         | Formula の test を stub に置き換え、caveats を直す                         |
+| TASK-016           | pending         | README と常駐の案内、設定のサンプルのコメント                              |
+| TASK-017           | pending         | CLAUDE.md・AI_INTEGRATION_GUIDE・同梱 SKILL の OpenAI 前提の記述           |
+| TASK-018           | pending         | CHANGELOG の `[Unreleased]`                                                |
+| TASK-019           | pending         | リリースの前の条件をそろえて確かめる                                       |
+
+最後のコミット: `fix(eval): 評価のコーパスを作業ツリーではなく固定したコミット（1b20e33）から取り出す`（`git log` で確かめる）。
+
+## 4. TASK-014: 測定の結果と残り
+
+### 4.1 済んだ測定（結果は [handoff/local-embedding/measure/results/](handoff/local-embedding/measure/results/)）
+
+| 手順  | 内容                                    | 結果                                                                                                                                  | 記録                                                                             |
+| ----- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| (a)   | 準備の手順を実際の Hub に対して実行     | 合格。空のディレクトリへ 2 モデルを取得（2.4GB）し、全ファイル一致。再実行で取得し直さない（10 ファイルすべて「一致」）               | `provision-download.log`・`provision-verify.log`・`provision-download-again.log` |
+| (b-1) | local の指紋の揺れ（起動し直して 3 回） | 3 回 × 20 本、1770 組。コサイン類似度の最小値・平均とも 1.000000000000                                                                | `fingerprint.json`・`fingerprint-report.txt`・`fingerprint-measure.log`          |
+| (b-2) | openai の指紋の揺れ                     | **1/3 回**（2026-12-12 12:13 JST）。20 本、190 組で最小値 1.0                                                                         | 同上                                                                             |
+| (d)   | local の検索品質（固定したコーパス）    | 合格。全体 0.97、長文 1.00、短い語 1.00、特殊な語 0.92、英語 0.97、返却チャンク数の平均 22.7（APP-004 QLT-401・QLT-402 の記録と一致） | `eval-local.md` / `.json` / `.log`                                               |
+| (c)   | 搭載メモリの少ない Mac                  | **未実施**（利用者の判断で、行わない可能性が高い）                                                                                    | —                                                                                |
+
+補足:
+
+- `eval-local-1b20e33.*` は固定したコーパスへ直す前に、手作業で `1b20e33` を取り出して測った同じ値（経緯の記録）
+- 作業ツリーの文書（33 件）で測ると全体 0.95 になった。これが評価のコーパスを固定した理由（`scripts/eval/BASELINE.md`「コーパスの固定」）
+- メモリの測定値（64GB の Mac）: Embedding は待機中 17GB、起動の途中のピーク 53〜56GB。Rerank は待機中 2.6GB（APP-004 ENV-401 に記録済み）
+
+### 4.2 残り（この順に行う）
+
+1. **(b-2) openai の 2 回目・3 回目**（前回から 1 時間以上あける。外部へ送るので、実行の前に利用者の承認を得る。送るのは動作テストの決まった文だけ）
+   - API キーは環境変数 `OPENAI_API_DOCDB_KEY`。**AI はキーの値を読まない・表示しない**（script が読む）
+   - キーが既に使えなければ、1 回の記録のまま進めてよいかを利用者に相談する（OpenAI は TBD-403 の主対象ではない。許容差は local の揺れで決まる）
+2. **(c)** を行うかを利用者に確かめる。行わないなら、TBD-401 を「64GB の Mac で確認済み、それ未満は未確認」と要件に記録する案を出して承認を得る
+3. 利用者に聞く: 前の環境で Embedding のローカル推論サーバーが `--max-batch-tokens 8192` 付きで起動されていた理由。メモリを減らす起動の方法（TBD-401 の後半）として要件に書ける可能性がある
+4. まとめを作る: §6 の手順で `summarize.py` を実行し、TBD-401・TBD-403 の値の案を利用者に示して承認を得る
+   - TBD-403 の材料: local は起動し直しても類似度 1.0（揺れ無し）。現在の暫定値は `rust/store.rs` の `FINGERPRINT_MIN_SIMILARITY = 0.999`
+5. 承認された値を反映する: APP-004（TBD-401・TBD-403 を確定し、未決の表から外す）・DES-004 §6.9・`rust/store.rs` の `FINGERPRINT_MIN_SIMILARITY` とそのコメント・`scripts/local/check_local_env.py` の (4)（必要なメモリ）
+6. 境界のテストを足す（Rust と `make test-scripts`）。`cargo test --locked` と `make test-scripts` を通す
+7. `/forge:review` → 最終確認 → `update_plan_status.py --to completed --task TASK-014` → コミット
+
+### 4.3 測定の script を使える状態に戻す
+
+`handoff/local-embedding/` の script は `.temp/` の下に置かれる前提で書かれている（`summarize.py` は自分の 2 つ上をリポジトリのルートとみなし、既定で `.temp/measure-local/results/` を読む）。`.temp/` は git の管理の外なので、使う前に写し戻す。
+
+```bash
+mkdir -p .temp
+cp -R handoff/local-embedding/measure .temp/measure-local
+cp -R handoff/local-embedding/verify .temp/verify-local
+```
+
+- 記録の中の `<REPO>`・`<HOME>` は、前の環境の絶対パスを伏せたもの
+- 取得したモデル（2.4GB）は写していない。新しい環境で必要なら `python3 scripts/local/provision_models.py download "$DIR"`（Hub への通信。利用者の承認を得て実行）
+
+## 5. ローカル推論サーバーの起動（利用者が行う）
+
+**常駐のサービスは利用者が起動・停止する。AI は起動しない。完全なコマンドを示すだけにする。** `$DIR` は `provision_models.py download` の保存先。
+
+```bash
+# Embedding（port 8080）
+HF_HUB_OFFLINE=1 text-embeddings-router \
+  --model-id "$DIR/models--cl-nagoya--ruri-v3-310m/snapshots/18b60fb8c2b9df296fb4212bb7d23ef94e579cd3" \
+  --hostname 127.0.0.1 --port 8080
+
+# Rerank（port 8081）
+HF_HUB_OFFLINE=1 text-embeddings-router \
+  --model-id "$DIR/models--cl-nagoya--ruri-v3-reranker-310m/snapshots/bb46934ee9ed09f850b9fcff17501b3ef7ddb2b3" \
+  --hostname 127.0.0.1 --port 8081
+```
+
+- `--model-id` には取得済みのディレクトリを渡し、Hub を参照させない（PRP-05）
+- 指紋の測定（(b-1)）は、1 回ごとに Embedding を止めて起動し直す
+
+## 6. TASK-014 のまとめ方
+
+```bash
+python3 .temp/measure-local/summarize.py        # 結果を集計し、TBD-401・TBD-403 の材料を出す
+python3 .temp/measure-local/selfcheck_summarize.py   # summarize.py 自身の自己確認（測定ではない）
+python3 scripts/local/measure_fingerprint.py report .temp/measure-local/results/fingerprint.json
+```
+
+詳細は [measure/PROCEDURE.md](handoff/local-embedding/measure/PROCEDURE.md) の §5。
+
+## 7. TASK-014 の後
+
+1. TASK-015〜019 を `/forge:start-implement local-embedding` で順に行う（計画書の依存のとおり。TASK-019 でリリースの前の条件を確かめ、`make eval EVAL_PROVIDER=local` を回す）
+2. `/forge:merge-specs docs/specs/base local-embedding` で APP-004・DES-004 を APP-001・DES-001 へ反映する
+   - あわせて、テスト `config_requires_every_section_except_log_and_trash` を、DES-001 の対応表と一緒に改名する（残件）
+3. 計画書・実装戦略書・`plan/tasks/` を残すか破棄するかを、利用者に確かめる（3 つは一緒に扱う）
+4. **このファイルと `handoff/` を削除する**（main へ入れない）
+5. リリース（CLAUDE.md のフェーズ 0〜6。Breaking のため minor の bump。CHANGELOG の `### Breaking` に移行の手順）
+
+## 8. 利用者との作業の約束（前の環境で確立したもの）
+
+- コミットは事前に承認済み。止まらずに進める。**push・merge・PR・tag は、その都度承認を得る**（ただし引き継ぎに要る push は、要ることを自分から言う）
+- 外部への通信（OpenAI・Hugging Face Hub）は、実行の前に承認を得る。script が外部へ通信するかは、実行の前にソースで確かめる
+- API キーなどの秘密は AI が直接読まない。script に読ませる
+- 本番の `~/.doc-db/` に触れない。一時のファイルは `.temp/` か scratchpad
+- 常駐サービスは利用者が起動する。コマンドは省略せず完全に示す（「前回のもの」で済ませない）。パスなどは自分で探す
+- 各手順の**目的**を説明する。自分で実行できることを利用者に頼まない
+- 正しいと確信できる設計書・要件定義書の修正は進めてよい
+- 起こりえない経路（狭いタイミング窓など）に時間を使わない。稀でも必ず起こるものは直す
+- レビューで「docs/rules/ が無い」だけの所見は、未対応として記録し、聞かずに進む
+- 返答は日本語で簡潔に。問いには最初の 1 文で答える。確かめていないことを確かめたように言わない
+- Python は標準ライブラリだけ（PyYAML などを足さない）。コミットの前に `dprint fmt`。DIF-02 の不変条件のテストを緑に保つ
+
+## 9. forge の操作の要点
+
+- タスクの状態: `update_plan_status.py --plan-path docs/specs/local-embedding/plan/local-embedding_plan.json --to <状態> --task <ID>`（forge の start-implement の scripts）
+- レビュー: `/forge:review`。所見・評価は `body_resolve_findings.py` / `body_resolve_evaluations.py` が返す JSON を読む。次のラウンドが 5 以上になるときは止まって利用者に相談する
+- reviewer・evaluator・executor の完了は通知で待つ（`ScheduleWakeup` で待たない）
