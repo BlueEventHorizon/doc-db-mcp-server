@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-13
+
 ### Breaking
 
 - **推論プロバイダーの既定が `auto` になりました。** 従来の OpenAI インデックスを引き続き使う場合は、`doc-db.yaml` に `provider.select: openai` を設定し、既存の `server.db_path` と API キーを維持してください。`auto` ではキーがないとき、または OpenAI の起動時テストに失敗したときに、ローカル TEI とその別 DB を選びます。
@@ -882,7 +884,8 @@ v0.1.2 後の詳細監査で発見した reference (`reference/doc-db/scripts/*.
 - CJK regex を `[^\x00-\x7F]+` に修正（Go RE2 の `\W` は ASCII 専用のため）
 - bm25_df の DF 計算: `termSet` + `df -= 1` に統一（DF はレコード単位、DES-001 §6.2）
 
-[Unreleased]: https://github.com/BlueEventHorizon/doc-db-mcp-server/compare/v0.5.3...HEAD
+[Unreleased]: https://github.com/BlueEventHorizon/doc-db-mcp-server/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/BlueEventHorizon/doc-db-mcp-server/releases/tag/v0.6.0
 [0.5.3]: https://github.com/BlueEventHorizon/doc-db-mcp-server/releases/tag/v0.5.3
 [0.5.2]: https://github.com/BlueEventHorizon/doc-db-mcp-server/releases/tag/v0.5.2
 [0.5.1]: https://github.com/BlueEventHorizon/doc-db-mcp-server/releases/tag/v0.5.1
