@@ -24,7 +24,7 @@ class DocDb < Formula
   # scripts/verify_version_consistency.sh and scripts/verify_release_tag.sh.
   url "https://github.com/BlueEventHorizon/doc-db-mcp-server.git",
       tag:      "v0.6.0",
-      revision: "0000000000000000000000000000000000000000"
+      revision: "19df5e64d2f375e1c6dd896e2e4eeb3d72014321"
   license "MIT"
 
   # macOS 13 (Ventura) minimum (PRE-03).
