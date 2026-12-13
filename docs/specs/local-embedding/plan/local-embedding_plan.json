@@ -792,7 +792,7 @@
       "task_id": "TASK-015",
       "title": "Formula の test を stub に置き換え、caveats を直す",
       "priority": 60,
-      "status": "pending",
+      "status": "in_progress",
       "design_id": "DES-004",
       "depends_on": [
         "TASK-007",

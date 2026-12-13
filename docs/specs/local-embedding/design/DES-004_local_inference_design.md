@@ -456,6 +456,7 @@ local: # 節ごと省略できる
   - `download`: まず取得済みのファイルを照合する。一致するファイルは取得し直さない（PRP-02）。無いファイルと、一致しないファイルを `https://huggingface.co/{repo}/resolve/{revision}/{ファイル}` から `{ファイル}.part` に取得し、`.part` を照合する。一致したものだけを正式な名前に変える（一致しない古いファイルを置き換える）。一致しない・取得に失敗した `.part` は消し、正式な名前のファイルを置かない（一致しないファイルを使わない）
   - `verify`: 取得しない。ハッシュの一覧を得るため Hub の API には接続し、全ファイルを照合する（PRP-03）
   - 失敗（ファイルが無い・一致しない・取得に失敗した・一覧に無い）は、ファイル・期待値・実際の値（取得の失敗は原因）を出し、`download` を再実行すれば一致するファイルを除いて取得し直せることを案内して、終了コード 1 で終える（M-10。[APP-004][app-004] のエラーケース）
+  - Homebrew Formula では `share/doc-db/provision_models.py` に同梱し、caveats から `python3` で実行する方法を案内する。TEI 本体とモデルは Formula には同梱しない
 - `scripts/local/check_local_env.py`（環境確認係）: `sysctl hw.memsize`・`machdep.cpu.brand_string`・`uname -m`・`sw_vers`・`text-embeddings-router --version` を集め、空いた loopback の port で、Embedding と Rerank の[ローカル推論サーバー]を両方起動する（`local` は両方を同時に使うため）。0.5 秒ごとに、2 つの合計のメモリを `footprint`（無ければ `ps` の RSS）で、macOS のメモリの逼迫を `sysctl kern.memorystatus_vm_pressure_level` で測る。起動から応答までの時間、決まった 64 チャンクの Embedding と、10 件の検索（Rerank を含む）の時間を測る。結果を JSON に書き、2 つの[ローカル推論サーバー]を止める
   - 合否（ENV-401 の基準と比べる）: 次の (1)〜(4) をすべて満たせば合格。(1) OS が macOS で、CPU が Apple Silicon（`uname -m` が `arm64`）である（ENV-401 の対応する OS・CPU）。(2) 2 つの[ローカル推論サーバー]が起動して応答し、Embedding と検索を終えた。(3) 測定の間、メモリの逼迫が critical（4）に達しなかった。(4) 搭載メモリが、ENV-401 の必要なメモリ（32GB = 32 × 1024³ バイト）以上である。必要なメモリの値を未設定（`None`）にしたときは、この項目を「未確定」と書き、合否を (1)〜(3) で決める。
   - 記録するだけの値: ピークのメモリ・待機中のメモリ・起動から応答までの時間・Embedding と検索の時間（ENV-401 の値を見直す材料。合否には使わない）
