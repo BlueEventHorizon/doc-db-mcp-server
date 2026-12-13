@@ -319,6 +319,16 @@ class StartupWaitTest(unittest.TestCase):
         self.assertEqual(run_eval.probe_timeout_seconds(text), 25)
         self.assertEqual(run_eval.probe_timeout_seconds("server:\n  port: 1\n"), 10)
 
+    def test_start_server_closes_log_if_spawn_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            with mock.patch.object(
+                run_eval.subprocess, "Popen", side_effect=OSError("spawn failed")
+            ) as popen:
+                with self.assertRaisesRegex(OSError, "spawn failed"):
+                    run_eval.start_server(home / "doc-db", home, {}, 0, None, 1)
+            self.assertTrue(popen.call_args.kwargs["stderr"].closed)
+
     def test_start_server_keeps_trying_until_the_wait_seconds(self):
         # 待受を始めない（生きているが答えない）偽の doc-db を相手に、start_server が渡された待ち時間まで
         # initialize を試し続けることを、時計を差し替えて確かめる（試行回数を固定した約 30 秒の待ちに戻すと失敗する）。

@@ -289,13 +289,13 @@ def child_env(home: Path, key: str | None) -> dict:
 def start_server(
     binary: Path, home: Path, env: dict, port: int, module, wait_seconds: float
 ):
-    log = open(home / "server.log", "ab")
-    proc = subprocess.Popen(
-        [str(binary)],
-        env=env,
-        stdout=subprocess.DEVNULL,
-        stderr=log,
-    )
+    with (home / "server.log").open("ab") as log:
+        proc = subprocess.Popen(
+            [str(binary)],
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=log,
+        )
     client = module.Client(300)
     client.url = f"http://127.0.0.1:{port}/mcp"
     deadline = time.monotonic() + wait_seconds
@@ -317,6 +317,7 @@ def start_server(
         proc.wait(timeout=10)
     except subprocess.TimeoutExpired:
         proc.kill()
+        proc.wait()
     raise RuntimeError(
         f"サーバーに接続できませんでした（{wait_seconds:.0f} 秒待ちました）"
     )
