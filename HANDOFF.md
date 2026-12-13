@@ -35,17 +35,17 @@
 
 計画書のタスク（2026-12-13 時点）:
 
-| タスク             | 状態            | 内容                                                                             |
-| ------------------ | --------------- | -------------------------------------------------------------------------------- |
-| TASK-001〜013, 020 | completed       | 実装・テスト・準備の script・評価の `--provider`・実物での確認（TASK-008）       |
-| **TASK-014**       | **in_progress** | 決定した値の反映は実装済み・**未コミット**。レビューと計画書の更新の途中（§4.3） |
-| TASK-015           | pending         | Formula の test を stub に置き換え、caveats を直す                               |
-| TASK-016           | pending         | README と常駐の案内、設定のサンプルのコメント                                    |
-| TASK-017           | pending         | CLAUDE.md・AI_INTEGRATION_GUIDE・同梱 SKILL の OpenAI 前提の記述                 |
-| TASK-018           | pending         | CHANGELOG の `[Unreleased]`                                                      |
-| TASK-019           | pending         | リリースの前の条件をそろえて確かめる                                             |
+| タスク             | 状態            | 内容                                                                                    |
+| ------------------ | --------------- | --------------------------------------------------------------------------------------- |
+| TASK-001〜013, 020 | completed       | 実装・テスト・準備の script・評価の `--provider`・実物での確認（TASK-008）              |
+| **TASK-014**       | **in_progress** | 決定した値の反映は実装・コミット済み（`bda78ad`）。レビューと計画書の更新の途中（§4.3） |
+| TASK-015           | pending         | Formula の test を stub に置き換え、caveats を直す                                      |
+| TASK-016           | pending         | README と常駐の案内、設定のサンプルのコメント                                           |
+| TASK-017           | pending         | CLAUDE.md・AI_INTEGRATION_GUIDE・同梱 SKILL の OpenAI 前提の記述                        |
+| TASK-018           | pending         | CHANGELOG の `[Unreleased]`                                                             |
+| TASK-019           | pending         | リリースの前の条件をそろえて確かめる                                                    |
 
-最後のコミット: `docs(local-embedding): 別の環境で作業を続けるための引き継ぎの資料を置く`（`git log` で確かめる）。TASK-014 の変更は作業ツリーにだけある（§4.3）。
+TASK-014 の決定の反映は `bda78ad`（`feat(local-embedding): 利用者が決めた必要なメモリ 32GB と指紋の許容差 0.999 を反映し、引き継ぎを更新する`）でコミットした。最新は `git log` で確かめる。
 
 ## 4. TASK-014: 測定の結果と残り
 
@@ -75,9 +75,9 @@
 | openai の指紋の 2・3 回目      | **行わない**。許容差は local の 3 回の測定で決めた                                                                                                                                                        |
 | メモリを減らす起動の方法       | 効果を確かめていないため要件にしない                                                                                                                                                                      |
 
-### 4.3 現在の状態（未コミットの作業）
+### 4.3 現在の状態（途中の作業）
 
-決定の反映は実装済みで、**まだコミットしていない**。作業ツリーの変更:
+決定の反映は実装し、`bda78ad` でコミットした（TASK-014 はまだ in_progress。レビューと計画書の更新が残る）。変更したもの:
 
 - `docs/specs/local-embedding/requirements/APP-004_local_embedding_spec.md`: EMB-406・ENV-401・ENV-403・未確定事項（「なし」にし、2 つの確定を利用者の判断として記録）
 - `docs/specs/local-embedding/design/DES-004_local_inference_design.md`: §6.4（確定の根拠・値の意味・照合の費用）、§6.9（(4) は 32GB、`measure_fingerprint.py` の記述）、M-11、§8（「なし」）
@@ -86,7 +86,7 @@
 - `scripts/local/check_local_env.py`: `REQUIRED_MEMORY_BYTES = 32 * 1024**3`
 - `scripts/local/check_local_env_test.py`: 偽の端末の既定を 64GB に、32GB ちょうどで合格・1 バイト不足で不合格・未設定で「未確定」のテスト
 - `scripts/local/measure_fingerprint.py` と `_test.py`: 回数の注意は local だけ（openai には出さない）
-- `docs/specs/local-embedding/plan/local-embedding_strategy.md`: 決定に合わせた注記（**下の計画書の更新で plan-strategist が書き直し中だった**）
+- `docs/specs/local-embedding/plan/local-embedding_strategy.md`: 決定に合わせた注記と、plan-strategist が加えた「2026-12-13 時点の進み具合」の節（利用者の承認はまだ。下の 2）
 
 確認済み: `cargo test --locked` 全件成功（234 件 + 境界のテスト）、`make test-scripts` 成功、`dprint check` 成功。
 
