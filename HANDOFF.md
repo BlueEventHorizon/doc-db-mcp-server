@@ -39,7 +39,7 @@
 | ------------------ | ----------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | TASK-001〜013, 020 | completed   | 実装・テスト・準備の script・評価の `--provider`・実物での確認（TASK-008）                                                        |
 | TASK-014           | completed   | 測定条件・計画書・レビュー所見を反映（`a22577d`）                                                                                 |
-| TASK-015           | in_progress | Formula を更新（`e4985bd`）。隔離 HOME とビルド済みバイナリでテスト本体は合格。実際の `brew install` / `brew test` は未完         |
+| TASK-015           | in_progress | Formula を更新（`e4985bd`）。隔離 `brew install` と配置済み keg での試験本体は合格。`brew test` は Homebrew の gem 準備で未実行   |
 | TASK-016           | pending     | README・常駐手順・設定コメントの変更はコミット済み（`54cb2d9`）。計画上は TASK-015 の完了待ち                                     |
 | TASK-017           | pending     | エージェント向け文書はコミット済み（`4ef63e8`）。管理用クライアントだけに従来から専用コマンドがあり、8 本同一の受け入れ基準は未達 |
 | TASK-018           | pending     | `[Unreleased]` と移行手順はコミット済み（`a3030c1`）。計画上は依存タスクの完了待ち                                                |
@@ -146,7 +146,7 @@ python3 scripts/local/measure_fingerprint.py report .temp/measure-local/results/
 
 ## 7. リリースまでの残件
 
-- Homebrew の実検証は試験用 tap で `homebrew/core` の取得が始まったため未完。Formula の test ブロック自体は、仮の HOME・ビルド済み Rust バイナリ・ループバック stub で成功。実際の `brew install --build-from-source` と `brew test` の代替として合格扱いしない。
+- 最初の Homebrew 試験は `homebrew/core` 取得後に Rust の依存解決で中断。続くオフライン試験では、試験用 tap・Git 方式の `file://` ソース・既存 Rust/CMake・隔離 Cargo キャッシュを使い、`brew install --build-from-source --skip-link --ignore-dependencies` が成功。配置済み keg で Formula の test ブロックを隔離 HOME で実行し MCP `initialize` に成功した。`brew test` コマンド自体は、本体の実行前に Homebrew 用の `rubocop-ast` 1.54.0 がキャッシュになく Bundler が終了。試験用 keg と tap は削除済み。最初の試行で取得した `homebrew/core` はそのまま残している。
 - この環境では TEI 1.10.0 と固定モデルを確認済み。保存先は `.temp/measure-local/models`。利用者が §5 の 2 プロセスを起動した後、`make eval EVAL_PROVIDER=local` を実行する。§4.1 の値は過去の実測であり、この再実行の結果ではない。
 - APP-001 / DES-001 と APP-002 / DES-002 の整合、設定テスト名の変更・対応表再生成は `2180b83`。APP-004 / DES-004 と用語集、計画一式の後始末および最終索引の更新は未完。評価スクリプトで起動ログを閉じる修正は `ccecbae`。
 
