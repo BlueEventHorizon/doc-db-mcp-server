@@ -10,10 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Breaking
 
 - **推論プロバイダーの既定が `auto` になりました。** 従来の OpenAI インデックスを引き続き使う場合は、`doc-db.yaml` に `provider.select: openai` を設定し、既存の `server.db_path` と API キーを維持してください。`auto` ではキーがないとき、または OpenAI の起動時テストに失敗したときに、ローカル TEI とその別 DB を選びます。
-- ローカルへ移行する場合は、固定モデルの TEI を起動し、`provider.select: local` を設定して元の文書を再同期してください。`local.db_path` を省略すると `server.db_path` から `.local` を付けた別のパスが使われます。既存の OpenAI DB や Embedding ベクトルはローカル用に流用できません。手順は [README](README.md) を参照してください。
+- ローカルへ移行する場合は、TEI と固定モデルを準備し、`provider.select: local` で doc-db を起動して元の文書を再同期してください。`local.db_path` を省略すると `server.db_path` から `.local` を付けた別のパスが使われます。既存の OpenAI DB や Embedding ベクトルはローカル用に流用できません。手順は [README](README.md) を参照してください。
 
 ### Added
 
+- ローカル推論では doc-db 自身が Embedding と Rerank の TEI を起動・停止します。モデルの既定の保存先は `~/.doc-db/models/` です。モデルの取得は起動とは別に実行します。
 - `doc-db provider get`、`doc-db provider set <openai|local|auto>`、`doc-db provider --help` を追加しました。YAML を手で編集せずに推論方式の設定を確認・変更できます。変更は再起動後に反映されます。
 - 設定に `provider` と `local` の節を追加しました。起動時の動作テストで Embedding を取得し、DB に保存したモデルの識別子と指紋を照合します。識別子や指紋が記録されていない既存 DB には初回起動時に記録します。`local` では OpenAI API キーは不要です。
 - 検索結果に `provider` を追加しました。`auto` が OpenAI の失敗でローカルへ切り替わった場合は、警告に切替理由と対象 KEY の最後の成功した同期時刻が載ります。

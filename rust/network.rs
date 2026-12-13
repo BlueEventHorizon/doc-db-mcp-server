@@ -428,6 +428,7 @@ pub struct Inference {
     rerank_fallback: Option<Reranker>,
     rerank_factor: usize,
     revision: String,
+    managed_tei: std::sync::Mutex<Option<crate::tei::ManagedTei>>,
 }
 
 /// Rerank に渡す候補ごとの本文の最大文字数（日本語でも効くよう、語数ではなく文字数で切る）。
@@ -579,10 +580,14 @@ fn join(base: &str, path: &str) -> Result<Url> {
 }
 
 fn cross_encoder(cfg: &config::Config) -> Result<Reranker> {
+    cross_encoder_at(cfg, cfg.local.rerank_url())
+}
+
+fn cross_encoder_at(cfg: &config::Config, url: &str) -> Result<Reranker> {
     Ok(Reranker::CrossEncoder {
         endpoint: Endpoint {
             client: local_client()?,
-            url: join(cfg.local.rerank_url(), "rerank")?,
+            url: join(url, "rerank")?,
             timeout: Duration::from_secs(cfg.local.rerank_timeout_seconds),
         },
         batch_size: cfg.local.batch_size,
@@ -630,11 +635,21 @@ impl Inference {
             rerank_fallback,
             rerank_factor: cfg.rerank.factor,
             revision: String::new(),
+            managed_tei: std::sync::Mutex::new(None),
         })
     }
 
     /// [provider] `local` の窓口。
-    fn local(cfg: &config::Config, reason: String, switched: bool) -> Result<Self> {
+    fn local(
+        cfg: &config::Config,
+        reason: String,
+        switched: bool,
+        managed: Option<crate::tei::ManagedTei>,
+    ) -> Result<Self> {
+        let (embedding, rerank) = managed
+            .as_ref()
+            .map(|tei| (tei.embedding_url.as_str(), tei.rerank_url.as_str()))
+            .unwrap_or((&cfg.local.base_url, cfg.local.rerank_url()));
         Ok(Self {
             provider: Provider::Local,
             reason,
@@ -642,7 +657,7 @@ impl Inference {
             embedder: Embedder::Local(LocalEmbedder {
                 endpoint: Endpoint {
                     client: local_client()?,
-                    url: join(&cfg.local.base_url, "v1/embeddings")?,
+                    url: join(embedding, "v1/embeddings")?,
                     timeout: Duration::from_secs(cfg.local.timeout_seconds),
                 },
                 model: cfg.local.model.clone(),
@@ -651,10 +666,11 @@ impl Inference {
                 document_prefix: cfg.local.document_prefix.clone(),
                 batch_size: cfg.local.batch_size,
             }),
-            rerank: cross_encoder(cfg)?,
+            rerank: cross_encoder_at(cfg, rerank)?,
             rerank_fallback: None,
             rerank_factor: cfg.rerank.factor,
             revision: cfg.local.revision.clone(),
+            managed_tei: std::sync::Mutex::new(managed),
         })
     }
 
@@ -671,7 +687,18 @@ impl Inference {
     /// テスト用: ローカル推論サーバーの窓口を、任意の接続先（loopback の mock）へ向けて作る。
     #[cfg(test)]
     pub fn mock_local(cfg: &config::Config) -> Result<Self> {
-        Self::local(cfg, "explicit".to_owned(), false)
+        Self::local(cfg, "explicit".to_owned(), false, None)
+    }
+
+    pub async fn stop_managed_tei(&self) {
+        let children = self
+            .managed_tei
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        if let Some(children) = children {
+            children.stop().await;
+        }
     }
 
     pub fn provider(&self) -> Provider {
@@ -1103,12 +1130,25 @@ async fn select_local(cfg: &config::Config, reason: String, switched: bool) -> R
                 cfg.local.rerank_url()
             )
         })?;
-    let inference = Inference::local(cfg, reason, switched)?;
+    let managed = if cfg.local.managed_tei() {
+        Some(crate::tei::ManagedTei::start(&cfg.local).await?)
+    } else {
+        None
+    };
+    let embedding_url = managed.as_ref().map_or_else(
+        || cfg.local.base_url.clone(),
+        |tei| tei.embedding_url.clone(),
+    );
+    let inference = Inference::local(cfg, reason, switched, managed)?;
     let timeout = Duration::from_secs(cfg.provider.probe_timeout_seconds);
     let fingerprint = inference.probe(timeout).await.with_context(|| {
+        let remedy = if cfg.local.managed_tei() {
+            "doc-db が起動した TEI のログと local.models_dir を確認してください"
+        } else {
+            "外部管理のローカル推論サーバーを起動し、接続先を確認してください"
+        };
         format!(
-            "ローカル推論サーバー（{}）に接続できないか、動作テストに合格しません。準備の手順で取得したモデルで、ローカル推論サーバーを起動してください（例: text-embeddings-router --model-id <モデルのディレクトリ> --hostname 127.0.0.1 --port 8080）",
-            cfg.local.base_url
+            "ローカル推論サーバー（{embedding_url}）に接続できないか、動作テストに合格しません。{remedy}"
         )
     })?;
     Ok(Selection {

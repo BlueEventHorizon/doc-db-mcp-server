@@ -21,7 +21,7 @@
 #   - fetcher.allow_private（省略時 false）
 # OpenAI の経路だけが API キーを使う（APP-004 PRE-401・SEC-403）。
 # キーは YAML に書かず、OPENAI_API_DOCDB_KEY（または OPENAI_API_KEY）で渡す。
-# local を選ぶ場合は、README の手順で Embedding と Rerank のサーバーを先に起動する。
+# local を選ぶ場合は、README の手順で TEI とモデルを事前準備する。通常は doc-db が TEI の2プロセスを起動する。
 
 server:
   port: 58080                      # HTTP ポート（1〜65535）。dynamic range から選定して他 dev server との衝突を回避
@@ -49,6 +49,9 @@ rerank:
 # provider local（ローカル推論サーバー）の値（APP-004 CFG-404・DES-004 §6.1）。節ごと、および各項目を省略できる。
 # 接続先は loopback（127.0.0.1 / ::1、または解決した結果がすべて loopback の名前）に限る（SEC-401）。
 local:
+  # models_dir: "~/.doc-db/models"  # モデル準備の既定の保存先
+  # manage_tei: false              # 自分で稼働させる TEI に接続する場合に指定
+  # tei_startup_timeout_seconds: 600 # 自動起動した両 TEI の応答を待つ上限（秒）
   base_url: "http://127.0.0.1:8080"  # Embedding のローカル推論サーバーの接続先（省略時 http://127.0.0.1:8080）
   model: "cl-nagoya/ruri-v3-310m"  # Embedding モデル（EMB-402。モデルの識別子として DB に記録される。EMB-404）
   revision: "18b60fb8c2b9df296fb4212bb7d23ef94e579cd3"  # Embedding モデルの固定した revision（EMB-402）

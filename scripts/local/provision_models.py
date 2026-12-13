@@ -383,7 +383,13 @@ def run(command: str, root: Path, hub: str, out, err) -> int:
 
 def parse_args(argv):
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("dir", type=Path, help="モデルを置くディレクトリ")
+    common.add_argument(
+        "dir",
+        nargs="?",
+        type=Path,
+        default=Path("~/.doc-db/models"),
+        help="モデルを置くディレクトリ（既定 ~/.doc-db/models）",
+    )
     common.add_argument(
         "--hub-url",
         default=DEFAULT_HUB_URL,

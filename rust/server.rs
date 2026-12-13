@@ -1128,6 +1128,10 @@ impl Server {
         self.0.shutdown.send_replace(true);
     }
 
+    pub async fn stop_managed_tei(&self) {
+        self.0.inference.stop_managed_tei().await;
+    }
+
     pub async fn stop_jobs(&self) {
         self.begin_shutdown();
         // 停止通知後に全ジョブが終了するまで待つ。

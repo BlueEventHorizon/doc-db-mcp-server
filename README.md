@@ -233,7 +233,7 @@ log:
 YAML を直接編集せずに、`doc-db provider get` で設定値を確認し、`doc-db provider set local`（または `openai` / `auto`）で変更できます。使い方は `doc-db provider --help` を参照してください。`set` は設定のみを変更します。反映には doc-db の再起動が必要で、再起動後に選ばれた方式は起動ログで確認できます。
 
 - `openai`: 起動時に OpenAI への動作テストが必要。API キーは `OPENAI_API_DOCDB_KEY`（未設定なら `OPENAI_API_KEY`）で渡し、YAML には書きません。
-- `local`: API キーは不要。先にローカルの Embedding・Rerank サーバーを起動します。
+- `local`: API キーは不要。初回の準備後は、doc-db が Embedding・Rerank 用の TEI を起動します。
 - `auto`（既定）: キーがなければ `local`。キーがあれば OpenAI を動作テストし、失敗した場合は `local` で起動を試みます。決定は起動時の1回で、ログで確認できます。
 
 `openai` と `local` は別の DB を使います。既存の OpenAI インデックスは `server.db_path` に残ります。`local` に移る場合は別の DB に各 KEY・series を同期し直してください。OpenAI のベクトルをローカル DB にコピーしては使えません。
@@ -245,28 +245,19 @@ YAML を直接編集せずに、`doc-db provider get` で設定値を確認し�
 [TEI](https://github.com/huggingface/text-embeddings-inference/tree/v1.10.0) の `text-embeddings-router` を用意し、Python 3 で固定 revision のモデルを取得します。取得時は Hugging Face に接続します。
 
 ```bash
-MODEL_DIR="$HOME/.cache/doc-db/models"
-python3 "$(brew --prefix doc-db)/share/doc-db/provision_models.py" download "$MODEL_DIR"
-# ソースからビルドした場合: python3 scripts/local/provision_models.py download "$MODEL_DIR"
+python3 "$(brew --prefix doc-db)/share/doc-db/provision_models.py" download
+# ソースからビルドした場合: python3 scripts/local/provision_models.py download
 ```
 
-取得後は別々のターミナルで実行します。起動時は Hugging Face へ接続せず、ローカルのファイルだけを使います。
+モデルの既定の保存先は `~/.doc-db/models/` です。別の場所を使う場合は `download <保存先>` と `local.models_dir` に同じ場所を指定します。旧手順で `~/.cache/doc-db/models` に取得済みなら、`local.models_dir` でその場所を指定でき、再取得は不要です。
 
 ```bash
-MODEL_DIR="$HOME/.cache/doc-db/models"
-HF_HUB_OFFLINE=1 text-embeddings-router \
-  --model-id "$MODEL_DIR/models--cl-nagoya--ruri-v3-310m/snapshots/18b60fb8c2b9df296fb4212bb7d23ef94e579cd3" \
-  --hostname 127.0.0.1 --port 8080
+doc-db provider set local
 ```
 
-```bash
-MODEL_DIR="$HOME/.cache/doc-db/models"
-HF_HUB_OFFLINE=1 text-embeddings-router \
-  --model-id "$MODEL_DIR/models--cl-nagoya--ruri-v3-reranker-310m/snapshots/bb46934ee9ed09f850b9fcff17501b3ef7ddb2b3" \
-  --hostname 127.0.0.1 --port 8081
-```
+`doc-db` は `PATH` 上の TEI を二つの空きループバックポートで起動し、両方の応答を待ってから MCP の待受を始めます。起動時にモデルはダウンロードしません。停止時は doc-db が起動した TEI も停止します。
 
-`local.base_url` と `local.rerank_base_url` は、それぞれ既定で `http://127.0.0.1:8080` と `http://127.0.0.1:8081` です。接続先はループバックに限られます。`provider.select: local` に設定すると OpenAI を試さずに起動します。
+別途管理する TEI を使う場合は `local.manage_tei: false` と接続先を指定します。既存のカスタム接続先を指定して `manage_tei` を省略した場合も、従来どおり外部管理の TEI に接続します。
 
 ### 3. doc-db を起動する
 

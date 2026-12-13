@@ -15,11 +15,10 @@
 - openai: OpenAI API キーを、環境変数 OPENAI_API_DOCDB_KEY（なければ OPENAI_API_KEY）で渡す。キーは表示しない。
   コーパス（このリポジトリの公開文書）を一時ディレクトリの DB に登録するため、OpenAI の Embedding API を
   呼ぶ（費用はごく小さい）。
-- local: API キーは要らない。子の doc-db へも渡さない（親の環境にあっても外す。SEC-403）。利用者が、
-  設定の既定の接続先（Embedding は http://127.0.0.1:8080、Rerank は http://127.0.0.1:8081）で
-  ローカル推論サーバーを起動しておく。
+- local: API キーは要らない。子の doc-db へも渡さない（SEC-403）。導入済みの TEI と取得済みの
+  モデル（既定 ~/.doc-db/models、または --models-dir）を使い、一時の doc-db が TEI を起動する。
 - どちらも、一時ディレクトリの HOME・DB・設定（provider.select を --provider の値にする。M-21）を使い、
-  利用者の ~/.doc-db には触れない。
+  利用者の設定や DB は使わない。ローカルモデルは読み取り専用で参照する。
 - Python 3.9+ の標準ライブラリだけで動く（外部パッケージは使わない）。
 
 終了コード: 0=合格、1=基準を下回った、2=評価を実行できなかった（その provider が使えない・コーパスが欠ける等）。
@@ -494,6 +493,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--queries", default=str(EVAL_DIR / "queries.json"))
     parser.add_argument(
+        "--models-dir",
+        type=Path,
+        default=Path("~/.doc-db/models"),
+        help="local 用の取得済みモデルの場所（既定 ~/.doc-db/models）",
+    )
+    parser.add_argument(
         "--top-n", type=int, default=10, help="query の top_n（既定 10）"
     )
     parser.add_argument(
@@ -580,9 +585,26 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         port = free_port()
         config = write_config(home, port, args.provider)
-        wait = startup_wait_seconds(
-            probe_timeout_seconds(config.read_text(encoding="utf-8"))
-        )
+        config_text = config.read_text(encoding="utf-8")
+        managed_wait = 0.0
+        if args.provider == "local":
+            config_text = render_config(
+                config_text,
+                {
+                    "local": {
+                        "manage_tei": "true",
+                        "models_dir": json.dumps(
+                            str(args.models_dir.expanduser().resolve())
+                        ),
+                    }
+                },
+            )
+            config.write_text(config_text, encoding="utf-8")
+            managed_wait = float(
+                section_value(config_text, "local", "tei_startup_timeout_seconds")
+                or 600
+            )
+        wait = startup_wait_seconds(probe_timeout_seconds(config_text)) + managed_wait
         print(
             f"doc-db を provider {args.provider} で起動します（最長 {wait:.0f} 秒待ちます）…",
             file=sys.stderr,

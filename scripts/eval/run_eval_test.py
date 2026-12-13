@@ -360,8 +360,7 @@ class StartupWaitTest(unittest.TestCase):
         self.assertLess(clock["now"], 50 + 1)
 
     def test_main_passes_the_wait_derived_from_the_config(self):
-        # main は、一時の設定の probe_timeout_seconds から求めた待ち時間を start_server に渡す。
-        # 既定（10）と違う値（25）を書いた設定で通し、既定値を渡す作りに崩れたら失敗させる
+        # main は動作テストの待ち時間と TEI の準備時間を設定から求める。
         h = Harness(self)
         original = run_eval.write_config
 
@@ -369,7 +368,11 @@ class StartupWaitTest(unittest.TestCase):
             config = original(home, port, provider)
             text = config.read_text(encoding="utf-8")
             changed = run_eval.render_config(
-                text, {"provider": {"probe_timeout_seconds": "25"}}
+                text,
+                {
+                    "provider": {"probe_timeout_seconds": "25"},
+                    "local": {"tei_startup_timeout_seconds": "119"},
+                },
             )
             config.write_text(changed, encoding="utf-8")
             return config
@@ -388,7 +391,7 @@ class StartupWaitTest(unittest.TestCase):
         self.assertEqual(start.call_count, 1)
         wait = start.call_args.args[5]
         self.assertNotEqual(25, run_eval.DEFAULT_PROBE_TIMEOUT_SECONDS)
-        self.assertEqual(wait, run_eval.startup_wait_seconds(25))
+        self.assertEqual(wait, run_eval.startup_wait_seconds(25) + 119)
         self.assertGreater(wait, self.longest_probe(25))
 
 

@@ -157,11 +157,21 @@ case "${1:-}" in
 --show-config) printf 'server.port:     59995\nprovider.probe_timeout_seconds: 20\n' ;;
 --version) echo "0.0.0-test" ;;
 esac
+if [[ ${1:-} == --show-config && ${TEST_MANAGED_TEI:-} == 1 ]]; then
+	printf 'provider.select: %s\nlocal.manage_tei: true\nlocal.tei_startup_timeout_seconds: 120\n' "${TEST_PROVIDER:-auto}"
+fi
 EOF
 chmod +x "$TMP/bin-probe/doc-db"
 limit="$(DOCDB_BIN="$TMP/bin-probe/doc-db" bash -c 'source "$1"; listen_timeout_seconds' _ "$SCRIPT" 2>&1)"
 [[ $limit =~ ^[0-9]+$ && $limit -gt 126 ]]
 check "待ち時間（${limit} 秒）が、設定の制限時間 20 秒での動作テストの最長（126 秒）より長い" $?
+base_limit=$limit
+limit="$(TEST_MANAGED_TEI=1 DOCDB_BIN="$TMP/bin-probe/doc-db" bash -c 'source "$1"; listen_timeout_seconds' _ "$SCRIPT")"
+[[ $limit -eq $((base_limit + 120)) ]]
+check "auto の待ち時間に TEI の準備時間を加える" $?
+limit="$(TEST_MANAGED_TEI=1 TEST_PROVIDER=openai DOCDB_BIN="$TMP/bin-probe/doc-db" bash -c 'source "$1"; listen_timeout_seconds' _ "$SCRIPT")"
+[[ $limit -eq $base_limit ]]
+check "openai 明示時は TEI の準備時間を加えない" $?
 
 # 15. server-start: 待受の開始が旧の上限（10 秒）より遅れても、待ち続けて成功を報告する。
 #     偽の launchctl（print は未登録、bootstrap は 11 秒後に loopback で待受を始める）を PATH の先頭に置く。実機の launchctl は呼ばない。

@@ -115,7 +115,7 @@ cp -R handoff/local-embedding/verify .temp/verify-local
 - 記録の中の `<REPO>`・`<HOME>` は、前の環境の絶対パスを伏せたもの
 - 取得したモデル（2.4GB）は写していない。新しい環境で必要なら `python3 scripts/local/provision_models.py download "$DIR"`（Hub への通信。利用者の承認を得て実行）
 
-## 5. ローカル推論サーバーの起動（利用者が行う）
+## 5. 過去の測定を再現する場合の TEI 手動起動
 
 **常駐のサービスは利用者が起動・停止する。AI は起動しない。完全なコマンドを示すだけにする。** `$DIR` は `provision_models.py download` の保存先。
 
@@ -147,7 +147,7 @@ python3 scripts/local/measure_fingerprint.py report .temp/measure-local/results/
 ## 7. リリースまでの残件
 
 - 最初の Homebrew 試験は `homebrew/core` 取得後に Rust の依存解決で中断。続くオフライン試験では、試験用 tap・Git 方式の `file://` ソース・既存 Rust/CMake・隔離 Cargo キャッシュを使い、`brew install --build-from-source --skip-link --ignore-dependencies` が成功。配置済み keg で Formula の test ブロックを隔離 HOME で実行し MCP `initialize` に成功した。`brew test` コマンド自体は、本体の実行前に Homebrew 用の `rubocop-ast` 1.54.0 がキャッシュになく Bundler が終了。試験用 keg と tap は削除済み。最初の試行で取得した `homebrew/core` はそのまま残している。
-- この環境では TEI 1.10.0 と固定モデルを確認済み。保存先は `.temp/measure-local/models`。利用者が §5 の 2 プロセスを起動した後、`make eval EVAL_PROVIDER=local` を実行する。§4.1 の値は過去の実測であり、この再実行の結果ではない。
+- doc-db 本体が TEI を起動するようになった。既定のモデル保存先は `~/.doc-db/models/`。一時 HOME と `.temp/measure-local/models` の固定モデルで `scripts/local/smoke_managed_tei.py` を実行し、単独起動・同期・Rerank・停止を確認した。品質評価一式の再実行ではない。§5 の手動起動手順は過去の測定を再現する場合だけ使う。
 - APP-001 / DES-001 と APP-002 / DES-002 の整合、設定テスト名の変更・対応表再生成は `2180b83`。APP-004 / DES-004 と用語集、計画一式の後始末および最終索引の更新は未完。評価スクリプトで起動ログを閉じる修正は `ccecbae`。
 
 1. TASK-015〜019 を `/forge:start-implement local-embedding` で順に行う（計画書の依存のとおり。TASK-019 でリリースの前の条件を確かめ、`make eval EVAL_PROVIDER=local` を回す）

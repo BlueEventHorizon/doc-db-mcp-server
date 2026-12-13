@@ -87,17 +87,12 @@ class DocDb < Formula
          on a 64 GB Mac; startup temporarily used more memory, and Macs with
          less than 64 GB have not been verified.
 
-         Prepare the pinned models with Python 3 (downloads from Hugging Face):
-           MODEL_DIR="$HOME/.cache/doc-db/models"
-           python3 "#{share}/doc-db/provision_models.py" download "$MODEL_DIR"
+         Put text-embeddings-router on PATH and prepare the pinned models once
+         in ~/.doc-db/models (Python 3; downloads from Hugging Face):
+           python3 "#{share}/doc-db/provision_models.py" download
 
-         In separate terminals, run the two servers using the downloaded snapshots:
-           HF_HUB_OFFLINE=1 text-embeddings-router \\
-             --model-id "$MODEL_DIR/models--cl-nagoya--ruri-v3-310m/snapshots/18b60fb8c2b9df296fb4212bb7d23ef94e579cd3" \\
-             --hostname 127.0.0.1 --port 8080
-           HF_HUB_OFFLINE=1 text-embeddings-router \\
-             --model-id "$MODEL_DIR/models--cl-nagoya--ruri-v3-reranker-310m/snapshots/bb46934ee9ed09f850b9fcff17501b3ef7ddb2b3" \\
-             --hostname 127.0.0.1 --port 8081
+         doc-db starts and stops both TEI processes when it selects local.
+         It uses local files only at startup. See the README for custom paths.
     EOS
   end
 
@@ -167,6 +162,7 @@ class DocDb < Formula
     sample.fetch("server")["db_path"] = (testpath/"docdb.sqlite").to_s
     sample.fetch("provider")["select"] = "local"
     local = sample.fetch("local")
+    local["manage_tei"] = false
     assert_equal 768, local.fetch("dim")
     local["db_path"] = (testpath/"docdb.local.sqlite").to_s
     sample["log"] = { "path" => "stderr", "level" => "warn" }

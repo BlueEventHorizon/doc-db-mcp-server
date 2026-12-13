@@ -6,6 +6,7 @@ mod provider_cli;
 mod search;
 mod server;
 mod store;
+mod tei;
 #[cfg(test)]
 mod tests;
 
@@ -47,7 +48,8 @@ const PROVIDER_USAGE: &str = "\
 get は設定値を表示する（稼働中の実際の方式ではない）。
 set は設定だけを更新する。反映には doc-db の再起動が必要。
   openai  OpenAI を使う。API キーが必要。
-  local   ローカル推論を使う。OpenAI の DB とは別の DB を開く。
+  local   ローカル推論を使う。既定では取得済みモデルから TEI を自動起動する。
+          モデルの既定の保存先は ~/.doc-db/models。OpenAI の DB とは別の DB を開く。
   auto    起動時に OpenAI を試し、キーがないか失敗した場合は local を試す。
 
 例: doc-db provider set local";
@@ -151,6 +153,12 @@ async fn run_with(arguments: &[String]) -> Result<()> {
             cfg.embedding.model, cfg.embedding.dim
         );
         println!("local.db_path:   {}", cfg.local.db_path);
+        println!("local.models_dir: {}", cfg.local.models_dir.display());
+        println!("local.manage_tei: {}", cfg.local.managed_tei());
+        println!(
+            "local.tei_startup_timeout_seconds: {}",
+            cfg.local.tei_startup_timeout_seconds
+        );
         println!("local.base_url:  {}", cfg.local.base_url);
         println!(
             "local.model:     {}@{} ({} dim)",
@@ -167,19 +175,21 @@ async fn run_with(arguments: &[String]) -> Result<()> {
     configure_logging(&cfg.log)?;
     let addr = (Ipv4Addr::LOCALHOST, cfg.server.port);
     let interval = Duration::from_secs(cfg.trash.interval_seconds);
-    let server = server::Server::start(cfg).await?;
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    let mut terminate = signal(SignalKind::terminate())?;
+    let server = tokio::select! {
+        server = server::Server::start(cfg) => server?,
+        _ = interrupt.recv() => return Ok(()),
+        _ = terminate.recv() => return Ok(()),
+    };
     server.sweep(false).await;
     // 待受は、provider の決定・動作テスト・DB を開く・モデルの識別子の照合（Server::start）が通り、
     // 期限切れの削除予約を回収した（GC-03）後に始める（APP-004 PRV-02・EMB-404・PRV-06、DES-004 §4.1・§5.2 M-16 の
     // 事前条件「M-6 が通った」）。照合に失敗して中止する起動では、ポートを一度も待受にしない。
-    // signal の登録も待受の直前にする。動作テストは最長で数十秒かかる（DES-004 §6.3）ので、その間の
-    // SIGINT / SIGTERM は既定の動作（終了）のままにし、起動の途中で止められるようにする。
     // local_path を持つサーバーを利用者のネットワークへ公開しない。
     let listener = TcpListener::bind(addr)
         .await
         .context("MCP の待受を開始できません")?;
-    let mut interrupt = signal(SignalKind::interrupt())?;
-    let mut terminate = signal(SignalKind::terminate())?;
 
     let transport = StreamableHttpServerConfig::default()
         .enforce_origin_validation()
@@ -221,6 +231,7 @@ async fn run_with(arguments: &[String]) -> Result<()> {
         tracing::warn!(%error, "回収ワーカーが異常終了しました");
     }
     server.stop_jobs().await;
+    server.stop_managed_tei().await;
     tracing::info!("MCP サーバーを停止しました");
     result.context("MCP サーバーが終了しました")
 }

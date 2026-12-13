@@ -398,6 +398,8 @@ local: # 節ごと省略できる
 
 ### 6.3 [provider の決め方]と[動作テスト]（PRV-01〜06） dl-1e6y64
 
+`local` が選ばれた場合、既定では doc-db が `PATH` 上の TEI を子プロセスとして2つ起動する。モデルの既定先は `~/.doc-db/models/`（`local.models_dir` で変更可能）。起動には取得済みの固定スナップショットと空きループバックポートを使い、外部取得しない。両方の `/health` の成功を `local.tei_startup_timeout_seconds`（既定600秒）まで待つ。子プロセスは起動失敗・起動中の中断・終了時に停止する。`local.manage_tei: false` では外部管理の TEI に接続し、停止しない。
+
 - [動作テスト]の文は固定の `doc-db の動作テストと、モデルの指紋に使う決まった文です。` とし、用途は文書（`local` は文書の接頭辞を付ける）とする。返ったベクトルを指紋として照合係に渡す（[動作テスト]と EMB-406 で、外部への要求を 1 回で済ませる）
 - 3 回試す。1 回ごとの制限時間は `probe_timeout_seconds`。間の待ちは 1 秒・2 秒
 - 理由は `explicit` / `no_api_key` / `probe_passed` / `probe_failed: <原因>` の 4 つ。ログ（PRV-06）と、切り替えたときの警告（§6.6）の判定に使う
@@ -473,6 +475,8 @@ local: # 節ごと省略できる
 - caveats: [DES-002][des-002] §5.1 の項目（設定ファイル `doc-db.yaml.example` のホームへのコピー、doc-db サーバーの起動、Claude Code の `claude mcp add --transport http`、Claude Desktop の `url` 形式の登録。GUI-01〜04）を残し、API キーの項目（FML-05）を INS-401 の項目に置き換える。INS-401 の項目は、[provider の決め方]、OpenAI API キー（任意。`openai` で使う場合）、[準備の手順]と[ローカル推論サーバー]の起動のコマンド、ENV-401 の動作環境である。対応する OS と CPU は、検証した **macOS・Apple Silicon（Metal）** とする（Intel の Mac は検証していないので対象外）。必要なメモリは 32GB とし、実測は 64GB の Mac だけ（待機中 Embedding 17GB・Rerank 2.6GB、起動の途中に一時的に増える）で、それより少ない Mac では確かめていないことを併記する（ENV-401）
 
 ### 6.10 評価（QLT-403） dl-q4820m
+
+ローカル評価は一時の doc-db 自身が TEI を起動する。実行元のホームに準備済みの `~/.doc-db/models/` を読み取り専用で参照し、`--models-dir` で別の保存先を指定できる。実モデルで起動・同期・Rerank・停止だけを検証する場合は `scripts/local/smoke_managed_tei.py` を使用する。
 
 既存の `scripts/eval/run_eval.py`（一時の HOME・DB・設定で doc-db を起動し、コーパスを登録して質問ごとに query する）に `--provider openai|local`（省略時 `openai`。従来の動き）を加える（M-20・M-21）。`local` のときは API キーを求めず、子のプロセスへ API キーを渡さない。終了コードは従来どおり 0・1・2 とする。コーパスは、作業ツリーの文書ではなく、`run_eval.py` に固定したコミット（`1b20e33`。QLT-401 の `local` の値を測ったコミット）の文書を、評価のたびに git から一時の環境へ取り出して使う。作業ツリーの文書は変更とともに増減し、それを相手に測ると、実装の変化とコーパスの変化を区別できず、基準値と比べられないためである。取り出せない（コミットが無い・shallow clone 等）ときは、終了コード 2 とする。評価セットを変えるときだけ、固定するコミットを更新して基準値を測り直す。
 

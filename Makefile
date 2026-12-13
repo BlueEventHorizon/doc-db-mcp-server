@@ -17,7 +17,7 @@ help:
 	@echo "  make test             - cargo test --locked"
 	@echo "  make test-go          - 移植前の Go 版の比較用テスト"
 	@echo "  make test-scripts     - scripts/ の回帰テスト（doc_db_server.sh は実機の doc-db に触れない。spec_test_matrix.py、同梱 SKILL の manifest、準備の手順 provision_models.py は loopback の Hub の stub を相手にする。設定の既定のモデルと revision が準備の手順の表と一致すること（model_defaults_test.py）はファイルを読むだけで通信しない。動作環境の確認 check_local_env.py はローカル推論サーバーと端末のコマンドの stub を相手にする。指紋の揺れの測定 measure_fingerprint.py は loopback の Embedding の stub を相手にする。評価 run_eval.py は偽の doc-db を相手にする）"
-	@echo "  make eval             - 検索品質の評価（make build の後。EVAL_PROVIDER=openai（既定）は環境変数の OpenAI API キーで、EVAL_PROVIDER=local は利用者が起動したローカル推論サーバーで測る。QLT-02/03・APP-004 QLT-403。scripts/eval/）"
+	@echo "  make eval             - 検索品質の評価（make build の後。openai は API キー、EVAL_PROVIDER=local はローカル推論サーバー（TEI）と取得済みモデルが必要。QLT-02/03・APP-004 QLT-403。scripts/eval/）"
 	@echo "  make spec-matrix      - 要件・設計とテストの対応表を生成して DES-001 §11.1 に書く（VER-02。書いたあとに dprint fmt）"
 	@echo "  make spec-matrix-check - DES-001 §11.1 の対応表が、テストのコメントから生成した表と一致するか確かめる"
 	@echo "  make verify           - verify-version + verify-tag を順に実行"

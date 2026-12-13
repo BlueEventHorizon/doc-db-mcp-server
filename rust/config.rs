@@ -114,6 +114,9 @@ impl Default for Rerank {
 #[derive(Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Local {
+    pub manage_tei: Option<bool>,
+    pub models_dir: PathBuf,
+    pub tei_startup_timeout_seconds: u64,
     pub base_url: String,
     pub model: String,
     pub revision: String,
@@ -131,12 +134,16 @@ pub struct Local {
     pub db_path: String,
 }
 
+pub const DEFAULT_LOCAL_EMBED_URL: &str = "http://127.0.0.1:8080";
 pub const DEFAULT_LOCAL_RERANK_URL: &str = "http://127.0.0.1:8081";
 
 impl Default for Local {
     fn default() -> Self {
         Self {
-            base_url: "http://127.0.0.1:8080".into(),
+            manage_tei: None,
+            models_dir: PathBuf::new(),
+            tei_startup_timeout_seconds: 600,
+            base_url: DEFAULT_LOCAL_EMBED_URL.into(),
             model: "cl-nagoya/ruri-v3-310m".into(),
             revision: "18b60fb8c2b9df296fb4212bb7d23ef94e579cd3".into(),
             dim: 768,
@@ -154,6 +161,12 @@ impl Default for Local {
 }
 
 impl Local {
+    pub fn managed_tei(&self) -> bool {
+        self.manage_tei.unwrap_or_else(|| {
+            self.base_url == DEFAULT_LOCAL_EMBED_URL && self.rerank_base_url.is_none()
+        })
+    }
+
     pub fn rerank_url(&self) -> &str {
         self.rerank_base_url
             .as_deref()
@@ -252,9 +265,15 @@ impl Config {
                 && cfg.local.dim > 0
                 && cfg.local.batch_size > 0
                 && cfg.local.timeout_seconds > 0
-                && cfg.local.rerank_timeout_seconds > 0,
+                && cfg.local.rerank_timeout_seconds > 0
+                && (1..=3600).contains(&cfg.local.tei_startup_timeout_seconds),
             "local の設定が不正です"
         );
+        if cfg.local.models_dir.as_os_str().is_empty() {
+            cfg.local.models_dir = home.join(".doc-db/models");
+        } else if let Ok(path) = cfg.local.models_dir.strip_prefix("~") {
+            cfg.local.models_dir = home.join(path);
+        }
         // SEC-401: 接続先の形式と、IP の literal なら loopback であることを、設定の読み込みで確かめる。
         // 名前は、接続の前に解決して確かめる（network::check_loopback）。
         for (name, url) in [

@@ -53,7 +53,7 @@ stderr に `brew upgrade doc-db` の案内が出る):
        cp /opt/homebrew/opt/doc-db/share/doc-db/doc-db.yaml.example ~/.doc-db/doc-db.yaml
 
   3. doc-db.yaml の provider.select を選ぶ (openai / local / auto)。
-     local では先にローカル TEI を起動する。OpenAI を使う場合のみ、環境変数でキーを渡す:
+     local ではTEI とモデルを事前準備し、doc-db から起動する。OpenAI を使う場合のみ、環境変数でキーを渡す:
        export OPENAI_API_DOCDB_KEY=sk-...
 
   4. サーバ起動 (別ターミナル or launchd):

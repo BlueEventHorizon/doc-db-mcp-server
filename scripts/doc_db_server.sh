@@ -196,10 +196,16 @@ configured_probe_timeout() {
 # その 2 倍の 6t+6 秒（既定で 66 秒）。これに DB を開く・照合するための余裕 STARTUP_MARGIN_SECONDS を足す（既定で 96 秒）。
 STARTUP_MARGIN_SECONDS=30
 listen_timeout_seconds() {
-	local t
+	local t tei=0 config
 	t="$(configured_probe_timeout)"
 	[[ $t =~ ^[0-9]+$ && $t -gt 0 ]] || t=10
-	echo $((6 * t + 6 + STARTUP_MARGIN_SECONDS))
+	if [[ -x $BIN ]] && config="$("$BIN" --show-config 2>/dev/null)"; then
+		if [[ $config == *"local.manage_tei: true"* && $config != *"provider.select: openai"* ]]; then
+			tei="$(printf '%s\n' "$config" | sed -n 's/^local\.tei_startup_timeout_seconds:[[:space:]]*//p')"
+			[[ $tei =~ ^[0-9]+$ ]] || tei=600
+		fi
+	fi
+	echo $((6 * t + 6 + STARTUP_MARGIN_SECONDS + tei))
 }
 
 # ポートの待受を待つ。old_pid を渡すと、それとは別のプロセスが待受するまで待つ（再起動の確認）。
