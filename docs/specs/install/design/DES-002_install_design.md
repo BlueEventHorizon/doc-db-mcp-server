@@ -322,7 +322,7 @@ sequenceDiagram
 caveats は **インストール直後に必ず必要な作業** のみ列挙する。設計判断として 5 項目に限定する：
 
 1. 設定ファイルの配置（`~/.doc-db/doc-db.yaml`）
-2. OpenAI API キーの環境変数設定
+2. `openai` / `local` / `auto` の選択。OpenAI 経路の API キー、または固定モデルの準備と TEI の起動を案内する。ローカルは macOS・Apple Silicon（Metal）、必要メモリ 32GB。実測は 64GB 機だけで、それ未満は未検証。
 3. **サーバー起動**（Streamable HTTP transport のため、MCP クライアント接続前にサーバーを動かす必要がある）
 4. Claude Code への HTTP transport 登録
 5. Claude Desktop への HTTP transport 登録
@@ -334,6 +334,8 @@ caveats は **インストール直後に必ず必要な作業** のみ列挙す
 ### 5.2 設定ファイルサンプルの同梱 dl-d7mdhw
 
 `install` メソッドで `(share/"doc-db").install "doc-db.yaml.example"` を実行し、`#{prefix}/share/doc-db/doc-db.yaml.example` に配置する。caveats では `cp` コマンドでユーザーホームに展開する手順を示す。
+
+ローカル推論対応版には、同じディレクトリに `provision_models.py` を配置する。TEI 本体やモデルは同梱しない。
 
 > リポジトリ直下に `doc-db.yaml.example` を同梱する必要がある（実装時に作成）。
 
@@ -370,9 +372,9 @@ doc-db は HTTP transport で動作するため、Claude Desktop の `mcpServers
 
 ### 7.1 Formula の test dl-8jp96x
 
-`brew test doc-db` は、`doc-db --version` の出力が Formula のバージョンと完全に一致し、同梱 YAML を読み込めることを確認する。Rust 版では、同梱 YAML から作った隔離設定、一時 SQLite、テスト用のダミー API キーでサーバーを起動する。ループバック上の Streamable HTTP で MCP `initialize` を送り、サーバー名とバージョンを照合する。確認後はテストプロセスを終了する。
+`brew test doc-db` は、`doc-db --version` の出力が Formula のバージョンと完全に一致し、同梱 YAML を読み込めることを確認する。ローカル推論対応版では、同梱 YAML から作った隔離設定と一時 SQLite を使い、`provider.select: local` を指定する。Ruby の TCPServer がループバックの `/v1/embeddings` で固定の 768 次元ベクトルを返す。OpenAI API キーや稼働中の TEI は使わない。ループバック上の Streamable HTTP で MCP `initialize` を送り、サーバー名とバージョンを照合し、確認後はサーバーとスタブを終了する。
 
-公開済みの Go 版は全インターフェースで待ち受けるため、CLI と同梱 YAML の検証を行う。
+固定参照している公開済みの Go 版・ローカル推論対応前の Rust 版は、CLI と同梱 YAML の検証を行う。
 
 ### 7.2 リリース前検証 dl-kk2kyj
 

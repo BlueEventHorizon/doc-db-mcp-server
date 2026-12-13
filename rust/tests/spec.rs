@@ -1612,13 +1612,11 @@ pub(super) fn without_section(yaml: &str, name: &str) -> String {
 /// embedding・rerank（openai の値。省略すると同梱の設定サンプルと同じ値）で、省略すると既定値になる
 /// （trash の既定値は、ops の `trash_section_is_optional_with_documented_defaults` が確かめる）。
 /// このほか、APP-004 CFG-404 の provider・local の節も省略できる。
-/// テスト名は旧 CFG-03 のときのもので、DES-001 の要件とテストの対応表が指しているため残している
-/// （embedding・rerank も省略できることを、このテストが確かめている）。
 /// APP-004 CFG-401: CFG-403 の節を除く必須の節（server・chunker・bm25・fetcher）の欠落は、引き続き起動を中止する。
 /// APP-004 CFG-403・CFG-406: embedding と rerank の節を省略すると、各項目（model・dim・timeout_seconds・factor）が
 /// 同梱の設定サンプルと同じ値になる（旧 CFG-03 の「embedding・rerank の節は必須」を置き換える）。
 #[test]
-fn config_requires_every_section_except_log_and_trash() {
+fn config_requires_core_sections_and_defaults_optional_inference_sections() {
     let yaml = example_yaml();
     assert!(parse_yaml(&yaml).is_ok());
     let full = parse_yaml(&yaml).unwrap();

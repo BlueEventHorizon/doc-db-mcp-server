@@ -14,7 +14,7 @@ doc-db MCP Server を macOS ユーザーが Homebrew で簡単にインストー
 
 | ID     | 要件                                                                                                                                |
 | ------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| PRE-01 | base 仕様 APP-001 の前提条件（OPENAI_API_*_KEY 環境変数）が満たされていること                                                       |
+| PRE-01 | 起動時は APP-001 の provider ごとの前提条件を満たすこと。OpenAI のキーやローカル TEI はインストール自体には不要とする。             |
 | PRE-02 | インストール先 macOS が Homebrew 公式インストール済みであること（Apple Silicon = `/opt/homebrew`、Intel = `/usr/local`）            |
 | PRE-03 | macOS 13 (Ventura) 以上であること                                                                                                   |
 | PRE-04 | 配布対象のソースをビルドできるツールチェーンを Homebrew で導入できること。Rust 版は Rust と CMake、公開済み Go 版は Go を使用する。 |
@@ -34,30 +34,30 @@ GitHub リポジトリそのものを Homebrew tap として使用できる形�
 
 ### FNC-102 Formula の動作要件 dl-j3b2ah
 
-| ID     | 要件                                                                                                                                                                                  |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| FML-01 | Formula はソースビルド方式で動作する。Rust 版は `fetch` で Cargo.lock に固定された依存関係を取得し、`install` の Cargo ビルドはオフラインで実行する。                                 |
-| FML-02 | Formula は対象 git tag（例: `v0.1.0`、形式は VER-06 で確定）の commit を `url` + `tag` + `revision` で固定参照する。version bump 時は tag・revision を Formula 側でも更新する         |
-| FML-03 | Formula は対象ソースのビルド依存と macOS バージョン依存（`depends_on macos: :ventura`）を宣言する。                                                                                   |
-| FML-04 | ビルド成果物は `doc-db` という名前のシングルバイナリとして `bin/` 配下にインストールされる                                                                                            |
-| FML-05 | Formula の `caveats` セクションで、設定ファイル（`~/.doc-db/doc-db.yaml`）配置手順・OpenAI API キー環境変数設定手順・Claude Code / Claude Desktop への MCP サーバー登録手順を明示する |
-| FML-06 | Formula の `test` で CLI のバージョンと同梱 YAML を検証する。Rust 版では一時データベースを使用し、ループバックの MCP `initialize` でサーバー名とバージョンを照合する。                |
+| ID     | 要件                                                                                                                                                                                                                             |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| FML-01 | Formula はソースビルド方式で動作する。Rust 版は `fetch` で Cargo.lock に固定された依存関係を取得し、`install` の Cargo ビルドはオフラインで実行する。                                                                            |
+| FML-02 | Formula は対象 git tag（例: `v0.1.0`、形式は VER-06 で確定）の commit を `url` + `tag` + `revision` で固定参照する。version bump 時は tag・revision を Formula 側でも更新する                                                    |
+| FML-03 | Formula は対象ソースのビルド依存と macOS バージョン依存（`depends_on macos: :ventura`）を宣言する。                                                                                                                              |
+| FML-04 | ビルド成果物は `doc-db` という名前のシングルバイナリとして `bin/` 配下にインストールされる                                                                                                                                       |
+| FML-05 | `caveats` で、設定ファイルの配置、provider の選択、OpenAI を使う場合のキー、ローカルを使う場合のモデル準備・TEI の起動・動作環境、Claude Code / Claude Desktop への MCP 登録を案内する。                                         |
+| FML-06 | `brew test` で CLI のバージョンと同梱 YAML を検証する。ローカル推論対応版は、テスト自身のループバック上の Embedding スタブと一時 DB を使い、MCP `initialize` でサーバー名とバージョンを照合する。API キーと実 TEI に依存しない。 |
 
 ### FNC-103 バージョン整合性 dl-jktpys
 
 リリース時に Formula と他のバージョン参照箇所が乖離していないことを機械的に検証できる必要がある。
 
-| ID     | 要件                                                                                                                                                                         |
-| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| VER-01 | プロジェクト内のバージョン正本（canonical）は `VERSION` ファイル（plain text）とする                                                                                         |
-| VER-02 | バイナリは `doc-db --version` でバージョン文字列を出力する。バージョン値はビルド時に VERSION ファイルから取得する。                                                          |
-| VER-03 | `--version` は OPENAI API キー検証・設定ファイル読み込み・サーバー起動より前に処理し、即時終了すること（Homebrew test の `brew test doc-db` が長時間化しないようにするため） |
-| VER-04 | CHANGELOG.md の最新リリースエントリのバージョンは canonical と一致しなければならない                                                                                         |
-| VER-05 | `.version-config.yaml` の version_file は VERSION ファイルを指していなければならない                                                                                         |
-| VER-06 | リリースタグおよび Formula の `tag:` は `v{canonical}`（例: `v0.1.0`）形式で統一する。`.version-config.yaml` の `tag_format` は `v{version}` を維持する                      |
-| VER-07 | Formula の `revision:` フィールドの値は、`git tag v{version}` が指す commit の SHA と一致していなければならない                                                              |
-| VER-08 | VER-04 / VER-05 / VER-06（Formula `tag:`）は version bump 直後に検証可能であること（`scripts/verify_version_consistency.sh` 相当）                                           |
-| VER-09 | タグが main の第1親履歴上にあり、タグ時点の VERSION と Formula tag が一致することを確認する。配布前に VER-07 も検証する。                                                    |
+| ID     | 要件                                                                                                                                                     |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| VER-01 | プロジェクト内のバージョン正本（canonical）は `VERSION` ファイル（plain text）とする                                                                     |
+| VER-02 | バイナリは `doc-db --version` でバージョン文字列を出力する。バージョン値はビルド時に VERSION ファイルから取得する。                                      |
+| VER-03 | `--version` と `--help` は設定読み込み・API キー検査・推論の動作テスト・サーバー起動より先に処理して終了する。`--show-config` は設定を読むが接続しない。 |
+| VER-04 | CHANGELOG.md の最新リリースエントリのバージョンは canonical と一致しなければならない                                                                     |
+| VER-05 | `.version-config.yaml` の version_file は VERSION ファイルを指していなければならない                                                                     |
+| VER-06 | リリースタグおよび Formula の `tag:` は `v{canonical}`（例: `v0.1.0`）形式で統一する。`.version-config.yaml` の `tag_format` は `v{version}` を維持する  |
+| VER-07 | Formula の `revision:` フィールドの値は、`git tag v{version}` が指す commit の SHA と一致していなければならない                                          |
+| VER-08 | VER-04 / VER-05 / VER-06（Formula `tag:`）は version bump 直後に検証可能であること（`scripts/verify_version_consistency.sh` 相当）                       |
+| VER-09 | タグが main の第1親履歴上にあり、タグ時点の VERSION と Formula tag が一致することを確認する。配布前に VER-07 も検証する。                                |
 
 ### FNC-104 インストール後ガイダンス dl-rxr58p
 
