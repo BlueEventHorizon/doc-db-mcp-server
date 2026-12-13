@@ -1,5 +1,5 @@
 {
-  "applied_hash": "db555933ce1a292287dc2419d5402cc53246b7673a96dbe765eaa2a4b5dc67e0",
+  "applied_hash": "ec754cd1d41625aea2db1282dee9b807713535fdfd64047fe90166f5362c95c2",
   "content_hash": "",
   "doc_link_id": "dl-jxy5ch",
   "keywords": [],
@@ -10,12 +10,6 @@
   "purpose": "",
   "references": [],
   "sections": [
-    {
-      "content_hash": "07cd48ec02051cec4516545941fd52b72a8fd684bc09857d178efbd293ba3f74",
-      "heading": "APP-004 ローカル推論（Embedding / Rerank）要件定義書",
-      "position": 0,
-      "section_id": "dl-50at4b"
-    },
     {
       "content_hash": "0f25411060316b6001cfd258f4223704e15905d26535a39d31c09f754f10009c",
       "heading": "スコープ外",
@@ -53,16 +47,22 @@
       "section_id": "dl-2qa5fd"
     },
     {
-      "content_hash": "460cf13f1da1eef4f436b6a677ca4e3fc8577a9f9a5c221c0a800e3fe24f1e43",
-      "heading": "要件一覧",
-      "position": 4,
-      "section_id": "dl-7750e8"
-    },
-    {
       "content_hash": "5af0644c75507743d711dedb3387da34d7db4737fea7c9dae32e4197cf297d23",
       "heading": "FNC-402 [provider]ごとの DB",
       "position": 6,
       "section_id": "dl-488s7n"
+    },
+    {
+      "content_hash": "6f305740004e0f0a096ca1cc121242c2094adebeb8958862784c1d26d015cf96",
+      "heading": "FNC-403 Embedding",
+      "position": 7,
+      "section_id": "dl-1th94w"
+    },
+    {
+      "content_hash": "76287e4211b47cd357c263ae155803fe2b2dd77a1d57674bcd3c9dd71eec6a09",
+      "heading": "FNC-406 動作環境の確認",
+      "position": 10,
+      "section_id": "dl-h4x5tt"
     },
     {
       "content_hash": "78f163d323a0900eb7da565ae5e1a6c4256fd6ec4d8f8d1560b99115aeb6e988",
@@ -71,22 +71,22 @@
       "section_id": "dl-z8hszw"
     },
     {
-      "content_hash": "7a048d8514469108cbf8230f74ed5f1f4e47194de498a2d97697b5227e003eb8",
-      "heading": "FNC-403 Embedding",
-      "position": 7,
-      "section_id": "dl-1th94w"
-    },
-    {
       "content_hash": "7de9f53b5f697883d121d4b47cb8b39cf3a1e01d8f49b7df15e9f43a64f3defb",
       "heading": "概要",
       "position": 1,
       "section_id": "dl-sp12bh"
     },
     {
-      "content_hash": "9c81db3daa8521c6de1c2324f6b760888652cfb41e4174b7e08086f8cec67381",
-      "heading": "未確定事項",
-      "position": 19,
-      "section_id": "dl-xps7s9"
+      "content_hash": "80a78208b876cef0dfbf7af0d771c69cd03613b81ab65b5bedffa0dc855db436",
+      "heading": "APP-004 ローカル推論（Embedding / Rerank）要件定義書",
+      "position": 0,
+      "section_id": "dl-50at4b"
+    },
+    {
+      "content_hash": "87e80606b94651a7940b3808c0352d278f5471f707312d45b3a919937b1d6861",
+      "heading": "要件一覧",
+      "position": 4,
+      "section_id": "dl-7750e8"
     },
     {
       "content_hash": "a4dbd077cdb1c4b5768244102a600540f9e9c0730ef3fba61cc552a1d1d81b54",
@@ -101,16 +101,16 @@
       "section_id": "dl-snzdy7"
     },
     {
-      "content_hash": "b210d59a02660b717ecbb40cd8030c666f0d8d804ecb1648e18ff278d8617edc",
-      "heading": "FNC-406 動作環境の確認",
-      "position": 10,
-      "section_id": "dl-h4x5tt"
-    },
-    {
       "content_hash": "c7220e7f88caa0d0a7549d85cddf4957844a3d313aa7f9d20e9a53a5655df459",
       "heading": "前提条件",
       "position": 3,
       "section_id": "dl-hzm8a1"
+    },
+    {
+      "content_hash": "d5d203c1d944905f8cf82091324e51d294e1d89da07bb4a6f8500cce6d598aad",
+      "heading": "未確定事項",
+      "position": 19,
+      "section_id": "dl-xps7s9"
     },
     {
       "content_hash": "ddfaf9ffe826df3218de509e67aec24d851f2c36c2642d0248e0a2f052d7233c",

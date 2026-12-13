@@ -10,12 +10,12 @@ doc-db が起動のたびに送っている動作テスト（rust/network.rs の
         ファイルが無ければ作る。既存のファイルが読めない・形が違うときは、上書きせずに失敗する。
     measure_fingerprint.py report <JSON>
         provider ごとに、記録されたすべてのベクトル（実行をまたぐ）のすべての組のコサイン類似度の
-        最小値・平均と、実行の数・ベクトルの数を出す。実行の数が 3 未満の provider には注意を添える。
+        最小値・平均と、実行の数・ベクトルの数を出す。local の実行の数が 3 未満なら注意を添える。
 
 測り方（DES-004 §6.9）:
     local   利用者がローカル推論サーバーを起動し、measure を実行する。ローカル推論サーバーを
             起動し直して、3 回以上実行する。接続先は loopback だけで、外部へは何も送らない。
-    openai  API キーが使えるうちに、時間をおいて 3 回以上実行する。送るのは、起動のたびに
+    openai  API キーで実行する（回数は求めない。1 回の測定で揺れが無かった。DES-004 §6.4）。送るのは、起動のたびに
             送っている動作テストと同じ文だけである。
 
 送る要求: `POST {base}/v1/embeddings` に {"model", "input": [文], "encoding_format": "float"}。
@@ -50,6 +50,7 @@ from pathlib import Path
 # rust/network.rs の PROBE_TEXT と同じ文（DES-004 §6.3）
 PROBE_TEXT = "doc-db の動作テストと、モデルの指紋に使う決まった文です。"
 VECTORS_PER_RUN = 20
+# local だけに求める実行の数（DES-004 §6.9）。openai は 1 回の測定で揺れが無く、回数を求めない（§6.4）
 MIN_RUNS = 3
 TIMEOUT_SECONDS = (
     60  # 設定の embedding.timeout_seconds / local.timeout_seconds の既定値
@@ -465,19 +466,21 @@ def measure(provider: str, base_url: str, path: Path, environ, out) -> int:
         f"（この provider の {runs} 回目の実行）→ {path}",
         file=out,
     )
-    if runs < MIN_RUNS:
+    if needs_more_runs(provider, runs):
         print(
-            f"続けて、{guidance(provider)}（{MIN_RUNS} 回以上）。"
+            f"続けて、{GUIDANCE}（{MIN_RUNS} 回以上）。"
             f"結果は `measure_fingerprint.py report {path}` で出せます",
             file=out,
         )
     return EXIT_OK
 
 
-def guidance(provider: str) -> str:
-    if provider == "local":
-        return "ローカル推論サーバーを起動し直して、もう一度実行してください"
-    return "時間をおいて、もう一度実行してください"
+GUIDANCE = "ローカル推論サーバーを起動し直して、もう一度実行してください"
+
+
+def needs_more_runs(provider: str, runs: int) -> bool:
+    """実行の数が足りないか。回数を求めるのは local だけ（DES-004 §6.9）。"""
+    return provider == "local" and runs < MIN_RUNS
 
 
 def similarity_stats(vectors: list) -> tuple:
@@ -528,10 +531,10 @@ def report(path: Path, out) -> int:
             print(
                 "  コサイン類似度: 組がありません（ベクトルが 1 本だけです）", file=out
             )
-        if len(mine) < MIN_RUNS:
+        if needs_more_runs(provider, len(mine)):
             print(
                 f"  注意: 実行の数が {len(mine)} で、DES-004 §6.9 の {MIN_RUNS} 回以上に足りません。"
-                f"{guidance(provider)}",
+                f"{GUIDANCE}",
                 file=out,
             )
     return EXIT_OK

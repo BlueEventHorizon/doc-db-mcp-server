@@ -463,6 +463,34 @@ fn model_identity_is_recorded_then_enforced() {
     assert!(format!("{error:#}").contains("指紋"), "{error:#}");
 }
 
+/// EMB-406・DES-004 §6.4: 指紋の許容差は 0.999 で確定した（TBD-403）。記録した指紋とのコサイン類似度が
+/// 0.999 のすぐ上なら一致とし、すぐ下なら起動を中止する。定数の値や比較の向きが変わると失敗する。
+#[test]
+fn fingerprint_tolerance_boundary_is_0_999() {
+    assert_eq!(store::FINGERPRINT_MIN_SIMILARITY, 0.999);
+    let identity = vec![
+        ("provider", "local".to_owned()),
+        ("model", "m".to_owned()),
+        ("revision", "r1".to_owned()),
+        ("dim", "3".to_owned()),
+        ("query_prefix", "q: ".to_owned()),
+        ("document_prefix", "d: ".to_owned()),
+    ];
+    // 記録 [1, 0, 0] とのコサイン類似度が cos θ になる単位ベクトル。
+    let at = |similarity: f64| {
+        let angle = similarity.acos();
+        [angle.cos() as f32, angle.sin() as f32, 0.0]
+    };
+    let mut db = Connection::open_in_memory().unwrap();
+    db.execute_batch(include_str!("../schema.sql")).unwrap();
+    assert!(store::verify_or_record_identity(&mut db, &identity, &[1.0, 0.0, 0.0]).unwrap());
+    // すぐ上: 一致（記録し直さない）。
+    assert!(!store::verify_or_record_identity(&mut db, &identity, &at(0.9995)).unwrap());
+    // すぐ下: 起動を中止する。
+    let error = store::verify_or_record_identity(&mut db, &identity, &at(0.9985)).unwrap_err();
+    assert!(format!("{error:#}").contains("指紋"), "{error:#}");
+}
+
 /// PRV-07・CMP-401: 検索の結果に、使った provider を付ける。
 #[tokio::test]
 async fn query_result_reports_the_provider() {

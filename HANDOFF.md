@@ -1,6 +1,6 @@
 # 引き継ぎ: local-embedding（Embedding と Rerank をローカル推論サーバーへ移す）
 
-次にこの作業を続ける AI への引き継ぎの入口。2026-12-12 時点。前の環境（64GB の Mac）では、もう動かせない。
+次にこの作業を続ける AI への引き継ぎの入口。2026-12-13 時点で更新（初版は 2026-12-12）。前の環境（64GB の Mac）では、もうローカル推論サーバーを動かせない。
 
 > このファイルと `handoff/` は作業の引き継ぎのための一時の資料である。main へ merge する前に削除する（§7）。
 
@@ -20,7 +20,7 @@
 | 文書                                                                                          | 内容                                                                                |
 | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
 | [CLAUDE.md](CLAUDE.md)                                                                        | プロジェクトの規則・リリースの段階（フェーズ 0〜6）                                 |
-| [APP-004 要件定義書](docs/specs/local-embedding/requirements/APP-004_local_embedding_spec.md) | この feature の要件。未決は TBD-401・TBD-403（末尾の表）                            |
+| [APP-004 要件定義書](docs/specs/local-embedding/requirements/APP-004_local_embedding_spec.md) | この feature の要件。未決事項は無い（TBD-401・TBD-403 は 2026-12-13 に確定）        |
 | [DES-004 設計書](docs/specs/local-embedding/design/DES-004_local_inference_design.md)         | 設計。§6.9（準備・動作環境・指紋）、§6.10（評価）、§5 の契約 M-01〜M-21             |
 | [GLS-001 用語集](docs/specs/local-embedding/glossary/GLS-001_local_embedding_glossary.md)     | `[用語]` の定義。日常の意味で読まない                                               |
 | [計画書](docs/specs/local-embedding/plan/local-embedding_plan.json)                           | タスクの状態。**状態は forge の script でだけ変える**（手で編集しない）             |
@@ -33,19 +33,19 @@
 
 ## 3. 進み具合
 
-計画書のタスク（2026-12-12 時点）:
+計画書のタスク（2026-12-13 時点）:
 
-| タスク             | 状態            | 内容                                                                       |
-| ------------------ | --------------- | -------------------------------------------------------------------------- |
-| TASK-001〜013, 020 | completed       | 実装・テスト・準備の script・評価の `--provider`・実物での確認（TASK-008） |
-| **TASK-014**       | **in_progress** | 利用者の測定をまとめ、TBD-401・TBD-403 を確定する（§4）                    |
-| TASK-015           | pending         | Formula の test を stub に置き換え、caveats を直す                         |
-| TASK-016           | pending         | README と常駐の案内、設定のサンプルのコメント                              |
-| TASK-017           | pending         | CLAUDE.md・AI_INTEGRATION_GUIDE・同梱 SKILL の OpenAI 前提の記述           |
-| TASK-018           | pending         | CHANGELOG の `[Unreleased]`                                                |
-| TASK-019           | pending         | リリースの前の条件をそろえて確かめる                                       |
+| タスク             | 状態            | 内容                                                                             |
+| ------------------ | --------------- | -------------------------------------------------------------------------------- |
+| TASK-001〜013, 020 | completed       | 実装・テスト・準備の script・評価の `--provider`・実物での確認（TASK-008）       |
+| **TASK-014**       | **in_progress** | 決定した値の反映は実装済み・**未コミット**。レビューと計画書の更新の途中（§4.3） |
+| TASK-015           | pending         | Formula の test を stub に置き換え、caveats を直す                               |
+| TASK-016           | pending         | README と常駐の案内、設定のサンプルのコメント                                    |
+| TASK-017           | pending         | CLAUDE.md・AI_INTEGRATION_GUIDE・同梱 SKILL の OpenAI 前提の記述                 |
+| TASK-018           | pending         | CHANGELOG の `[Unreleased]`                                                      |
+| TASK-019           | pending         | リリースの前の条件をそろえて確かめる                                             |
 
-最後のコミット: `fix(eval): 評価のコーパスを作業ツリーではなく固定したコミット（1b20e33）から取り出す`（`git log` で確かめる）。
+最後のコミット: `docs(local-embedding): 別の環境で作業を続けるための引き継ぎの資料を置く`（`git log` で確かめる）。TASK-014 の変更は作業ツリーにだけある（§4.3）。
 
 ## 4. TASK-014: 測定の結果と残り
 
@@ -55,9 +55,9 @@
 | ----- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | (a)   | 準備の手順を実際の Hub に対して実行     | 合格。空のディレクトリへ 2 モデルを取得（2.4GB）し、全ファイル一致。再実行で取得し直さない（10 ファイルすべて「一致」）               | `provision-download.log`・`provision-verify.log`・`provision-download-again.log` |
 | (b-1) | local の指紋の揺れ（起動し直して 3 回） | 3 回 × 20 本、1770 組。コサイン類似度の最小値・平均とも 1.000000000000                                                                | `fingerprint.json`・`fingerprint-report.txt`・`fingerprint-measure.log`          |
-| (b-2) | openai の指紋の揺れ                     | **1/3 回**（2026-12-12 12:13 JST）。20 本、190 組で最小値 1.0                                                                         | 同上                                                                             |
+| (b-2) | openai の指紋の揺れ                     | 1 回（2026-12-12 12:13 JST）。20 本、190 組で最小値 1.0。2・3 回目は利用者の判断で行わない                                            | 同上                                                                             |
 | (d)   | local の検索品質（固定したコーパス）    | 合格。全体 0.97、長文 1.00、短い語 1.00、特殊な語 0.92、英語 0.97、返却チャンク数の平均 22.7（APP-004 QLT-401・QLT-402 の記録と一致） | `eval-local.md` / `.json` / `.log`                                               |
-| (c)   | 搭載メモリの少ない Mac                  | **未実施**（利用者の判断で、行わない可能性が高い）                                                                                    | —                                                                                |
+| (c)   | 搭載メモリの少ない Mac                  | 行わない（確かめる端末が無い。利用者の判断）                                                                                          | —                                                                                |
 
 補足:
 
@@ -65,20 +65,44 @@
 - 作業ツリーの文書（33 件）で測ると全体 0.95 になった。これが評価のコーパスを固定した理由（`scripts/eval/BASELINE.md`「コーパスの固定」）
 - メモリの測定値（64GB の Mac）: Embedding は待機中 17GB、起動の途中のピーク 53〜56GB。Rerank は待機中 2.6GB（APP-004 ENV-401 に記録済み）
 
-### 4.2 残り（この順に行う）
+### 4.2 利用者の決定（2026-12-13。forge:consult で 1 件ずつ決めた）
 
-1. **(b-2) openai の 2 回目・3 回目**（前回から 1 時間以上あける。外部へ送るので、実行の前に利用者の承認を得る。送るのは動作テストの決まった文だけ）
-   - API キーは環境変数 `OPENAI_API_DOCDB_KEY`。**AI はキーの値を読まない・表示しない**（script が読む）
-   - キーが既に使えなければ、1 回の記録のまま進めてよいかを利用者に相談する（OpenAI は TBD-403 の主対象ではない。許容差は local の揺れで決まる）
-2. **(c)** を行うかを利用者に確かめる。行わないなら、TBD-401 を「64GB の Mac で確認済み、それ未満は未確認」と要件に記録する案を出して承認を得る
-3. 利用者に聞く: 前の環境で Embedding のローカル推論サーバーが `--max-batch-tokens 8192` 付きで起動されていた理由。メモリを減らす起動の方法（TBD-401 の後半）として要件に書ける可能性がある
-4. まとめを作る: §6 の手順で `summarize.py` を実行し、TBD-401・TBD-403 の値の案を利用者に示して承認を得る
-   - TBD-403 の材料: local は起動し直しても類似度 1.0（揺れ無し）。現在の暫定値は `rust/store.rs` の `FINGERPRINT_MIN_SIMILARITY = 0.999`
-5. 承認された値を反映する: APP-004（TBD-401・TBD-403 を確定し、未決の表から外す）・DES-004 §6.9・`rust/store.rs` の `FINGERPRINT_MIN_SIMILARITY` とそのコメント・`scripts/local/check_local_env.py` の (4)（必要なメモリ）
-6. 境界のテストを足す（Rust と `make test-scripts`）。`cargo test --locked` と `make test-scripts` を通す
-7. `/forge:review` → 最終確認 → `update_plan_status.py --to completed --task TASK-014` → コミット
+| 事項                           | 決定                                                                                                                                                                                                      |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TBD-401 必要なメモリ           | **32GB**。実測は 64GB の Mac だけ（待機中 Embedding 17GB・Rerank 2.6GB）で、それより少ない Mac では確かめていないことを併記する。起動の途中のピーク 53〜56GB はウォームアップの一時的な確保として含めない |
+| ENV-403（小さい Mac での合格） | 確かめる端末が無いため、**リリースの条件にしない**。32GB の Mac での結果が得られたら ENV-401 を見直す                                                                                                     |
+| TBD-403 指紋の許容差           | **0.999 で確定**（コードの値は変えない）。目的は取り違えの検出で、悪意の検出ではない。照合は起動時 1 回で、動作テストの結果を使うので追加の費用は無い                                                     |
+| openai の指紋の 2・3 回目      | **行わない**。許容差は local の 3 回の測定で決めた                                                                                                                                                        |
+| メモリを減らす起動の方法       | 効果を確かめていないため要件にしない                                                                                                                                                                      |
 
-### 4.3 測定の script を使える状態に戻す
+### 4.3 現在の状態（未コミットの作業）
+
+決定の反映は実装済みで、**まだコミットしていない**。作業ツリーの変更:
+
+- `docs/specs/local-embedding/requirements/APP-004_local_embedding_spec.md`: EMB-406・ENV-401・ENV-403・未確定事項（「なし」にし、2 つの確定を利用者の判断として記録）
+- `docs/specs/local-embedding/design/DES-004_local_inference_design.md`: §6.4（確定の根拠・値の意味・照合の費用）、§6.9（(4) は 32GB、`measure_fingerprint.py` の記述）、M-11、§8（「なし」）
+- `rust/store.rs`: `FINGERPRINT_MIN_SIMILARITY` のコメント（確定。別のチップでの揺れは測っていない）
+- `rust/tests/local.rs`: `fingerprint_tolerance_boundary_is_0_999`（0.9995 で一致・0.9985 で中止）を追加
+- `scripts/local/check_local_env.py`: `REQUIRED_MEMORY_BYTES = 32 * 1024**3`
+- `scripts/local/check_local_env_test.py`: 偽の端末の既定を 64GB に、32GB ちょうどで合格・1 バイト不足で不合格・未設定で「未確定」のテスト
+- `scripts/local/measure_fingerprint.py` と `_test.py`: 回数の注意は local だけ（openai には出さない）
+- `docs/specs/local-embedding/plan/local-embedding_strategy.md`: 決定に合わせた注記（**下の計画書の更新で plan-strategist が書き直し中だった**）
+
+確認済み: `cargo test --locked` 全件成功（234 件 + 境界のテスト）、`make test-scripts` 成功、`dprint check` 成功。
+
+途中の作業:
+
+1. **TASK-014 のレビュー**（review_id `345e840e9ddd4517b12dcb2952c74d6a`、ラウンド 3 まで）
+   - ラウンド 1〜3 の所見は直した。残りは「計画書（plan.json）が決定と食い違う」（TASK-014 の (b)(c) と受け入れ基準「(a)〜(d) の結果が記録されている」、TASK-019 の「ENV-403 の合格の記録」、要件の対応表の ENV-403 の題名）
+   - 「プロジェクトのコーディング規約が無い」所見は対応しない（docs/rules/ が無いことによる。毎ラウンド出る）
+   - レビューの保持物は `.temp/` にあり、新しい環境には無い。**新しい環境では新しいレビューを起動する**（`/forge:review --diff --auto`）
+2. **計画書の更新**（`/forge:start-plan local-embedding` の更新モード。利用者が「更新する」と承認済み）
+   - plan.json は手で編集できない（forge の規則）。正規の経路で、TASK-014 の (b) を「local 3 回・openai 1 回」、(c) を「行わない（利用者の判断）」、受け入れ基準をそれに合わせ、TASK-019 から ENV-403 をリリースの条件から外し、ENV-403 の題名を直す。タスクの状態は引き継ぐ
+   - 済み: specs の索引の更新（版 6）と検索、rules の検索（0 件）、plan-strategist による戦略書の更新（Phase 3.3 の `check` は ok。戦略書に「2026-12-13 時点の進み具合」の節が加わった）
+   - 次: **Phase 3.4（戦略書を利用者に示して承認を得る）** → Phase 4（候補 JSON → `write_plan.py`）→ Phase 5（`/forge:review --files <plan.json> --auto`）→ specs の索引の更新 → コミット
+3. 上の 2 つが済んだら: 最終確認 → `update_plan_status.py --to completed --task TASK-014` → コミット（変更の全体を 1 つ、または「値の反映」と「計画書の更新」の 2 つ）
+
+### 4.4 測定の script を使える状態に戻す（測り直すときだけ）
 
 `handoff/local-embedding/` の script は `.temp/` の下に置かれる前提で書かれている（`summarize.py` は自分の 2 つ上をリポジトリのルートとみなし、既定で `.temp/measure-local/results/` を読む）。`.temp/` は git の管理の外なので、使う前に写し戻す。
 
@@ -123,6 +147,12 @@ python3 scripts/local/measure_fingerprint.py report .temp/measure-local/results/
 ## 7. TASK-014 の後
 
 1. TASK-015〜019 を `/forge:start-implement local-embedding` で順に行う（計画書の依存のとおり。TASK-019 でリリースの前の条件を確かめ、`make eval EVAL_PROVIDER=local` を回す）
+   - 利用者の指示: README・CHANGELOG など、やっていないことは全部、急いで行う。推奨案で進める
+   - TASK-015 の調査済みの事実:
+     - いまの Formula の `test` は、ダミーの API キーで起動している。新しい実装（`auto` で動作テスト）では失敗する見込みなので、必ず直す
+     - 準備の script `provision_models.py` を Formula は配布していない。`share/doc-db` に同梱して caveats から案内し、DES-004 §6.9 にもそう書き足す予定
+     - caveats の必要なメモリは 32GB。64GB の Mac だけで実測したことを併記する（README と同じ値にする。TASK-016 の受け入れ基準）
+   - `make eval EVAL_PROVIDER=local` はローカル推論サーバーが要る。利用者に起動してもらう（§5）
 2. `/forge:merge-specs docs/specs/base local-embedding` で APP-004・DES-004 を APP-001・DES-001 へ反映する
    - あわせて、テスト `config_requires_every_section_except_log_and_trash` を、DES-001 の対応表と一緒に改名する（残件）
 3. 計画書・実装戦略書・`plan/tasks/` を残すか破棄するかを、利用者に確かめる（3 つは一緒に扱う）
@@ -141,6 +171,8 @@ python3 scripts/local/measure_fingerprint.py report .temp/measure-local/results/
 - 起こりえない経路（狭いタイミング窓など）に時間を使わない。稀でも必ず起こるものは直す
 - レビューで「docs/rules/ が無い」だけの所見は、未対応として記録し、聞かずに進む
 - 返答は日本語で簡潔に。問いには最初の 1 文で答える。確かめていないことを確かめたように言わない
+- **利用者に判断を求める論点が複数あるときは、`/forge:consult` を使い、一覧を示して 1 件ずつ進める**（まとめて何問も書かない）
+- 決まらないことを理由に止まり続けない。仮でも決めて進める（利用者の言葉:「わかんないからできないって言ったら、永久にループに回る」）
 - Python は標準ライブラリだけ（PyYAML などを足さない）。コミットの前に `dprint fmt`。DIF-02 の不変条件のテストを緑に保つ
 
 ## 9. forge の操作の要点

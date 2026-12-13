@@ -265,7 +265,9 @@ class MeasureFingerprintTest(unittest.TestCase):
                 float(section["コサイン類似度の平均"]), mean, places=10
             )
             self.assertLess(smallest, mean)
-            self.assertIn("3 回以上に足りません", section["注意"])
+        # 回数を求めるのは local だけ（DES-004 §6.9）。openai には注意を出さない
+        self.assertIn("3 回以上に足りません", sections["local"]["注意"])
+        self.assertNotIn("注意", sections["openai"])
         self.assertEqual(sections["local"]["model"], "cl-nagoya/ruri-v3-310m")
         self.assertEqual(sections["local"]["接頭辞"], '"検索文書: "')
         self.assertEqual(sections["openai"]["接頭辞"], '""')
@@ -279,7 +281,7 @@ class MeasureFingerprintTest(unittest.TestCase):
         sections = parse_report(out)
         self.assertEqual(sections["local"]["実行の数"], "3")
         self.assertNotIn("注意", sections["local"])
-        self.assertIn("注意", sections["openai"])
+        self.assertNotIn("注意", sections["openai"])
 
     # 受け入れ基準 2（失敗時）: 401 の本文にキーが含まれても、どこにも出さない
     def test_api_key_is_not_shown_on_failure(self):

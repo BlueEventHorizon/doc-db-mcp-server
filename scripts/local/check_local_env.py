@@ -62,9 +62,9 @@ PM = _load_provision_models()
 # provision_models.MODELS は (Embedding, Rerank) の順（同 script の表が正本。DES-004 §6.9）
 EMBEDDING_MODEL, RERANK_MODEL = PM.MODELS
 
-# ENV-401 の必要なメモリ（バイト）。未確定（TBD-401）の間は None とし、(4) を「未確定」と書く。
-# 値が確定したら、ここ 1 か所を数値に変えれば (4) が合否に加わる。
-REQUIRED_MEMORY_BYTES = None
+# ENV-401 の必要なメモリ（バイト）。32GB（TBD-401 で確定）。実測は 64GB の Mac だけで、起動の途中の
+# ピークはウォームアップの一時的な確保として含めない。None にすると (4) を「未確定」と書く。
+REQUIRED_MEMORY_BYTES = 32 * 1024**3
 
 ROUTER = "text-embeddings-router"
 LOOPBACK = "127.0.0.1"
@@ -844,7 +844,7 @@ def judge(host: dict, status: dict, samples: list) -> list:
                 "4",
                 name,
                 PENDING,
-                "必要なメモリの値が未確定（TBD-401）。合否は (1)〜(3) で決めた",
+                "必要なメモリの値が未設定。合否は (1)〜(3) で決めた",
             )
         )
     elif host["memory_bytes"] is None:
@@ -1011,7 +1011,7 @@ def measure(model_root: Path, environ: dict, settings: Settings, log_dir: Path) 
         measurements["measurement_errors"] = sorted(set(sampler.errors))[:20]
     measurements["samples"] = samples
     measurements["recorded_only"] = (
-        "メモリ・各時間は TBD-401 の材料として記録するだけで、合否に使わない（DES-004 §6.9）"
+        "メモリ・各時間は ENV-401 の値を見直す材料として記録するだけで、合否に使わない（DES-004 §6.9）"
     )
     result["measurements"] = measurements
     items = judge(host, status, samples)

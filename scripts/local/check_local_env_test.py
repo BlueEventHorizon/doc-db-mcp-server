@@ -116,7 +116,7 @@ SYSCTL_STUB = r"""
 import os, sys
 key = sys.argv[-1]
 values = {
-    "hw.memsize": os.environ.get("STUB_MEMSIZE", str(16 * 1024**3)),
+    "hw.memsize": os.environ.get("STUB_MEMSIZE", str(64 * 1024**3)),
     "machdep.cpu.brand_string": "Apple M-stub",
     "kern.memorystatus_vm_pressure_level": os.environ.get("STUB_PRESSURE", "1"),
 }
@@ -249,16 +249,15 @@ class CheckLocalEnvTest(unittest.TestCase):
     def results(self, result: dict) -> dict:
         return {item["id"]: item["result"] for item in result["criteria"]}
 
-    # 合格（(4) は TBD-401 の間「未確定」）
-    def test_pass_with_item_4_pending(self):
-        code, result, out, err = self.run_check()
+    # 合格（必要なメモリ 32GB ちょうどの端末。TBD-401 で確定した値）
+    def test_pass_with_exactly_the_required_memory(self):
+        code, result, out, err = self.run_check(STUB_MEMSIZE=str(32 * 1024**3))
         self.assertEqual(code, cle.EXIT_PASS, out + err)
         self.assertEqual(result["verdict"], "合格")
         self.assertEqual(
-            self.results(result), {"1": "合格", "2": "合格", "3": "合格", "4": "未確定"}
+            self.results(result), {"1": "合格", "2": "合格", "3": "合格", "4": "合格"}
         )
-        self.assertIn("TBD-401", result["criteria"][3]["reason"])
-        self.assertIsNone(result["required_memory_bytes"])
+        self.assertEqual(result["required_memory_bytes"], 32 * 1024**3)
         m = result["measurements"]
         self.assertIsNotNone(m["startup_to_ready_seconds"])
         self.assertEqual(m["embedding_chunks"], 64)
@@ -270,7 +269,7 @@ class CheckLocalEnvTest(unittest.TestCase):
         self.assertEqual(m["memory"]["idle_bytes"], 2 * 2097152)
         self.assertEqual(m["memory"]["methods"], ["footprint"])
         host = result["host"]
-        self.assertEqual(host["memory_bytes"], 16 * 1024**3)
+        self.assertEqual(host["memory_bytes"], 32 * 1024**3)
         self.assertEqual(host["cpu_brand"], "Apple M-stub")
         self.assertEqual(host["sw_vers"]["ProductName"], "macOS")
         self.assertEqual(host["router_version"], "text-embeddings-router 1.10.0-stub")
@@ -279,14 +278,17 @@ class CheckLocalEnvTest(unittest.TestCase):
             self.assertEqual(server["stop"]["processes_remaining"], False)
         self.assert_no_process_left()
 
-    def test_item_4_works_once_the_required_memory_is_set(self):
-        with mock.patch.object(cle, "REQUIRED_MEMORY_BYTES", 32 * 1024**3):
-            code, result, _, _ = self.run_check()
+    # 境界: 32GB に 1 バイト足りない端末は (4) が不合格（全体も不合格）
+    def test_fail_when_memory_is_one_byte_short_of_32gb(self):
+        code, result, _, _ = self.run_check(STUB_MEMSIZE=str(32 * 1024**3 - 1))
         self.assertEqual(self.results(result)["4"], "不合格")
         self.assertEqual(code, cle.EXIT_FAIL)
-        with mock.patch.object(cle, "REQUIRED_MEMORY_BYTES", 8 * 1024**3):
+
+    # 必要なメモリを未設定（None）にすると (4) は「未確定」で、合否は (1)〜(3) で決まる
+    def test_item_4_is_pending_when_the_required_memory_is_unset(self):
+        with mock.patch.object(cle, "REQUIRED_MEMORY_BYTES", None):
             code, result, _, _ = self.run_check()
-        self.assertEqual(self.results(result)["4"], "合格")
+        self.assertEqual(self.results(result)["4"], "未確定")
         self.assertEqual(code, cle.EXIT_PASS)
 
     # 不合格: (1) Apple Silicon でない
