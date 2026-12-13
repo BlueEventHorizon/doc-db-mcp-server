@@ -230,6 +230,8 @@ log:
 
 `provider.select` で推論方式を選びます。
 
+YAML を直接編集せずに、`doc-db provider get` で設定値を確認し、`doc-db provider set local`（または `openai` / `auto`）で変更できます。使い方は `doc-db provider --help` を参照してください。`set` は設定のみを変更します。反映には doc-db の再起動が必要で、再起動後に選ばれた方式は起動ログで確認できます。
+
 - `openai`: 起動時に OpenAI への動作テストが必要。API キーは `OPENAI_API_DOCDB_KEY`（未設定なら `OPENAI_API_KEY`）で渡し、YAML には書きません。
 - `local`: API キーは不要。先にローカルの Embedding・Rerank サーバーを起動します。
 - `auto`（既定）: キーがなければ `local`。キーがあれば OpenAI を動作テストし、失敗した場合は `local` で起動を試みます。決定は起動時の1回で、ログで確認できます。

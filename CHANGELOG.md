@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `doc-db provider get`、`doc-db provider set <openai|local|auto>`、`doc-db provider --help` を追加しました。YAML を手で編集せずに推論方式の設定を確認・変更できます。変更は再起動後に反映されます。
 - 設定に `provider` と `local` の節を追加しました。起動時の動作テストで Embedding を取得し、DB に保存したモデルの識別子と指紋を照合します。識別子や指紋が記録されていない既存 DB には初回起動時に記録します。`local` では OpenAI API キーは不要です。
 - 検索結果に `provider` を追加しました。`auto` が OpenAI の失敗でローカルへ切り替わった場合は、警告に切替理由と対象 KEY の最後の成功した同期時刻が載ります。
 - 固定モデルの取得・検証、ローカル動作環境の測定、モデル指紋の測定を行うスクリプトを追加しました。Homebrew 配布にはモデルの準備スクリプトを同梱します。

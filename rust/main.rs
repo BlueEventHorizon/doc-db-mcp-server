@@ -2,6 +2,7 @@ mod chunker;
 mod config;
 mod network;
 mod original;
+mod provider_cli;
 mod search;
 mod server;
 mod store;
@@ -37,7 +38,19 @@ async fn main() {
     }
 }
 
-const USAGE: &str = "使い方: doc-db [--version | -v | --show-config | --help | -h]\n引数なしで、MCP サーバーを起動する。";
+const USAGE: &str = "使い方: doc-db [--version | -v | --show-config | --help | -h]\n引数なしで、MCP サーバーを起動する。\n推論方式の設定: doc-db provider --help";
+const PROVIDER_USAGE: &str = "\
+使い方:
+  doc-db provider get
+  doc-db provider set <openai|local|auto>
+
+get は設定値を表示する（稼働中の実際の方式ではない）。
+set は設定だけを更新する。反映には doc-db の再起動が必要。
+  openai  OpenAI を使う。API キーが必要。
+  local   ローカル推論を使う。OpenAI の DB とは別の DB を開く。
+  auto    起動時に OpenAI を試し、キーがないか失敗した場合は local を試す。
+
+例: doc-db provider set local";
 
 #[derive(Debug, PartialEq)]
 enum Command {
@@ -45,6 +58,9 @@ enum Command {
     Version,
     ShowConfig,
     Help,
+    ProviderHelp,
+    ProviderGet,
+    ProviderSet(config::Select),
 }
 
 /// コマンドラインの引数を解釈する。未知の引数・余分な引数は、無視せず、エラーにする
@@ -55,6 +71,30 @@ fn parse_arguments(arguments: &[String]) -> Result<Command> {
         [argument] if argument == "--version" || argument == "-v" => Ok(Command::Version),
         [argument] if argument == "--show-config" => Ok(Command::ShowConfig),
         [argument] if argument == "--help" || argument == "-h" => Ok(Command::Help),
+        [group] if group == "provider" => Ok(Command::ProviderHelp),
+        [group, action] if group == "provider" && matches!(action.as_str(), "--help" | "-h") => {
+            Ok(Command::ProviderHelp)
+        }
+        [group, action] if group == "provider" && action == "get" => Ok(Command::ProviderGet),
+        [group, action, help]
+            if group == "provider"
+                && matches!(action.as_str(), "get" | "set")
+                && matches!(help.as_str(), "--help" | "-h") =>
+        {
+            Ok(Command::ProviderHelp)
+        }
+        [group, action, value] if group == "provider" && action == "set" => {
+            let select = match value.as_str() {
+                "openai" => config::Select::Openai,
+                "local" => config::Select::Local,
+                "auto" => config::Select::Auto,
+                _ => anyhow::bail!(
+                    "推論方式は openai、local、auto のいずれかです。\n{PROVIDER_USAGE}"
+                ),
+            };
+            Ok(Command::ProviderSet(select))
+        }
+        [group, ..] if group == "provider" => anyhow::bail!("{PROVIDER_USAGE}"),
         _ => anyhow::bail!("未知の引数です: {}\n{USAGE}", arguments.join(" ")),
     }
 }
@@ -75,7 +115,23 @@ async fn run_with(arguments: &[String]) -> Result<()> {
         println!("{USAGE}");
         return Ok(());
     }
+    if command == Command::ProviderHelp {
+        println!("{PROVIDER_USAGE}");
+        return Ok(());
+    }
+    if let Command::ProviderSet(select) = command {
+        provider_cli::set(select)?;
+        println!(
+            "provider.select: {}（反映には doc-db の再起動が必要）",
+            select.as_str()
+        );
+        return Ok(());
+    }
     let (path, cfg) = config::Config::load()?;
+    if command == Command::ProviderGet {
+        println!("{}", cfg.provider.select.as_str());
+        return Ok(());
+    }
     if command == Command::ShowConfig {
         println!("version:         {VERSION}");
         println!("config_path:     {}", path.display());
