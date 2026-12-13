@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-13
+
 ### Added
 
 - 起動時に Embedding・Rerank の応答、推論の動作テスト、DB 照合、MCP 待受などの段階を表示します。LaunchAgent の待受確認中も、経過時間と、標準出力ログに届いた今回の起動段階を表示します。
@@ -898,7 +900,8 @@ v0.1.2 後の詳細監査で発見した reference (`reference/doc-db/scripts/*.
 - CJK regex を `[^\x00-\x7F]+` に修正（Go RE2 の `\W` は ASCII 専用のため）
 - bm25_df の DF 計算: `termSet` + `df -= 1` に統一（DF はレコード単位、DES-001 §6.2）
 
-[Unreleased]: https://github.com/BlueEventHorizon/doc-db-mcp-server/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/BlueEventHorizon/doc-db-mcp-server/compare/v0.6.2...HEAD
+[0.6.2]: https://github.com/BlueEventHorizon/doc-db-mcp-server/releases/tag/v0.6.2
 [0.6.1]: https://github.com/BlueEventHorizon/doc-db-mcp-server/releases/tag/v0.6.1
 [0.6.0]: https://github.com/BlueEventHorizon/doc-db-mcp-server/releases/tag/v0.6.0
 [0.5.3]: https://github.com/BlueEventHorizon/doc-db-mcp-server/releases/tag/v0.5.3
