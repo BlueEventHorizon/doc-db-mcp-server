@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use std::{
     fs::File,
     io::{self, Read},
-    net::{IpAddr, Ipv4Addr, Ipv6Addr},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     path::{Component, Path},
     time::Duration,
 };
@@ -222,25 +222,25 @@ pub fn read_local(path: &Path) -> Result<String> {
     utf8_body(bytes)
 }
 
-/// OpenAI API が成功以外の HTTP 状態を返した。
+/// 推論 API（OpenAI またはローカル推論サーバー）が成功以外の HTTP 状態を返した。
 #[derive(Debug)]
 pub struct ApiStatus(pub u16);
 
 impl std::fmt::Display for ApiStatus {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "OpenAI API が HTTP {} を返しました", self.0)
+        write!(f, "推論 API が HTTP {} を返しました", self.0)
     }
 }
 
 impl std::error::Error for ApiStatus {}
 
-/// 再試行を尽くしても OpenAI から Embedding を得られなかった。
+/// 再試行を尽くしても、選んだ provider から Embedding を得られなかった（ERR-401）。
 /// 認証・通信・HTTP エラー・応答の不正を含む。MCP エラーの識別子 `EMBEDDING_FAILED` に対応する。
 #[derive(Debug)]
 pub struct EmbeddingFailed(anyhow::Error);
 
 impl EmbeddingFailed {
-    /// 原因に含まれる OpenAI API の HTTP 状態コード。
+    /// 原因に含まれる推論 API の HTTP 状態コード。
     pub fn http_status(&self) -> Option<u16> {
         self.0
             .chain()
@@ -258,16 +258,177 @@ impl std::fmt::Display for EmbeddingFailed {
 
 impl std::error::Error for EmbeddingFailed {}
 
-pub struct OpenAi {
+/// Embedding と Rerank の供給元（GLS-001 provider）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Provider {
+    Openai,
+    Local,
+}
+
+impl Provider {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Openai => "openai",
+            Self::Local => "local",
+        }
+    }
+
+    /// この provider の DB の場所（DES-004 §5.2 M-19・§6.4。PDB-01・PDB-02）。
+    /// `openai` は `server.db_path`、`local` は `local.db_path`（省略時の既定の名前は設定の読み込みで決まる）。
+    /// 2 つが同じパスなら、設定の読み込みで起動を中止している（M-15）。設定の値は書き換えない。
+    pub fn db_path(self, cfg: &config::Config) -> &str {
+        match self {
+            Self::Openai => &cfg.server.db_path,
+            Self::Local => &cfg.local.db_path,
+        }
+    }
+}
+
+/// Embedding の用途。`local` は用途ごとの接頭辞を付ける（EMB-403）。
+#[derive(Clone, Copy)]
+enum Purpose {
+    Query,
+    Document,
+}
+
+/// 動作テストとモデルの指紋に使う決まった文（DES-004 §6.3）。変えると既存の DB の指紋と照合できなくなる。
+pub const PROBE_TEXT: &str = "doc-db の動作テストと、モデルの指紋に使う決まった文です。";
+
+/// 1 つの推論 API の接続先。API キーは持たない（送るかどうかは、呼び出す側の型が決める）。
+struct Endpoint {
     client: Client,
-    base_url: Url,
+    url: Url,
+    timeout: Duration,
+}
+
+impl Endpoint {
+    /// `api_key` が `Some` のときだけ `Authorization` を送る。
+    async fn post(
+        &self,
+        payload: &Value,
+        timeout: Duration,
+        api_key: Option<&str>,
+    ) -> Result<Vec<u8>> {
+        let mut request = self
+            .client
+            .post(self.url.clone())
+            .json(payload)
+            .timeout(timeout);
+        if let Some(key) = api_key {
+            request = request.bearer_auth(key);
+        }
+        let response = request.send().await.map_err(reqwest::Error::without_url)?;
+        if !response.status().is_success() {
+            return Err(ApiStatus(response.status().as_u16()).into());
+        }
+        limited_body(response, API_RESPONSE_LIMIT).await
+    }
+}
+
+/// [provider] `openai` の 1 回の要求で Embedding するチャンクの件数。設定では変えない（DES-004 §6.2）。
+const OPENAI_BATCH_SIZE: usize = 100;
+
+/// 埋め込み係（DES-004 §3・§6.2）。どちらも OpenAI 互換の `/v1/embeddings` に `{"model", "input"}` を送る。
+enum Embedder {
+    /// [provider] `openai`。API キーを `Authorization` で送る。接頭辞は付けず、1 回の件数は 100 で固定。
+    OpenAi(OpenAiEmbedder),
+    /// [provider] `local`（ローカル推論サーバー）。API キーを持たず、`Authorization` を送らない（M-3・SEC-403）。
+    Local(LocalEmbedder),
+}
+
+struct OpenAiEmbedder {
+    endpoint: Endpoint,
     api_key: String,
-    embed_model: String,
-    embed_dim: usize,
-    embed_timeout: Duration,
-    rerank_model: String,
-    rerank_timeout: Duration,
+    model: String,
+    dim: usize,
+}
+
+struct LocalEmbedder {
+    endpoint: Endpoint,
+    model: String,
+    dim: usize,
+    query_prefix: String,
+    document_prefix: String,
+    batch_size: usize,
+}
+
+impl Embedder {
+    fn endpoint(&self) -> &Endpoint {
+        match self {
+            Self::OpenAi(embedder) => &embedder.endpoint,
+            Self::Local(embedder) => &embedder.endpoint,
+        }
+    }
+
+    /// `Authorization` で送る API キー。`Local` は持たない。
+    fn api_key(&self) -> Option<&str> {
+        match self {
+            Self::OpenAi(embedder) => Some(&embedder.api_key),
+            Self::Local(_) => None,
+        }
+    }
+
+    fn model(&self) -> &str {
+        match self {
+            Self::OpenAi(embedder) => &embedder.model,
+            Self::Local(embedder) => &embedder.model,
+        }
+    }
+
+    fn dim(&self) -> usize {
+        match self {
+            Self::OpenAi(embedder) => embedder.dim,
+            Self::Local(embedder) => embedder.dim,
+        }
+    }
+
+    /// 用途の接頭辞（EMB-403）。`openai` は付けない（空）。
+    fn prefix(&self, purpose: Purpose) -> &str {
+        match (self, purpose) {
+            (Self::OpenAi(_), _) => "",
+            (Self::Local(embedder), Purpose::Query) => &embedder.query_prefix,
+            (Self::Local(embedder), Purpose::Document) => &embedder.document_prefix,
+        }
+    }
+
+    /// 記録する [モデルの識別子] の接頭辞の行（`openai` は空文字。DES-004 §6.4）。
+    fn prefixes(&self) -> (&str, &str) {
+        (self.prefix(Purpose::Query), self.prefix(Purpose::Document))
+    }
+
+    fn batch_size(&self) -> usize {
+        match self {
+            Self::OpenAi(_) => OPENAI_BATCH_SIZE,
+            Self::Local(embedder) => embedder.batch_size,
+        }
+    }
+}
+
+enum Reranker {
+    /// [provider] `openai` の LLM Rerank。
+    Llm {
+        endpoint: Endpoint,
+        api_key: String,
+        model: String,
+    },
+    /// ローカル推論サーバーの cross-encoder（RR-401）。
+    CrossEncoder {
+        endpoint: Endpoint,
+        batch_size: usize,
+    },
+}
+
+/// 推論の窓口（DES-004 §3）。登録・検索は、この窓口だけを使い、どの provider かを知らない。
+pub struct Inference {
+    provider: Provider,
+    reason: String,
+    switched: bool,
+    embedder: Embedder,
+    rerank: Reranker,
+    rerank_fallback: Option<Reranker>,
     rerank_factor: usize,
+    revision: String,
+    managed_tei: std::sync::Mutex<Option<crate::tei::ManagedTei>>,
 }
 
 /// Rerank に渡す候補ごとの本文の最大文字数（日本語でも効くよう、語数ではなく文字数で切る）。
@@ -275,9 +436,20 @@ const RERANK_PREVIEW_CHARS: usize = 1000;
 
 /// Rerank の結果。`scores` は候補の順に、点を得た候補は `Some`、得られなかった候補は `None`。
 /// `dropped` は、点を得られなかった候補の識別子と、不正な識別子・点を返した行の識別子。
+/// `warnings` は、予備の Rerank へ切り替えたこと（RR-405）。
 pub struct RerankOutcome {
     pub scores: Vec<Option<f64>>,
     pub dropped: Vec<String>,
+    pub warnings: Vec<String>,
+}
+
+/// 文書の Embedding の結果（DES-004 M-12）。`vectors` は入力と同じ長さ・同じ順で、失敗した位置は `None`。
+/// `failed` は失敗した入力の位置（0 起点・昇順）。`error` は失敗の原因（`EmbeddingFailed`）で、
+/// 複数の組が失敗したときは最後の組の原因だけを持つ（DES-001 §10 の表の現状のまま）。
+pub struct DocumentEmbeddings {
+    pub vectors: Vec<Option<Vec<f32>>>,
+    pub failed: Vec<usize>,
+    pub error: Option<anyhow::Error>,
 }
 
 #[derive(Deserialize)]
@@ -291,7 +463,13 @@ struct EmbeddingRow {
     embedding: Vec<f32>,
 }
 
-/// API キーを、環境変数の参照（`lookup`）から決める（PRE-01）。
+#[derive(Deserialize)]
+struct CrossScore {
+    index: usize,
+    score: f64,
+}
+
+/// API キーを、環境変数の参照（`lookup`）から決める（PRE-401）。
 /// `OPENAI_API_DOCDB_KEY` を優先し、未設定または空のときだけ `OPENAI_API_KEY` を使う。
 /// 環境変数の参照を引数にして、優先順位を、環境を変えずに確かめられるようにしてある。
 pub fn select_api_key(lookup: impl Fn(&str) -> Option<String>) -> Result<String> {
@@ -302,69 +480,361 @@ pub fn select_api_key(lookup: impl Fn(&str) -> Option<String>) -> Result<String>
         .context("OPENAI_API_DOCDB_KEY または OPENAI_API_KEY が必要です")
 }
 
-impl OpenAi {
-    pub fn new(cfg: &config::Config) -> Result<Self> {
-        let api_key = select_api_key(|name| std::env::var(name).ok())?;
-        Self::connect(cfg, api_key, Url::parse("https://api.openai.com/v1/")?)
-    }
+fn openai_client(base_url: &Url) -> Result<Client> {
+    Ok(Client::builder()
+        .https_only(base_url.scheme() == "https")
+        .redirect(Policy::none())
+        .build()?)
+}
 
-    fn connect(cfg: &config::Config, api_key: String, base_url: Url) -> Result<Self> {
-        let client = Client::builder()
-            .https_only(base_url.scheme() == "https")
-            .redirect(Policy::none())
-            .build()?;
+/// ローカル推論サーバー用。プロキシを通さず（SEC-402）、名前は loopback に解決されるときだけ接続する（SEC-401）。
+fn local_client() -> Result<Client> {
+    Ok(Client::builder()
+        .no_proxy()
+        .redirect(Policy::none())
+        .dns_resolver(LoopbackDns)
+        .build()?)
+}
+
+struct LoopbackDns;
+
+impl Resolve for LoopbackDns {
+    fn resolve(&self, name: Name) -> Resolving {
+        Box::pin(async move {
+            let addresses: Vec<_> = tokio::net::lookup_host((name.as_str(), 0)).await?.collect();
+            if !all_loopback(&addresses) {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "ローカル推論サーバーの接続先が loopback ではありません",
+                )
+                .into());
+            }
+            Ok(Box::new(addresses.into_iter()) as Addrs)
+        })
+    }
+}
+
+/// SEC-401: 名前を解決した結果のアドレスが 1 つ以上あり、すべて loopback であるか（M-7）。
+/// 起動時の検査（`check_loopback`）と接続時の解決（`LoopbackDns`）が同じ判定を使う。
+pub(crate) fn all_loopback(addresses: &[SocketAddr]) -> bool {
+    !addresses.is_empty() && addresses.iter().all(|address| address.ip().is_loopback())
+}
+
+/// SEC-401: 接続先のホストを解決し、すべてのアドレスが loopback であることを確かめる。
+pub async fn check_loopback(url: &str) -> Result<()> {
+    check_loopback_with(url, |host, port| async move {
+        Ok(tokio::net::lookup_host((host.as_str(), port))
+            .await?
+            .collect())
+    })
+    .await
+}
+
+/// `check_loopback` の本体。名前の解決（`resolve`）を引数に取り、外部の DNS に頼らずに、
+/// 解決した結果が loopback 以外のときに中止することを確かめられるようにしてある。
+pub(crate) async fn check_loopback_with<F, Fut>(url: &str, resolve: F) -> Result<()>
+where
+    F: FnOnce(String, u16) -> Fut,
+    Fut: std::future::Future<Output = io::Result<Vec<SocketAddr>>>,
+{
+    config::loopback_url_shape(url)?;
+    let parsed = Url::parse(url)?;
+    let host = parsed.host_str().context("ホストがありません")?;
+    let host = host.trim_matches(['[', ']']);
+    let port = parsed.port_or_known_default().unwrap_or(80);
+    let addresses = resolve(host.to_owned(), port)
+        .await
+        .with_context(|| format!("接続先の名前を解決できません: {host}"))?;
+    ensure!(
+        all_loopback(&addresses),
+        "ローカル推論サーバーの接続先は loopback に限ります（{host} は loopback 以外に解決されます）"
+    );
+    Ok(())
+}
+
+/// `openai` の経路で、起動時に接続先検査（M-7）に通す Rerank の接続先（DES-004 §4.1・§6.5・CFG-405）。
+/// `local.rerank_base_url` を明示したとき（予備の cross-encoder を作るとき）だけ `Some` を返す。
+/// 明示しなければ予備を作らないので、検査しない。
+pub(crate) fn openai_rerank_check_target(cfg: &config::Config) -> Option<&str> {
+    cfg.local.rerank_base_url.as_deref()
+}
+
+/// S1e（SEC-401・RR-405）: `openai` の動作テストに合格した後、予備の Rerank の接続先を検査する。
+async fn check_openai_rerank_fallback(cfg: &config::Config) -> Result<()> {
+    if let Some(url) = openai_rerank_check_target(cfg) {
+        check_loopback(url).await.with_context(|| {
+            format!(
+                "local.rerank_base_url（{url}）が不正です（SEC-401）。ローカル推論サーバーの接続先は loopback に限ります"
+            )
+        })?;
+    }
+    Ok(())
+}
+
+fn join(base: &str, path: &str) -> Result<Url> {
+    let mut base = Url::parse(base)?;
+    if !base.path().ends_with('/') {
+        base.set_path(&format!("{}/", base.path()));
+    }
+    Ok(base.join(path)?)
+}
+
+fn cross_encoder(cfg: &config::Config) -> Result<Reranker> {
+    cross_encoder_at(cfg, cfg.local.rerank_url())
+}
+
+fn cross_encoder_at(cfg: &config::Config, url: &str) -> Result<Reranker> {
+    Ok(Reranker::CrossEncoder {
+        endpoint: Endpoint {
+            client: local_client()?,
+            url: join(url, "rerank")?,
+            timeout: Duration::from_secs(cfg.local.rerank_timeout_seconds),
+        },
+        batch_size: cfg.local.batch_size,
+    })
+}
+
+impl Inference {
+    /// [provider] `openai` の窓口。`local.rerank_base_url` を明示したときだけ、予備の Rerank を持つ（RR-405・CFG-405）。
+    fn openai(
+        cfg: &config::Config,
+        api_key: String,
+        base_url: Url,
+        reason: String,
+    ) -> Result<Self> {
+        let client = openai_client(&base_url)?;
+        let embed_timeout = Duration::from_secs(cfg.embedding.timeout_seconds);
+        let rerank_timeout = Duration::from_secs(cfg.rerank.timeout_seconds);
+        let rerank_fallback = match cfg.local.rerank_base_url {
+            Some(_) => Some(cross_encoder(cfg)?),
+            None => None,
+        };
         Ok(Self {
-            client,
-            base_url,
-            api_key,
-            embed_model: cfg.embedding.model.clone(),
-            embed_dim: cfg.embedding.dim,
-            embed_timeout: Duration::from_secs(cfg.embedding.timeout_seconds),
-            rerank_model: cfg.rerank.model.clone(),
-            rerank_timeout: Duration::from_secs(cfg.rerank.timeout_seconds),
+            provider: Provider::Openai,
+            reason,
+            switched: false,
+            embedder: Embedder::OpenAi(OpenAiEmbedder {
+                endpoint: Endpoint {
+                    client: client.clone(),
+                    url: base_url.join("embeddings")?,
+                    timeout: embed_timeout,
+                },
+                api_key: api_key.clone(),
+                model: cfg.embedding.model.clone(),
+                dim: cfg.embedding.dim,
+            }),
+            rerank: Reranker::Llm {
+                endpoint: Endpoint {
+                    client,
+                    url: base_url.join("chat/completions")?,
+                    timeout: rerank_timeout,
+                },
+                api_key,
+                model: cfg.rerank.model.clone(),
+            },
+            rerank_fallback,
             rerank_factor: cfg.rerank.factor,
+            revision: String::new(),
+            managed_tei: std::sync::Mutex::new(None),
         })
     }
 
-    /// Rerank に渡す候補数の倍率（`top_n × factor` 件。RR-03）。
-    pub fn rerank_factor(&self) -> usize {
-        self.rerank_factor
+    /// [provider] `local` の窓口。
+    fn local(
+        cfg: &config::Config,
+        reason: String,
+        switched: bool,
+        managed: Option<crate::tei::ManagedTei>,
+    ) -> Result<Self> {
+        let (embedding, rerank) = managed
+            .as_ref()
+            .map(|tei| (tei.embedding_url.as_str(), tei.rerank_url.as_str()))
+            .unwrap_or((&cfg.local.base_url, cfg.local.rerank_url()));
+        Ok(Self {
+            provider: Provider::Local,
+            reason,
+            switched,
+            embedder: Embedder::Local(LocalEmbedder {
+                endpoint: Endpoint {
+                    client: local_client()?,
+                    url: join(embedding, "v1/embeddings")?,
+                    timeout: Duration::from_secs(cfg.local.timeout_seconds),
+                },
+                model: cfg.local.model.clone(),
+                dim: cfg.local.dim,
+                query_prefix: cfg.local.query_prefix.clone(),
+                document_prefix: cfg.local.document_prefix.clone(),
+                batch_size: cfg.local.batch_size,
+            }),
+            rerank: cross_encoder_at(cfg, rerank)?,
+            rerank_fallback: None,
+            rerank_factor: cfg.rerank.factor,
+            revision: cfg.local.revision.clone(),
+            managed_tei: std::sync::Mutex::new(managed),
+        })
     }
 
     #[cfg(test)]
     pub fn mock(cfg: &config::Config, url: Url) -> Result<Self> {
-        Self::connect(cfg, "test-credential".to_owned(), url)
+        Self::openai(
+            cfg,
+            "test-credential".to_owned(),
+            url,
+            "explicit".to_owned(),
+        )
     }
 
-    async fn send(
-        &self,
-        endpoint: &'static str,
-        payload: &Value,
-        timeout: Duration,
-    ) -> Result<Vec<u8>> {
-        let response = self
-            .client
-            .post(self.base_url.join(endpoint)?)
-            .bearer_auth(&self.api_key)
-            .json(payload)
-            .timeout(timeout)
-            .send()
-            .await?;
-        if !response.status().is_success() {
-            return Err(ApiStatus(response.status().as_u16()).into());
+    /// テスト用: ローカル推論サーバーの窓口を、任意の接続先（loopback の mock）へ向けて作る。
+    #[cfg(test)]
+    pub fn mock_local(cfg: &config::Config) -> Result<Self> {
+        Self::local(cfg, "explicit".to_owned(), false, None)
+    }
+
+    pub async fn stop_managed_tei(&self) {
+        let children = self
+            .managed_tei
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        if let Some(children) = children {
+            children.stop().await;
         }
-        limited_body(response, API_RESPONSE_LIMIT).await
     }
 
-    pub async fn embed(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>> {
+    pub fn provider(&self) -> Provider {
+        self.provider
+    }
+
+    /// 選んだ理由（`explicit` / `no_api_key` / `probe_passed` / `probe_failed: …`）。
+    pub fn reason(&self) -> &str {
+        &self.reason
+    }
+
+    /// `auto` で、OpenAI の動作テストに不合格のため `local` へ切り替えたか（PRV-07）。
+    pub fn switched(&self) -> bool {
+        self.switched
+    }
+
+    /// Rerank に渡す候補数の倍率（`top_n × factor` 件。RR-403）。
+    pub fn rerank_factor(&self) -> usize {
+        self.rerank_factor
+    }
+
+    /// 1 回の要求で Embedding するチャンクの件数（EMB-405）。
+    pub fn batch_size(&self) -> usize {
+        self.embedder.batch_size()
+    }
+
+    /// 選んだ provider の Embedding のモデル（`openai` は `embedding.model`、`local` は `local.model`）。
+    pub fn model(&self) -> &str {
+        self.embedder.model()
+    }
+
+    /// 選んだ provider の Embedding の次元数（`openai` は `embedding.dim`、`local` は `local.dim`）。
+    /// DB を開くときの次元数の検査に使う（DES-004 §6.4・CFG-405）。
+    pub fn dim(&self) -> usize {
+        self.embedder.dim()
+    }
+
+    /// DB に記録する [モデルの識別子]（指紋を除く。EMB-404）。
+    pub fn identity(&self) -> Vec<(&'static str, String)> {
+        let (query_prefix, document_prefix) = self.embedder.prefixes();
+        vec![
+            ("provider", self.provider.as_str().to_owned()),
+            ("model", self.embedder.model().to_owned()),
+            ("revision", self.revision.clone()),
+            ("dim", self.embedder.dim().to_string()),
+            ("query_prefix", query_prefix.to_owned()),
+            ("document_prefix", document_prefix.to_owned()),
+        ]
+    }
+
+    /// 文書（チャンク）の Embedding（DES-004 M-12・M-17。EMB-405・PRV-05）。
+    /// 1 回の件数（`batch_size`。0 なら 1）以下の組に分け、組を順に送る。組を順に並べると元の並びになる。
+    /// 失敗した組は、その位置を `None` で埋めて `failed` に入れ、残りの組を続ける。provider は切り替えない。
+    pub async fn embed_documents(&self, texts: &[&str]) -> DocumentEmbeddings {
+        let mut embedded = DocumentEmbeddings {
+            vectors: Vec::with_capacity(texts.len()),
+            failed: Vec::new(),
+            error: None,
+        };
+        for batch in texts.chunks(self.batch_size().max(1)) {
+            let start = embedded.vectors.len();
+            match self
+                .embed_as(
+                    Purpose::Document,
+                    batch,
+                    self.embedder.endpoint().timeout,
+                    false,
+                )
+                .await
+            {
+                Ok(vectors) => embedded.vectors.extend(vectors.into_iter().map(Some)),
+                Err(error) => {
+                    tracing::warn!(
+                        %error,
+                        start,
+                        count = batch.len(),
+                        "Embedding に失敗したチャンクを本文のみで保存します"
+                    );
+                    embedded.failed.extend(start..start + batch.len());
+                    embedded.vectors.resize_with(start + batch.len(), || None);
+                    embedded.error = Some(error);
+                }
+            }
+        }
+        embedded
+    }
+
+    /// 検索の文の Embedding。
+    pub async fn embed_query(&self, text: &str) -> Result<Vec<f32>> {
+        let vectors = self
+            .embed_as(
+                Purpose::Query,
+                &[text],
+                self.embedder.endpoint().timeout,
+                false,
+            )
+            .await?;
+        vectors
+            .into_iter()
+            .next()
+            .context("検索クエリの Embedding がありません")
+    }
+
+    /// 動作テスト（PRV-03）。決まった文を文書として Embedding し、指紋として返す。
+    pub async fn probe(&self, timeout: Duration) -> Result<Vec<f32>> {
+        let vectors = self
+            .embed_as(Purpose::Document, &[PROBE_TEXT], timeout, true)
+            .await?;
+        vectors
+            .into_iter()
+            .next()
+            .context("動作テストの Embedding がありません")
+    }
+
+    async fn embed_as(
+        &self,
+        purpose: Purpose,
+        texts: &[&str],
+        timeout: Duration,
+        fingerprint_probe: bool,
+    ) -> Result<Vec<Vec<f32>>> {
+        let prefix = self.embedder.prefix(purpose);
+        let input: Vec<String> = texts.iter().map(|text| format!("{prefix}{text}")).collect();
         let payload =
-            json!({"model": self.embed_model, "input": texts, "encoding_format": "float"});
+            json!({"model": self.embedder.model(), "input": input, "encoding_format": "float"});
         let mut last_error = None;
         for attempt in 0..3 {
             if attempt > 0 {
                 tokio::time::sleep(Duration::from_secs(1 << (attempt - 1))).await;
             }
-            match self.embed_once(&payload, texts.len()).await {
+            match self.embed_once(&payload, texts.len(), timeout).await {
+                Ok(vectors) if fingerprint_probe && vectors[0].iter().all(|v| *v == 0.0) => {
+                    last_error = Some(anyhow::anyhow!(
+                        "動作テストの Embedding がゼロベクトルのため指紋として照合できません"
+                    ));
+                }
                 Ok(vectors) => return Ok(vectors),
                 Err(error) => last_error = Some(error),
             }
@@ -374,13 +844,22 @@ impl OpenAi {
         Err(EmbeddingFailed(error).into())
     }
 
-    async fn embed_once(&self, payload: &Value, count: usize) -> Result<Vec<Vec<f32>>> {
-        let body = self.send("embeddings", payload, self.embed_timeout).await?;
+    async fn embed_once(
+        &self,
+        payload: &Value,
+        count: usize,
+        timeout: Duration,
+    ) -> Result<Vec<Vec<f32>>> {
+        let body = self
+            .embedder
+            .endpoint()
+            .post(payload, timeout, self.embedder.api_key())
+            .await?;
         let reply: Embeddings = serde_json::from_slice(&body)?;
         let mut ordered = vec![Vec::new(); count];
         for row in reply.data {
             ensure!(
-                row.embedding.len() == self.embed_dim
+                row.embedding.len() == self.embedder.dim()
                     && row.embedding.iter().all(|value| value.is_finite()),
                 "Embedding の値または次元数が不正です"
             );
@@ -400,6 +879,7 @@ impl OpenAi {
         Ok(ordered)
     }
 
+    /// Rerank（RR-401〜405）。主が失敗し、予備があれば予備で並べ、その旨を `warnings` に入れる。
     pub async fn rerank(
         &self,
         query: &str,
@@ -410,75 +890,271 @@ impl OpenAi {
             return Ok(RerankOutcome {
                 scores: Vec::new(),
                 dropped: Vec::new(),
+                warnings: Vec::new(),
             });
         }
-        let candidates: Vec<_> = order
+        let previews: Vec<String> = order
             .iter()
-            .enumerate()
-            .map(|(id, &index)| {
+            .map(|&index| {
                 let chunk = &chunks[index];
                 let preview = format!("{}\n{}", chunk.heading_path, chunk.text);
-                let preview = preview.trim();
-                let preview: String = preview.chars().take(RERANK_PREVIEW_CHARS).collect();
-                json!({"id": id.to_string(), "preview": preview})
+                preview.trim().chars().take(RERANK_PREVIEW_CHARS).collect()
             })
             .collect();
-        let input = json!({"query": query, "candidates": candidates}).to_string();
-        let payload = json!({
-            "model": self.rerank_model,
-            "response_format": {"type": "json_object"},
-            "temperature": 0,
-            "messages": [
-                {"role": "system", "content": "You rerank candidates by relevance to the query. Return JSON: {\"ranking\":[{\"id\":\"...\",\"score\":0..1}, ...]} with all ids included exactly once."},
-                {"role": "user", "content": input}
-            ]
-        });
-        let body = self
-            .send("chat/completions", &payload, self.rerank_timeout)
-            .await?;
-        let reply: Value = serde_json::from_slice(&body)?;
-        let Some(content) = reply
-            .pointer("/choices/0/message/content")
-            .and_then(Value::as_str)
-        else {
-            bail!("Rerank の応答にメッセージがありません");
-        };
-        let result: Value = serde_json::from_str(content)?;
-        let rows = result
-            .get("ranking")
-            .and_then(Value::as_array)
-            .context("Rerank の応答に ranking がありません")?;
-        let mut scores: Vec<Option<f64>> = vec![None; order.len()];
-        let mut dropped: Vec<String> = Vec::new();
+        match rerank_with(&self.rerank, query, &previews).await {
+            Ok(outcome) => Ok(outcome),
+            Err(error) => {
+                let Some(fallback) = &self.rerank_fallback else {
+                    return Err(error);
+                };
+                tracing::warn!(%error, "Rerank に失敗したため、ローカル推論サーバーで Rerank します");
+                let mut outcome =
+                    rerank_with(fallback, query, &previews)
+                        .await
+                        .with_context(|| {
+                            format!("予備の Rerank も失敗しました（主の失敗: {error:#}）")
+                        })?;
+                outcome
+                    .warnings
+                    .push(format!("rerank fell back to local: {error:#}"));
+                Ok(outcome)
+            }
+        }
+    }
+}
+
+async fn rerank_with(
+    reranker: &Reranker,
+    query: &str,
+    previews: &[String],
+) -> Result<RerankOutcome> {
+    let (scores, mut dropped) = match reranker {
+        Reranker::Llm {
+            endpoint,
+            api_key,
+            model,
+        } => rerank_llm(endpoint, api_key, model, query, previews).await?,
+        Reranker::CrossEncoder {
+            endpoint,
+            batch_size,
+        } => rerank_cross(endpoint, *batch_size, query, previews).await?,
+    };
+    for (id, score) in scores.iter().enumerate() {
+        if score.is_none() {
+            dropped.push(id.to_string());
+        }
+    }
+    dropped.sort();
+    dropped.dedup();
+    Ok(RerankOutcome {
+        scores,
+        dropped,
+        warnings: Vec::new(),
+    })
+}
+
+type Scored = (Vec<Option<f64>>, Vec<String>);
+
+async fn rerank_llm(
+    endpoint: &Endpoint,
+    api_key: &str,
+    model: &str,
+    query: &str,
+    previews: &[String],
+) -> Result<Scored> {
+    let candidates: Vec<_> = previews
+        .iter()
+        .enumerate()
+        .map(|(id, preview)| json!({"id": id.to_string(), "preview": preview}))
+        .collect();
+    let input = json!({"query": query, "candidates": candidates}).to_string();
+    let payload = json!({
+        "model": model,
+        "response_format": {"type": "json_object"},
+        "temperature": 0,
+        "messages": [
+            {"role": "system", "content": "You rerank candidates by relevance to the query. Return JSON: {\"ranking\":[{\"id\":\"...\",\"score\":0..1}, ...]} with all ids included exactly once."},
+            {"role": "user", "content": input}
+        ]
+    });
+    let body = endpoint
+        .post(&payload, endpoint.timeout, Some(api_key))
+        .await?;
+    let reply: Value = serde_json::from_slice(&body)?;
+    let Some(content) = reply
+        .pointer("/choices/0/message/content")
+        .and_then(Value::as_str)
+    else {
+        bail!("Rerank の応答にメッセージがありません");
+    };
+    let result: Value = serde_json::from_str(content)?;
+    let rows = result
+        .get("ranking")
+        .and_then(Value::as_array)
+        .context("Rerank の応答に ranking がありません")?;
+    let mut scores: Vec<Option<f64>> = vec![None; previews.len()];
+    let mut dropped: Vec<String> = Vec::new();
+    for row in rows {
+        let raw_id = row["id"]
+            .as_str()
+            .map(str::to_owned)
+            .unwrap_or_else(|| row["id"].to_string());
+        let id = row["id"]
+            .as_str()
+            .and_then(|id| id.parse::<usize>().ok())
+            .or_else(|| row["id"].as_u64().and_then(|id| usize::try_from(id).ok()));
+        let score = row["score"]
+            .as_f64()
+            .filter(|score| (0.0..=1.0).contains(score));
+        match (id.and_then(|id| scores.get_mut(id)), score) {
+            (Some(target @ None), Some(score)) => *target = Some(score),
+            _ => {
+                tracing::warn!("Rerank が不正な候補識別子またはスコアを返しました");
+                dropped.push(raw_id);
+            }
+        }
+    }
+    Ok((scores, dropped))
+}
+
+/// cross-encoder の Rerank。1 回の受付の上限（`batch_size`）ずつ送り、位置を元に戻して合わせる（RR-403・RR-404）。
+async fn rerank_cross(
+    endpoint: &Endpoint,
+    batch_size: usize,
+    query: &str,
+    previews: &[String],
+) -> Result<Scored> {
+    let mut scores: Vec<Option<f64>> = vec![None; previews.len()];
+    let mut dropped: Vec<String> = Vec::new();
+    for (batch_number, batch) in previews.chunks(batch_size.max(1)).enumerate() {
+        let offset = batch_number * batch_size.max(1);
+        let payload =
+            json!({"query": query, "texts": batch, "raw_scores": false, "truncate": true});
+        let body = endpoint.post(&payload, endpoint.timeout, None).await?;
+        let rows: Vec<CrossScore> =
+            serde_json::from_slice(&body).context("Rerank の応答を解釈できません")?;
         for row in rows {
-            let raw_id = row["id"]
-                .as_str()
-                .map(str::to_owned)
-                .unwrap_or_else(|| row["id"].to_string());
-            let id = row["id"]
-                .as_str()
-                .and_then(|id| id.parse::<usize>().ok())
-                .or_else(|| row["id"].as_u64().and_then(|id| usize::try_from(id).ok()));
-            let score = row["score"]
-                .as_f64()
-                .filter(|score| (0.0..=1.0).contains(score));
-            match (id.and_then(|id| scores.get_mut(id)), score) {
-                (Some(target @ None), Some(score)) => *target = Some(score),
+            let id = offset + row.index;
+            let valid = row.index < batch.len()
+                && row.score.is_finite()
+                && (0.0..=1.0).contains(&row.score);
+            match scores.get_mut(id) {
+                Some(target @ None) if valid => *target = Some(row.score),
                 _ => {
                     tracing::warn!("Rerank が不正な候補識別子またはスコアを返しました");
-                    dropped.push(raw_id);
+                    dropped.push(id.to_string());
                 }
             }
         }
-        for (id, score) in scores.iter().enumerate() {
-            if score.is_none() {
-                dropped.push(id.to_string());
+    }
+    Ok((scores, dropped))
+}
+
+/// 起動時に決めた provider（DES-004 §6.3）。`fingerprint` は動作テストで得た指紋（EMB-406）。
+pub struct Selection {
+    pub inference: Inference,
+    pub fingerprint: Vec<f32>,
+}
+
+/// [provider] を決める（PRV-01〜04）。明示した provider が使えなければ、切り替えずにエラーを返す。
+pub async fn select(cfg: &config::Config) -> Result<Selection> {
+    let api_key = select_api_key(|name| std::env::var(name).ok()).ok();
+    select_with(cfg, api_key, Url::parse("https://api.openai.com/v1/")?).await
+}
+
+pub(crate) async fn select_with(
+    cfg: &config::Config,
+    api_key: Option<String>,
+    openai_url: Url,
+) -> Result<Selection> {
+    let probe_timeout = Duration::from_secs(cfg.provider.probe_timeout_seconds);
+    match (cfg.provider.select, api_key) {
+        (config::Select::Openai, None) => bail!(
+            "provider.select が openai ですが、OPENAI_API_DOCDB_KEY も OPENAI_API_KEY もありません。provider.select を local か auto にすると、ローカル推論サーバーで動きます"
+        ),
+        (config::Select::Openai, Some(key)) => {
+            let inference = Inference::openai(cfg, key, openai_url, "explicit".to_owned())?;
+            let fingerprint = inference.probe(probe_timeout).await.context(
+                "OpenAI の動作テストに合格しません。provider.select を local か auto にすると、ローカル推論サーバーで動きます",
+            )?;
+            check_openai_rerank_fallback(cfg).await?;
+            Ok(Selection {
+                inference,
+                fingerprint,
+            })
+        }
+        (config::Select::Local, _) => select_local(cfg, "explicit".to_owned(), false).await,
+        (config::Select::Auto, None) => select_local(cfg, "no_api_key".to_owned(), false).await,
+        (config::Select::Auto, Some(key)) => {
+            let inference = Inference::openai(cfg, key, openai_url, "probe_passed".to_owned())?;
+            match inference.probe(probe_timeout).await {
+                Ok(fingerprint) => {
+                    check_openai_rerank_fallback(cfg).await?;
+                    Ok(Selection {
+                        inference,
+                        fingerprint,
+                    })
+                }
+                Err(error) => {
+                    tracing::warn!(error = %format!("{error:#}"), "OpenAI の動作テストに合格しないため、local に切り替えます");
+                    // DES-004 §6.3: local も使えないときは、OpenAI の原因も並べて報告する。
+                    select_local(cfg, format!("probe_failed: {error:#}"), true)
+                        .await
+                        .with_context(|| {
+                            format!(
+                                "OpenAI の動作テストに合格しないため local に切り替えましたが、local も使えません（OpenAI の原因: {error:#}）"
+                            )
+                        })
+                }
             }
         }
-        dropped.sort();
-        dropped.dedup();
-        Ok(RerankOutcome { scores, dropped })
     }
+}
+
+/// `local` を選ぶとき（明示・`auto` でキーなし・`auto` で OpenAI が不合格）は、Embedding と Rerank の
+/// 両方の接続先を検査してから動作テストを行う（DES-004 §4.1）。
+async fn select_local(cfg: &config::Config, reason: String, switched: bool) -> Result<Selection> {
+    check_loopback(&cfg.local.base_url)
+        .await
+        .with_context(|| {
+            format!(
+                "local.base_url（{}）が不正です（SEC-401）。ローカル推論サーバーの接続先は loopback に限ります",
+                cfg.local.base_url
+            )
+        })?;
+    check_loopback(cfg.local.rerank_url())
+        .await
+        .with_context(|| {
+            format!(
+                "local.rerank_base_url（{}）が不正です（SEC-401）。ローカル推論サーバーの接続先は loopback に限ります",
+                cfg.local.rerank_url()
+            )
+        })?;
+    let managed = if cfg.local.managed_tei() {
+        Some(crate::tei::ManagedTei::start(&cfg.local).await?)
+    } else {
+        None
+    };
+    let embedding_url = managed.as_ref().map_or_else(
+        || cfg.local.base_url.clone(),
+        |tei| tei.embedding_url.clone(),
+    );
+    let inference = Inference::local(cfg, reason, switched, managed)?;
+    let timeout = Duration::from_secs(cfg.provider.probe_timeout_seconds);
+    let fingerprint = inference.probe(timeout).await.with_context(|| {
+        let remedy = if cfg.local.managed_tei() {
+            "doc-db が起動した TEI のログと local.models_dir を確認してください"
+        } else {
+            "外部管理のローカル推論サーバーを起動し、接続先を確認してください"
+        };
+        format!(
+            "ローカル推論サーバー（{embedding_url}）に接続できないか、動作テストに合格しません。{remedy}"
+        )
+    })?;
+    Ok(Selection {
+        inference,
+        fingerprint,
+    })
 }
 
 #[cfg(test)]

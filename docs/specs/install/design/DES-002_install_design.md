@@ -1,6 +1,10 @@
-# DES-002 doc-db MCP Server インストール設計書
+---
+doc_link_id: dl-kc5xj5
+---
 
-## メタデータ
+# DES-002 doc-db MCP Server インストール設計書 dl-0ynxd9
+
+## メタデータ dl-e5ka8d
 
 | 項目     | 値         |
 | -------- | ---------- |
@@ -8,7 +12,7 @@
 | 関連要件 | APP-002    |
 | 作成日   | 2026-06-25 |
 
-## 1. 概要
+## 1. 概要 dl-83sqmb
 
 Rust 版のビルドは `cargo build --release --locked` を使用し、`VERSION` をコンパイル時に読み込む。Formula の `fetch` が Cargo.lock に固定された依存関係を取得し、`install` はオフラインでビルドする。公開済み v0.3.4 の固定コミットには Go の取得・ビルド手順を使う。
 
@@ -20,7 +24,7 @@ doc-db MCP Server を macOS ユーザーが Homebrew で導入できるように
 
 **Swift-Selena プロジェクトとの差分**: ビルドツール（`swift build` → `go build`）、canonical version の置き場所（`Sources/Constants.swift` → `VERSION` ファイル）、test の方式（MCP `initialize` JSON-RPC → `doc-db --version` スモークテスト）を doc-db 用に変更する。残りの設計（自家 tap・Formula 配置・整合性検証スクリプト 2 本・caveats ガイダンス）は同方針を踏襲する。
 
-## 2. アーキテクチャ概要
+## 2. アーキテクチャ概要 dl-4bsx6w
 
 ```mermaid
 flowchart TB
@@ -43,7 +47,7 @@ flowchart TB
     Brew -->|"caveats 表示"| Caveats
 ```
 
-### 配布方式の選定根拠
+### 配布方式の選定根拠 dl-1nza5p
 
 | 方式                                               | 採用             | 理由                                                                           |
 | -------------------------------------------------- | ---------------- | ------------------------------------------------------------------------------ |
@@ -52,15 +56,15 @@ flowchart TB
 | 公式以外の自前 tap リポジトリ（`homebrew-doc-db`） | ❌（スコープ外） | 自家 tap で十分。後続要件が現れたら検討                                        |
 | ボトル配布（事前ビルド）                           | ❌（スコープ外） | 初期段階ではソースビルドで十分。`go build` は数十秒で完了する                  |
 
-## 3. Formula 設計
+## 3. Formula 設計 dl-42w6kt
 
-### 3.1 ファイル配置
+### 3.1 ファイル配置 dl-exnem9
 
 ```
 Formula/doc-db.rb        # Homebrew Formula 本体
 ```
 
-### 3.2 Formula スケルトン
+### 3.2 Formula スケルトン dl-mw8t2q
 
 ```ruby
 class DocDb < Formula
@@ -142,7 +146,7 @@ end
 
 > Formula の `version.to_s` は `tag:` の値から `v` プレフィックスを取り除いた数値部（Homebrew 仕様）。`tag: "v0.1.0"` のとき `version.to_s == "0.1.0"`。これを ldflags で `main.version` に渡すので、`doc-db --version` の出力は v なし（`0.1.0`）になり、VERSION ファイルの内容と一致する。
 
-### 3.3 Formula の必須記述項目
+### 3.3 Formula の必須記述項目 dl-hrh0cx
 
 | 項目                         | 値                                              | 根拠                     |
 | ---------------------------- | ----------------------------------------------- | ------------------------ |
@@ -156,7 +160,7 @@ end
 | `caveats` メソッド           | 設定ファイル配置・API キー・Claude 登録         | FML-05 / GUI-01〜04      |
 | `test` メソッド              | `--version` スモークテスト                      | FML-06                   |
 
-### 3.4 Formula コメント言語規約
+### 3.4 Formula コメント言語規約 dl-0688t0
 
 Formula はコミュニティ標準に従って **英語コメント** とする。これは「ソースコードのコメントは日本語」というプロジェクト規約への明示的な例外。理由は Swift-Selena Formula の冒頭コメントに準拠：
 
@@ -166,9 +170,9 @@ Formula はコミュニティ標準に従って **英語コメント** とする
 
 `Sources/` 配下の Go コードコメントは引き続き日本語ベース（プロジェクト規約に従う）。
 
-## 4. バージョン整合性の設計
+## 4. バージョン整合性の設計 dl-y7ez59
 
-### 4.1 canonical の所在
+### 4.1 canonical の所在 dl-nkp08g
 
 | 位置                                     | 役割                                                                          | 値の形式                           |
 | ---------------------------------------- | ----------------------------------------------------------------------------- | ---------------------------------- |
@@ -181,9 +185,9 @@ Formula はコミュニティ標準に従って **英語コメント** とする
 | `.version-config.yaml` の `version_file` | `VERSION` を指す（VER-05）                                                    | `VERSION`                          |
 | `.version-config.yaml` の `tag_format`   | `v` プレフィックス付き                                                        | `"v{version}"`                     |
 
-### 4.2 バージョン埋め込み方式（ldflags 方式）
+### 4.2 バージョン埋め込み方式（ldflags 方式） dl-wprswy
 
-#### 4.2.1 採用方式
+#### 4.2.1 採用方式 dl-a0ccyg
 
 `go build -ldflags "-X main.version=<value>"` でビルド時に `cmd/docdb` パッケージの `version` 変数を上書きする。
 
@@ -215,7 +219,7 @@ func main() {
 }
 ```
 
-#### 4.2.2 `//go:embed` 不採用の理由
+#### 4.2.2 `//go:embed` 不採用の理由 dl-1fwnre
 
 Go の `//go:embed` ディレクティブはパッケージディレクトリのサブツリー外を参照できない（`..` でディレクトリを抜けることは禁止）。リポジトリ root の `VERSION` を `internal/version/version.go` や `cmd/docdb/main.go` から `//go:embed VERSION` で取り込むことは仕様上できない。
 
@@ -225,7 +229,7 @@ Go の `//go:embed` ディレクティブはパッケージディレクトリの
 - Formula の `version.to_s` をそのまま `-X main.version=` に渡せる（Homebrew の慣用と整合）
 - 開発者ローカルでは `var version = "dev"` がフォールバックとして機能し、ビルド不能になる事故を防ぐ
 
-#### 4.2.3 ローカルビルドでの canonical 反映
+#### 4.2.3 ローカルビルドでの canonical 反映 dl-qgzbma
 
 開発者が手元で `go build` するとき VERSION の値を埋めるには Makefile の build target、または以下のワンライナーを使う：
 
@@ -235,7 +239,7 @@ go build -ldflags "-X main.version=$(cat VERSION)" -o doc-db ./cmd/docdb
 
 CI / リリースフローでは Formula 経由の `brew install` がこれを自動化する（Formula §3.2 参照）。
 
-### 4.3 整合性検証スクリプト
+### 4.3 整合性検証スクリプト dl-qfbmjj
 
 Swift-Selena の 2 本構成を踏襲する：
 
@@ -286,7 +290,7 @@ formula_revision=$(grep -E '^\s*revision:' Formula/doc-db.rb \
 
 > Swift-Selena の `verify_version_consistency.sh` は `tag_format: "{version}"`（v なし）前提だったが、doc-db では `tag_format: "v{version}"` を採用するため、Formula `tag:` を比較するときに先頭の `v` を剥がして canonical と照合する点に注意（上記コードの `sed -E 's/.*"v?([^"]+)".*/\1/'`）。
 
-### 4.4 リリースフローの位置付け
+### 4.4 リリースフローの位置付け dl-kkjqxj
 
 ```mermaid
 sequenceDiagram
@@ -311,14 +315,14 @@ sequenceDiagram
     Brew-->>Dev: ok（実 install 検証）
 ```
 
-## 5. ユーザー体験設計（caveats）
+## 5. ユーザー体験設計（caveats） dl-tqdvsv
 
-### 5.1 ユースケース別の caveats メッセージ
+### 5.1 ユースケース別の caveats メッセージ dl-vkdkbr
 
 caveats は **インストール直後に必ず必要な作業** のみ列挙する。設計判断として 5 項目に限定する：
 
 1. 設定ファイルの配置（`~/.doc-db/doc-db.yaml`）
-2. OpenAI API キーの環境変数設定
+2. `openai` / `local` / `auto` の選択。OpenAI 経路の API キー、または固定モデルの準備と TEI の起動を案内する。ローカルは macOS・Apple Silicon（Metal）、必要メモリ 32GB。実測は 64GB 機だけで、それ未満は未検証。
 3. **サーバー起動**（Streamable HTTP transport のため、MCP クライアント接続前にサーバーを動かす必要がある）
 4. Claude Code への HTTP transport 登録
 5. Claude Desktop への HTTP transport 登録
@@ -327,13 +331,15 @@ caveats は **インストール直後に必ず必要な作業** のみ列挙す
 
 詳細な使い方や設定オプションは README 側へ誘導する（`Full documentation: #{homepage}`）。
 
-### 5.2 設定ファイルサンプルの同梱
+### 5.2 設定ファイルサンプルの同梱 dl-d7mdhw
 
 `install` メソッドで `(share/"doc-db").install "doc-db.yaml.example"` を実行し、`#{prefix}/share/doc-db/doc-db.yaml.example` に配置する。caveats では `cp` コマンドでユーザーホームに展開する手順を示す。
 
+ローカル推論対応版には、同じディレクトリに `provision_models.py` を配置する。TEI 本体やモデルは同梱しない。
+
 > リポジトリ直下に `doc-db.yaml.example` を同梱する必要がある（実装時に作成）。
 
-### 5.3 Claude Desktop の登録形式
+### 5.3 Claude Desktop の登録形式 dl-5pnqmp
 
 doc-db は HTTP transport で動作するため、Claude Desktop の `mcpServers` エントリは `"command"` ではなく `"url"` を使う：
 
@@ -351,7 +357,7 @@ doc-db は HTTP transport で動作するため、Claude Desktop の `mcpServers
 
 ただし、port を doc-db.yaml で変更した場合は url のポート番号も合わせて編集する必要がある旨を caveats と README で注意喚起する。
 
-## 6. アンインストール設計
+## 6. アンインストール設計 dl-q6h7kx
 
 | 操作                         | コマンド                                                    |
 | ---------------------------- | ----------------------------------------------------------- |
@@ -362,15 +368,15 @@ doc-db は HTTP transport で動作するため、Claude Desktop の `mcpServers
 
 `brew uninstall` 時点ではユーザーデータ（設定ファイル・DB）を残す。これは Homebrew 慣習に従う。caveats でアンインストール手順を案内するかは README に委ねる（caveats は install 直後のガイダンスに限定する設計判断）。
 
-## 7. テスト設計
+## 7. テスト設計 dl-m0d8k0
 
-### 7.1 Formula の test
+### 7.1 Formula の test dl-8jp96x
 
-`brew test doc-db` は、`doc-db --version` の出力が Formula のバージョンと完全に一致し、同梱 YAML を読み込めることを確認する。Rust 版では、同梱 YAML から作った隔離設定、一時 SQLite、テスト用のダミー API キーでサーバーを起動する。ループバック上の Streamable HTTP で MCP `initialize` を送り、サーバー名とバージョンを照合する。確認後はテストプロセスを終了する。
+`brew test doc-db` は、`doc-db --version` の出力が Formula のバージョンと完全に一致し、同梱 YAML を読み込めることを確認する。ローカル推論対応版では、同梱 YAML から作った隔離設定と一時 SQLite を使い、`provider.select: local` を指定する。Ruby の TCPServer がループバックの `/v1/embeddings` で固定の 768 次元ベクトルを返す。OpenAI API キーや稼働中の TEI は使わない。ループバック上の Streamable HTTP で MCP `initialize` を送り、サーバー名とバージョンを照合し、確認後はサーバーとスタブを終了する。
 
-公開済みの Go 版は全インターフェースで待ち受けるため、CLI と同梱 YAML の検証を行う。
+固定参照している公開済みの Go 版・ローカル推論対応前の Rust 版は、CLI と同梱 YAML の検証を行う。
 
-### 7.2 リリース前検証
+### 7.2 リリース前検証 dl-kk2kyj
 
 | 検証                                                               | スクリプト                                                        |
 | ------------------------------------------------------------------ | ----------------------------------------------------------------- |
@@ -379,7 +385,7 @@ doc-db は HTTP transport で動作するため、Claude Desktop の `mcpServers
 | Formula 構文監査                                                   | tap 登録後に `brew audit --strict blueeventhorizon/doc-db/doc-db` |
 | ソースインストールと MCP 初期化                                    | Homebrew CI の一時 tap                                            |
 
-## 8. 使用する既存コンポーネント
+## 8. 使用する既存コンポーネント dl-m78894
 
 | コンポーネント                           | 用途                                                          |
 | ---------------------------------------- | ------------------------------------------------------------- |
@@ -388,7 +394,7 @@ doc-db は HTTP transport で動作するため、Claude Desktop の `mcpServers
 | git                                      | tag・revision 参照                                            |
 | Swift-Selena プロジェクトの Formula 構造 | 参考実装（Ruby Formula スケルトン・整合性検証スクリプト構造） |
 
-## 9. 実装状況（2026-06-26 時点）
+## 9. 実装状況（2026-06-26 時点） dl-efzze9
 
 本設計書はインストール feature の **設計フェーズを完了** した段階で、コードベース側の実装は段階的に進める。
 
@@ -415,7 +421,7 @@ doc-db は HTTP transport で動作するため、Claude Desktop の `mcpServers
 5. MCP サーバー本体・ツールハンドラ実装（DES-001 側）
 6. Formula を実 install フローで検証し、初回 tag `v0.1.0` を打つ
 
-## 10. 影響範囲
+## 10. 影響範囲 dl-e704pk
 
 | 影響先                                  | 内容                                                                                                                                                                       |
 | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -430,7 +436,7 @@ doc-db は HTTP transport で動作するため、Claude Desktop の `mcpServers
 | `CHANGELOG.md`                          | install feature 追加履歴を記録                                                                                                                                             |
 | `internal/version/version.go`           | **削除案。採用しない**（`//go:embed` がリポジトリ root の VERSION を参照できないため。理由は §4.2.2 参照）                                                                 |
 
-## 11. 改定履歴
+## 11. 改定履歴 dl-fc4bsq
 
 | 日付       | バージョン | 内容                                                                                                                                                                                                                                                                                                                                                   |
 | ---------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

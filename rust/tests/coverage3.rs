@@ -8,7 +8,7 @@
 use super::fake_embed::fake_chunk;
 use super::spec::{
     Env, child_case, chunk, doc, has_signal, hit, paths_of, run_child, run_search_fake,
-    start_stalled_sync, wait_job,
+    start_stalled_sync, wait_job, without_section,
 };
 use super::*;
 use crate::search::{self, Mode};
@@ -352,7 +352,7 @@ async fn openai_is_used_for_embedding_and_rerank_with_the_key_and_configured_mod
             }),
         );
     let (url, task) = bind(mock).await;
-    let api = OpenAi::mock(&cfg, url).unwrap();
+    let api = Inference::mock(&cfg, url).unwrap();
     let chunks = vec![chunk("a.md", "needle", [1.0, 0.0, 0.0])];
     let request = search::Query {
         text: "needle".to_owned(),
@@ -451,7 +451,9 @@ async fn child_startup() {
 
 /// GC-03: 起動時の削除予約の処理は、サーバーが待受を始める（MCP の要求に応答する）前に完了する
 /// （起動直後の query に、期限切れの予約が残した record が混ざらない）。
-#[tokio::test]
+/// 起動には動作テスト（APP-004 PRV-03）が入るため、子プロセスは provider.select を local に明示し（PRV-04）、
+/// loopback に立てたローカル推論サーバーの stub に答えさせる。API キーは渡さない（APP-004 PRE-401（b）・SEC-403）。
+#[tokio::test(flavor = "multi_thread")]
 async fn expired_reservations_are_swept_before_the_server_answers_mcp_requests() {
     let mut env = Env::new().await;
     env.mcp
@@ -471,25 +473,57 @@ async fn expired_reservations_are_swept_before_the_server_answers_mcp_requests()
         .local_addr()
         .unwrap()
         .port();
-    let yaml = include_str!("../../doc-db.yaml.example")
-        .replace("port: 58080", &format!("port: {port}"))
-        .replace(
-            "db_path: \"~/.doc-db/docdb.sqlite\"",
-            &format!("db_path: \"{}\"", env.db.display()),
-        )
-        .replace("dim: 3072", "dim: 3");
-    fs::write(home.join(".doc-db/doc-db.yaml"), yaml).unwrap();
-    run_child(
-        "tests::coverage3::child_startup",
-        "gc03",
-        &[
-            ("HOME", home.to_str().unwrap()),
-            ("OPENAI_API_DOCDB_KEY", "test-credential"),
-            ("DOCDB_STARTUP_PORT", &port.to_string()),
-            ("DOCDB_STARTUP_DB", env.db.to_str().unwrap()),
-        ],
-        &[],
+    // 起動時の動作テスト（APP-004 PRV-03）に答える、ローカル推論サーバーの stub（3 次元）。
+    let stub = Router::new().route(
+        "/v1/embeddings",
+        post(|body: Bytes| async move {
+            let body: Value = serde_json::from_slice(&body).unwrap();
+            let count = body["input"].as_array().unwrap().len();
+            let data: Vec<_> = (0..count)
+                .map(|index| json!({"index":index,"embedding":[1,0,0]}))
+                .collect();
+            json!({"data":data}).to_string()
+        }),
     );
+    let (stub_url, stub_task) = bind(stub).await;
+    // 同梱の設定サンプルの provider と local の節を取り除いてから、stub に向けた節を書き足す
+    // （サンプルにも節があるので、そのまま書き足すと同じキーが 2 つになる）。
+    let sample = include_str!("../../doc-db.yaml.example");
+    let sample = without_section(&without_section(sample, "provider"), "local");
+    assert!(
+        !sample
+            .lines()
+            .any(|line| line.starts_with("provider:") || line.starts_with("local:")),
+        "provider と local の節を取り除けていない"
+    );
+    let yaml = format!(
+        "{}\nprovider:\n  select: local\nlocal:\n  base_url: \"{}\"\n  rerank_base_url: \"{}\"\n  dim: 3\n  db_path: \"{}\"\n",
+        sample.replace("port: 58080", &format!("port: {port}")),
+        stub_url.as_str().trim_end_matches('/'),
+        stub_url.as_str().trim_end_matches('/'),
+        env.db.display()
+    );
+    fs::write(home.join(".doc-db/doc-db.yaml"), yaml).unwrap();
+    let (home_value, port_value, db_value) = (
+        home.to_str().unwrap().to_owned(),
+        port.to_string(),
+        env.db.to_str().unwrap().to_owned(),
+    );
+    tokio::task::spawn_blocking(move || {
+        run_child(
+            "tests::coverage3::child_startup",
+            "gc03",
+            &[
+                ("HOME", home_value.as_str()),
+                ("DOCDB_STARTUP_PORT", port_value.as_str()),
+                ("DOCDB_STARTUP_DB", db_value.as_str()),
+            ],
+            &["OPENAI_API_DOCDB_KEY", "OPENAI_API_KEY"],
+        )
+    })
+    .await
+    .unwrap();
+    stub_task.abort();
     assert_eq!(
         env.records_with("b body"),
         0,

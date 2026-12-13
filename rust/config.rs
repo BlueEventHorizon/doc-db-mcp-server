@@ -9,8 +9,18 @@ use std::{
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub server: Server,
+    /// [provider] の決め方と動作テスト（APP-004 PRV-01〜03）。節ごと省略できる。
+    #[serde(default)]
+    pub provider: ProviderSection,
+    /// [provider] `openai` の Embedding（CFG-403）。節ごと省略できる。
+    #[serde(default)]
     pub embedding: Embedding,
+    /// `model`・`timeout_seconds` は `openai` の値、`factor` は両 provider 共通（CFG-403・CFG-406）。
+    #[serde(default)]
     pub rerank: Rerank,
+    /// [provider] `local` の値（CFG-404）。節ごと省略できる。
+    #[serde(default)]
+    pub local: Local,
     pub chunker: Chunker,
     pub bm25: Bm25,
     pub fetcher: Fetcher,
@@ -27,20 +37,141 @@ pub struct Server {
     pub db_path: String,
 }
 
+/// [provider] の決め方（GLS-001「provider の決め方」）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Select {
+    Openai,
+    Local,
+    #[default]
+    Auto,
+}
+
+impl Select {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Openai => "openai",
+            Self::Local => "local",
+            Self::Auto => "auto",
+        }
+    }
+}
+
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(default, deny_unknown_fields)]
+pub struct ProviderSection {
+    pub select: Select,
+    /// 動作テストの 1 回の制限時間（PRV-03。Embedding の制限時間とは別）。
+    pub probe_timeout_seconds: u64,
+}
+
+impl Default for ProviderSection {
+    fn default() -> Self {
+        Self {
+            select: Select::Auto,
+            probe_timeout_seconds: 10,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct Embedding {
     pub model: String,
     pub dim: usize,
     pub timeout_seconds: u64,
 }
 
+impl Default for Embedding {
+    fn default() -> Self {
+        Self {
+            model: "text-embedding-3-large".into(),
+            dim: 3072,
+            timeout_seconds: 60,
+        }
+    }
+}
+
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(default, deny_unknown_fields)]
 pub struct Rerank {
     pub model: String,
     pub factor: usize,
     pub timeout_seconds: u64,
+}
+
+impl Default for Rerank {
+    fn default() -> Self {
+        Self {
+            model: "gpt-4o-mini".into(),
+            factor: 3,
+            timeout_seconds: 30,
+        }
+    }
+}
+
+/// [provider] `local` の値（DES-004 §6.1）。
+#[derive(Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Local {
+    pub manage_tei: Option<bool>,
+    pub models_dir: PathBuf,
+    pub tei_startup_timeout_seconds: u64,
+    pub base_url: String,
+    pub model: String,
+    pub revision: String,
+    pub dim: usize,
+    pub query_prefix: String,
+    pub document_prefix: String,
+    pub batch_size: usize,
+    pub timeout_seconds: u64,
+    /// 省略時は `DEFAULT_LOCAL_RERANK_URL`。`openai` の Rerank の予備（RR-405）は、明示したときだけ作る（CFG-405）。
+    pub rerank_base_url: Option<String>,
+    pub rerank_model: String,
+    pub rerank_revision: String,
+    pub rerank_timeout_seconds: u64,
+    /// 省略時（空）は `server.db_path` の拡張子の前に `.local` を入れた名前（PDB-02・DES-004 §6.4）。
+    pub db_path: String,
+}
+
+pub const DEFAULT_LOCAL_EMBED_URL: &str = "http://127.0.0.1:8080";
+pub const DEFAULT_LOCAL_RERANK_URL: &str = "http://127.0.0.1:8081";
+
+impl Default for Local {
+    fn default() -> Self {
+        Self {
+            manage_tei: None,
+            models_dir: PathBuf::new(),
+            tei_startup_timeout_seconds: 600,
+            base_url: DEFAULT_LOCAL_EMBED_URL.into(),
+            model: "cl-nagoya/ruri-v3-310m".into(),
+            revision: "18b60fb8c2b9df296fb4212bb7d23ef94e579cd3".into(),
+            dim: 768,
+            query_prefix: "検索クエリ: ".into(),
+            document_prefix: "検索文書: ".into(),
+            batch_size: 32,
+            timeout_seconds: 60,
+            rerank_base_url: None,
+            rerank_model: "cl-nagoya/ruri-v3-reranker-310m".into(),
+            rerank_revision: "bb46934ee9ed09f850b9fcff17501b3ef7ddb2b3".into(),
+            rerank_timeout_seconds: 30,
+            db_path: String::new(),
+        }
+    }
+}
+
+impl Local {
+    pub fn managed_tei(&self) -> bool {
+        self.manage_tei.unwrap_or_else(|| {
+            self.base_url == DEFAULT_LOCAL_EMBED_URL && self.rerank_base_url.is_none()
+        })
+    }
+
+    pub fn rerank_url(&self) -> &str {
+        self.rerank_base_url
+            .as_deref()
+            .unwrap_or(DEFAULT_LOCAL_RERANK_URL)
+    }
 }
 
 #[derive(Deserialize)]
@@ -126,6 +257,32 @@ impl Config {
             "rerank の設定が不正です"
         );
         ensure!(
+            cfg.provider.probe_timeout_seconds > 0,
+            "provider.probe_timeout_seconds が不正です"
+        );
+        ensure!(
+            !cfg.local.model.is_empty()
+                && cfg.local.dim > 0
+                && cfg.local.batch_size > 0
+                && cfg.local.timeout_seconds > 0
+                && cfg.local.rerank_timeout_seconds > 0
+                && (1..=3600).contains(&cfg.local.tei_startup_timeout_seconds),
+            "local の設定が不正です"
+        );
+        if cfg.local.models_dir.as_os_str().is_empty() {
+            cfg.local.models_dir = home.join(".doc-db/models");
+        } else if let Ok(path) = cfg.local.models_dir.strip_prefix("~") {
+            cfg.local.models_dir = home.join(path);
+        }
+        // SEC-401: 接続先の形式と、IP の literal なら loopback であることを、設定の読み込みで確かめる。
+        // 名前は、接続の前に解決して確かめる（network::check_loopback）。
+        for (name, url) in [
+            ("local.base_url", cfg.local.base_url.as_str()),
+            ("local.rerank_base_url", cfg.local.rerank_url()),
+        ] {
+            loopback_url_shape(url).with_context(|| format!("{name} が不正です"))?;
+        }
+        ensure!(
             cfg.chunker.max_chunk_size > 0,
             "chunker.max_chunk_size が不正です"
         );
@@ -154,8 +311,83 @@ impl Config {
         );
         cfg.server.db_path = expand_home(&cfg.server.db_path, home)?;
         cfg.log.path = expand_home(&cfg.log.path, home)?;
+        cfg.local.db_path = if cfg.local.db_path.is_empty() {
+            local_db_path(&cfg.server.db_path)
+        } else {
+            expand_home(&cfg.local.db_path, home)?
+        };
+        ensure!(
+            !same_database_path(&cfg.local.db_path, &cfg.server.db_path),
+            "local.db_path は server.db_path と別のファイルにしてください（PDB-01）"
+        );
         Ok(cfg)
     }
+}
+
+fn same_database_path(left: &str, right: &str) -> bool {
+    if left == right {
+        return true;
+    }
+    let (left, right) = (Path::new(left), Path::new(right));
+    if left == right {
+        return true;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if let (Ok(a), Ok(b)) = (fs::metadata(left), fs::metadata(right))
+            && (a.dev(), a.ino()) == (b.dev(), b.ino())
+        {
+            return true;
+        }
+    }
+    fn resolve(path: &Path) -> Option<PathBuf> {
+        fs::canonicalize(path).ok().or_else(|| {
+            // 未作成の DB も、存在する親ディレクトリの別名を解決して比較する。
+            let filename = path.file_name()?;
+            let parent = path.parent()?;
+            let parent = if parent.as_os_str().is_empty() {
+                Path::new(".")
+            } else {
+                parent
+            };
+            fs::canonicalize(parent).ok().map(|dir| dir.join(filename))
+        })
+    }
+    matches!((resolve(left), resolve(right)), (Some(a), Some(b)) if a == b)
+}
+
+/// `local` の DB の既定の場所。拡張子の前に `.local` を入れる（無ければ末尾に付ける）。
+pub(crate) fn local_db_path(openai_path: &str) -> String {
+    let path = Path::new(openai_path);
+    match (path.file_stem(), path.extension()) {
+        (Some(stem), Some(extension)) => path
+            .with_file_name(format!(
+                "{}.local.{}",
+                stem.to_string_lossy(),
+                extension.to_string_lossy()
+            ))
+            .to_string_lossy()
+            .into_owned(),
+        _ => format!("{openai_path}.local"),
+    }
+}
+
+/// SEC-401: http の URL で、ホストが IP の literal なら loopback であること。名前はここでは解決しない。
+pub(crate) fn loopback_url_shape(url: &str) -> Result<()> {
+    let parsed = reqwest::Url::parse(url).context("URL として解釈できません")?;
+    ensure!(
+        parsed.scheme() == "http" && parsed.username().is_empty() && parsed.password().is_none(),
+        "認証情報を含まない http の URL を指定してください"
+    );
+    let host = parsed.host_str().context("ホストがありません")?;
+    if let Ok(ip) = host.trim_matches(['[', ']']).parse::<std::net::IpAddr>() {
+        ensure!(
+            ip.is_loopback(),
+            "ローカル推論サーバーの接続先は loopback（127.0.0.1 / ::1）に限ります: {host}"
+        );
+    }
+    Ok(())
 }
 
 fn expand_home(path: &str, home: &Path) -> Result<String> {

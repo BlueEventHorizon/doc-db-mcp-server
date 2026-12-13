@@ -14,6 +14,7 @@
 
 class DocDb < Formula
   LEGACY_GO_REVISION = "dcb08abfcaa5491d762b94d4a77369931d5011ad".freeze
+  PRE_LOCAL_RUST_REVISION = "0ee164177c0ee7475ee522691f15216b0f296069".freeze
 
   desc "Hybrid search MCP server for Markdown documents"
   homepage "https://github.com/BlueEventHorizon/doc-db-mcp-server"
@@ -22,8 +23,8 @@ class DocDb < Formula
   # Both values must be updated together at release time and validated by
   # scripts/verify_version_consistency.sh and scripts/verify_release_tag.sh.
   url "https://github.com/BlueEventHorizon/doc-db-mcp-server.git",
-      tag:      "v0.5.3",
-      revision: "0ee164177c0ee7475ee522691f15216b0f296069"
+      tag:      "v0.6.0",
+      revision: "0000000000000000000000000000000000000000"
   license "MIT"
 
   # macOS 13 (Ventura) minimum (PRE-03).
@@ -56,6 +57,43 @@ class DocDb < Formula
 
     # Ship the config sample so caveats can `cp` it to ~/.doc-db (GUI-04).
     (share/"doc-db").install "doc-db.yaml.example"
+    if local_inference_source?
+      (share/"doc-db").install "scripts/local/provision_models.py"
+    end
+  end
+
+  def local_inference_source?
+    ![LEGACY_GO_REVISION, PRE_LOCAL_RUST_REVISION].include?(active_spec.specs[:revision])
+  end
+
+  def provider_setup
+    unless local_inference_source?
+      return <<~EOS
+        2) Export your OpenAI API key (keep the key out of YAML):
+             export OPENAI_API_DOCDB_KEY=...
+      EOS
+    end
+
+    <<~EOS
+      2) Choose a provider in doc-db.yaml:
+           openai: Set provider.select to openai and export OPENAI_API_DOCDB_KEY
+                   (or OPENAI_API_KEY). Keep the key out of YAML.
+           local:  Set provider.select to local. No API key is needed.
+           auto:   With a key, probe OpenAI first and use local if the probe fails.
+                   Without a key, use local. This decision happens at startup.
+
+         For local inference, use Text Embeddings Inference 1.10.0 on macOS
+         with Apple Silicon (Metal) and 32 GB of memory. Tests were run only
+         on a 64 GB Mac; startup temporarily used more memory, and Macs with
+         less than 64 GB have not been verified.
+
+         Put text-embeddings-router on PATH and prepare the pinned models once
+         in ~/.doc-db/models (Python 3; downloads from Hugging Face):
+           python3 "#{share}/doc-db/provision_models.py" download
+
+         doc-db starts and stops both TEI processes when it selects local.
+         It uses local files only at startup. See the README for custom paths.
+    EOS
   end
 
   def caveats
@@ -71,8 +109,7 @@ class DocDb < Formula
            fi
            # Edit ~/.doc-db/doc-db.yaml (port, db_path, embedding model, etc.).
 
-      2) Export your OpenAI API key (secrets are env-only, never in YAML):
-           export OPENAI_API_DOCDB_KEY=sk-...
+      #{provider_setup}
 
       3) Start the server (foreground; use launchd or similar for persistence):
            doc-db
@@ -115,21 +152,60 @@ class DocDb < Formula
     # sample and talk only to the child process on a loopback port.
     sample = YAML.safe_load_file(share/"doc-db/doc-db.yaml.example")
     assert sample.fetch("server").fetch("port").positive?
-    # The historical Go server binds all interfaces, so only exercise its CLI.
-    next if active_spec.specs[:revision] == LEGACY_GO_REVISION
+    # Earlier pinned sources do not support the local provider.
+    next unless local_inference_source?
+
+    assert_path_exists share/"doc-db/provision_models.py"
 
     port = TCPServer.open("127.0.0.1", 0) { |socket| socket.local_address.ip_port }
     sample.fetch("server")["port"] = port
     sample.fetch("server")["db_path"] = (testpath/"docdb.sqlite").to_s
+    sample.fetch("provider")["select"] = "local"
+    local = sample.fetch("local")
+    local["manage_tei"] = false
+    assert_equal 768, local.fetch("dim")
+    local["db_path"] = (testpath/"docdb.local.sqlite").to_s
     sample["log"] = { "path" => "stderr", "level" => "warn" }
     (testpath/".doc-db").mkpath
-    (testpath/".doc-db/doc-db.yaml").write(sample.to_yaml)
 
     log = testpath/"server.log"
-    pid = Process.spawn({ "OPENAI_API_DOCDB_KEY" => "homebrew-test-placeholder", "OPENAI_API_KEY" => nil },
-                        (bin/"doc-db").to_s, out: log.to_s, err: [:child, :out])
+    stub = TCPServer.new("127.0.0.1", 0)
     begin
-      Timeout.timeout(10) do
+      stub_url = "http://127.0.0.1:#{stub.local_address.ip_port}"
+      local["base_url"] = stub_url
+      local["rerank_base_url"] = stub_url
+      (testpath/".doc-db/doc-db.yaml").write(sample.to_yaml)
+      vector = [1.0] + Array.new(767, 0.0)
+      worker = Thread.new do
+        loop do
+          stub.accept.tap do |connection|
+            begin
+              line = connection.gets
+              headers = {}
+              while (header = connection.gets) && header != "\r\n"
+                name, value = header.split(":", 2)
+                headers[name.downcase] = value&.strip
+              end
+              body = connection.read(Integer(headers.fetch("content-length", "0")))
+              if line&.start_with?("POST /v1/embeddings ") && !headers.key?("authorization") &&
+                 JSON.parse(body).fetch("input").size == 1
+                status = "200 OK"
+                payload = { data: [{ index: 0, embedding: vector }] }.to_json
+              else
+                status = "400 Bad Request"
+                payload = "{}"
+              end
+              connection.write("HTTP/1.1 #{status}\r\nContent-Type: application/json\r\n" \
+                               "Content-Length: #{payload.bytesize}\r\nConnection: close\r\n\r\n#{payload}")
+            ensure
+              connection.close
+            end
+          end
+        end
+      end
+      pid = Process.spawn({ "OPENAI_API_DOCDB_KEY" => nil, "OPENAI_API_KEY" => nil },
+                          (bin/"doc-db").to_s, out: log.to_s, err: [:child, :out])
+      Timeout.timeout(45) do
         loop do
           if Process.waitpid(pid, Process::WNOHANG)
             pid = nil
@@ -185,6 +261,9 @@ class DocDb < Formula
           Process.wait(pid)
         end
       end
+      worker&.kill
+      worker&.join
+      stub.close
     end
   end
 end

@@ -1,0 +1,45 @@
+{
+  "applied_hash": "da60261e79574ec931b41798afcd2dc10462def22e63597a8394580f4d900967",
+  "content_hash": "da60261e79574ec931b41798afcd2dc10462def22e63597a8394580f4d900967",
+  "doc_link_id": "dl-f7rb85",
+  "keywords": [
+    "ローカル推論サーバー",
+    "loopback",
+    "Embedding",
+    "Rerank",
+    "provider",
+    "provider の決め方",
+    "auto",
+    "モデルの識別子",
+    "動作テスト",
+    "準備の手順"
+  ],
+  "last_check": {
+    "result": "success"
+  },
+  "path": "docs/specs/local-embedding/glossary/GLS-001_local_embedding_glossary.md",
+  "purpose": "doc-db のローカル推論に関する用語を定義し、前提となる用語と使わない言い換えを明示して、仕様内の表記と意味を統一する。",
+  "references": [],
+  "sections": [
+    {
+      "content_hash": "fd4e03de257c7dad6064e4ba42153726a63279516a5b1cba904f10ad615e4b91",
+      "heading": "GLS-001 ローカル推論 用語集",
+      "position": 0,
+      "section_id": "dl-66j0hw"
+    }
+  ],
+  "summary": [
+    "ローカル推論サーバーは利用者の端末上で doc-db とは別プロセスとして動き、loopback のみで Embedding と Rerank を提供する。",
+    "provider は Embedding の供給元を指し、openai（OpenAI API）または local（ローカル推論サーバー）を表す。",
+    "provider の決め方は、起動時に openai または local に固定するか、auto でキーの有無と動作テストの結果から決めるかを指定する。",
+    "モデルの識別子は、provider、モデル名、revision、次元数、検索の文と文書の接頭辞、決まった文の Embedding で構成する。",
+    "動作テストは起動時に決まった短い文を 1 回 Embedding し、provider が使えるかを確かめる。",
+    "準備の手順は、doc-db の起動とは別に利用者が 1 回だけ行う、モデルのファイルの取得と照合を指す。"
+  ],
+  "tasks": [
+    "ローカル推論に関する仕様書の用語と表記を確認する。",
+    "provider の起動時の選択と動作テストの意味を確認する。",
+    "モデルの識別子の構成や起動とは別の準備の手順を確認する。"
+  ],
+  "title": "GLS-001 ローカル推論 用語集"
+}

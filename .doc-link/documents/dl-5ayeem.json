@@ -1,0 +1,126 @@
+{
+  "applied_hash": "e6481b23cae821784c16c4563fed6b47dcf1f1953227f711364677172e8e9303",
+  "content_hash": "e6481b23cae821784c16c4563fed6b47dcf1f1953227f711364677172e8e9303",
+  "doc_link_id": "dl-5ayeem",
+  "keywords": [
+    "APP-002",
+    "Homebrew",
+    "blueeventhorizon/doc-db",
+    "Formula/doc-db.rb",
+    "Cargo.lock",
+    "VERSION",
+    "doc-db --version",
+    "revision",
+    "caveats",
+    "Streamable HTTP"
+  ],
+  "last_check": {
+    "result": "success"
+  },
+  "path": "docs/specs/install/requirements/APP-002_install_requirements.md",
+  "purpose": "macOS ユーザーが doc-db MCP Server を Homebrew で導入できるよう、自家 tap での配布、Formula の動作、リリースのバージョン整合性検証、インストール後の設定と MCP 登録案内の要件を定める。",
+  "references": [],
+  "sections": [
+    {
+      "content_hash": "021f4e6d9af18df653d5403331e578416db19e0716a6b5f7927e0d0a29392efd",
+      "heading": "未確定事項",
+      "position": 12,
+      "section_id": "dl-23na1z"
+    },
+    {
+      "content_hash": "05d5d8c8ae2db1ae2a54b7b8ece491dc4a1d0f6ca6ef2b758eebab7aced5f5ed",
+      "heading": "FNC-101 自家 tap 形式での配布",
+      "position": 4,
+      "section_id": "dl-1kppf2"
+    },
+    {
+      "content_hash": "07d190030f78a3ad165665ac78f3aaeb10f7426a637d18f7b7ce1279004c6373",
+      "heading": "外部依存",
+      "position": 9,
+      "section_id": "dl-5w4f3e"
+    },
+    {
+      "content_hash": "145940fc70d1bfb30262ad8964f41be7815a408cf53085fcd3049fe0050be1d6",
+      "heading": "FNC-104 インストール後ガイダンス",
+      "position": 7,
+      "section_id": "dl-rxr58p"
+    },
+    {
+      "content_hash": "1493bf1c2f4683022258d21d9ca6e8d028af6d504ed7db2e174aaf6c5982999f",
+      "heading": "FNC-103 バージョン整合性",
+      "position": 6,
+      "section_id": "dl-jktpys"
+    },
+    {
+      "content_hash": "1886ac32663ba8f8eace9e861a3b39a8e8f8197eb616df7d9918e57bffccc05e",
+      "heading": "要件一覧",
+      "position": 3,
+      "section_id": "dl-a4df5w"
+    },
+    {
+      "content_hash": "1d2458721e7f9799afe286fffe8de7a5983ef40b5226590539c6a617dacfd6bc",
+      "heading": "変更履歴",
+      "position": 13,
+      "section_id": "dl-z5zmkz"
+    },
+    {
+      "content_hash": "290dc6a8da4d84cdaf0551f68509507da6ae8a244c0becd452a0a6c37e39a389",
+      "heading": "APP-002 doc-db MCP Server インストール要件定義書",
+      "position": 0,
+      "section_id": "dl-txq2p9"
+    },
+    {
+      "content_hash": "2de856e9475e378f84460f0b3b0994139e4f98df207a682c19d5697a461b0f1a",
+      "heading": "スコープ外（後回し）",
+      "position": 11,
+      "section_id": "dl-4reetf"
+    },
+    {
+      "content_hash": "3fed2a89054c311f4ea7bc35c53bdada38b8a5b4eba600b6086501a3c1aba8d7",
+      "heading": "FNC-102 Formula の動作要件",
+      "position": 5,
+      "section_id": "dl-j3b2ah"
+    },
+    {
+      "content_hash": "480974c0f86d662789b4a074a8e77d2e7bea6c96c4104a42ef0c1a16a041fea8",
+      "heading": "概要",
+      "position": 1,
+      "section_id": "dl-a1akrf"
+    },
+    {
+      "content_hash": "7e6eed397f60e245ba622a4512b3a75febc4594b51448e0e8d6c41a44841a27f",
+      "heading": "前提条件",
+      "position": 2,
+      "section_id": "dl-tyfy5z"
+    },
+    {
+      "content_hash": "8df50b1992353f6a139eabbd0c4a88ab7a0d56fe44fdd08e39561562df0d8f89",
+      "heading": "非機能要件",
+      "position": 10,
+      "section_id": "dl-xvga9f"
+    },
+    {
+      "content_hash": "ba210cb6c6d5ce8bfa13edf655cd89b7825666224b09b94fe57ebbef7708ccc0",
+      "heading": "エラーケース",
+      "position": 8,
+      "section_id": "dl-e60mwr"
+    }
+  ],
+  "summary": [
+    "APP-001 の機能要件には影響しない独立した install feature として、macOS 13 (Ventura) 以上、Homebrew、API キー環境変数、ビルドツールチェーンを前提とする。",
+    "GitHub リポジトリ自体を自家 tap とし、Formula/ を配置して、明示 URL での tap、インストール、アンインストールを可能にする。",
+    "Formula は git tag と revision でソースを固定し、Rust 版では Cargo.lock に固定された依存関係を取得後、オフラインでビルドして単一の doc-db バイナリを配置する。",
+    "Formula の test は CLI のバージョンと同梱 YAML を検証し、Rust 版では一時データベースを用いたループバックの MCP initialize でサーバー名とバージョンを照合する。",
+    "VERSION を正本とし、doc-db --version の早期終了、CHANGELOG.md と .version-config.yaml の整合、Formula の tag と revision、main の第1親履歴上のタグを検証対象とする。",
+    "caveats で設定ファイルのコピー、API キー設定、サーバー起動、Claude Code と Claude Desktop への HTTP URL での MCP 登録を案内する。",
+    "未対応 macOS、タグと revision の不一致、Go ツールチェーン未導入、設定ファイル未配置の動作を定める。",
+    "初回インストールは通常のネットワーク環境で 3 分以内を目標とし、追加手順のないアップデートと Formula の監査合格を求める。ボトル配布や自動起動ユニットの同梱は対象外とする。"
+  ],
+  "tasks": [
+    "Homebrew の自家 tap と Formula の設計・更新・検証",
+    "リリース時のバージョン、git tag、Formula revision の整合性検証",
+    "インストール後の設定と Claude Code / Claude Desktop の MCP 登録ガイダンスの整備",
+    "macOS 上のインストール失敗、設定未配置、ビルド依存の挙動の確認"
+  ],
+  "title": "APP-002 doc-db MCP Server インストール要件定義書"
+}

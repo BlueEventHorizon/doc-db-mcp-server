@@ -41,7 +41,9 @@ brew install blueeventhorizon/doc-db/doc-db
 mkdir -p ~/.doc-db
 cp /opt/homebrew/opt/doc-db/share/doc-db/doc-db.yaml.example ~/.doc-db/doc-db.yaml
 
-# 3. API キー export
+# 3. doc-db.yaml の provider.select を選ぶ（openai / local / auto）
+# OpenAI を使う場合のみ、次の環境変数でキーを渡す。
+# local ではキーは不要。TEI とモデルを事前準備し、doc-db から起動する。
 export OPENAI_API_DOCDB_KEY=sk-...
 
 # 4. サーバー起動 (別ターミナル or launchd)

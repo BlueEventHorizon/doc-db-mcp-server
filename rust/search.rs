@@ -1,4 +1,4 @@
-use anyhow::{Result, ensure};
+use anyhow::Result;
 use regex::Regex;
 use serde::Serialize;
 use std::{
@@ -7,7 +7,7 @@ use std::{
 };
 use unicode_normalization::UnicodeNormalization;
 
-use crate::{config, network::OpenAi, store::Chunk};
+use crate::{config, network::Inference, store::Chunk};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Mode {
@@ -76,6 +76,9 @@ pub struct SearchResult {
     stage_stats: Stats,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
+    /// 使った provider（PRV-07。`openai` / `local`）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider: Option<&'static str>,
 }
 
 /// 検索の条件（質問・モード・件数・呼び出し側が追加した語・縮退の指定）。
@@ -91,7 +94,7 @@ pub async fn run(
     chunks: Vec<Chunk>,
     request: Query,
     cfg: &config::Bm25,
-    api: &OpenAi,
+    api: &Inference,
 ) -> Result<SearchResult> {
     let Query {
         text: query,
@@ -114,9 +117,7 @@ pub async fn run(
     });
     let embedding = async {
         if mode.needs_embedding() {
-            let vectors = api.embed(&[&query]).await?;
-            ensure!(vectors.len() == 1, "検索クエリの Embedding がありません");
-            Ok::<_, anyhow::Error>(vectors.into_iter().next())
+            Ok::<_, anyhow::Error>(Some(api.embed_query(&query).await?))
         } else {
             Ok(None)
         }
@@ -236,6 +237,7 @@ pub async fn run(
             .min(top.saturating_mul(api.rerank_factor()).max(1));
         match api.rerank(&query, &chunks, &order[..count]).await {
             Ok(outcome) => {
+                warnings.extend(outcome.warnings.iter().cloned());
                 for (&index, score) in order[..count].iter().zip(&outcome.scores) {
                     if let Some(score) = score {
                         rerank[index] = *score;
@@ -279,6 +281,8 @@ pub async fn run(
                 }
             }
             Err(error) => {
+                // 原因の連鎖ごと出す（予備の Rerank も失敗したとき、予備の原因を落とさない。RR-402）。
+                let error = format!("{error:#}");
                 tracing::warn!(%error, "Rerank に失敗したため合算した順序を保持します");
                 warnings.push(format!("rerank failed, kept merged order: {error}"));
             }
@@ -330,6 +334,7 @@ pub async fn run(
         results,
         stage_stats: stats,
         warnings,
+        provider: None,
     })
 }
 

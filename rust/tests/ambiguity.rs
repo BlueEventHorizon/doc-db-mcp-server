@@ -269,21 +269,44 @@ fn without_key(yaml: &str, section: &str, key: &str) -> String {
     kept.join("\n")
 }
 
-/// CFG-03: 設定の項目は、省略できるものを除いて必須で、欠けると起動を中止する（fail-fast）。
-/// 省略できるのは、`log`・`trash`（節ごと、および各項目）・`bm25.b`・`fetcher.enabled`・`fetcher.allow_private` だけ。
+/// CFG-03 / APP-004 CFG-403: 設定の項目は、省略できるものを除いて必須で、欠けると起動を中止する（fail-fast）。
+/// 既存の節の項目のうち省略できるのは、`log`・`trash`（節ごと、および各項目）・`bm25.b`・`fetcher.enabled`・
+/// `fetcher.allow_private`、`embedding` と `rerank` の各項目（openai の値と共通の factor。CFG-403・CFG-406）だけ。
+/// このほか、APP-004 CFG-404 の `provider`・`local` の節も省略できる。
+/// APP-004 CFG-401: それ以外の既存の項目の必須は CFG-03 のとおり（欠けると起動を中止する）。
+/// APP-004 CFG-403・CFG-406: `embedding` と `rerank` の項目を省略すると、同梱の設定サンプルと同じ値になる
+/// （旧 CFG-03 の「embedding・rerank の各項目は必須」を置き換える）。
 #[test]
 fn only_the_documented_config_keys_may_be_omitted() {
     let yaml = include_str!("../../doc-db.yaml.example");
     assert!(parse(yaml).is_ok());
+    let full = parse(yaml).unwrap();
+    // CFG-403・CFG-406: 1 項目ずつ省略し、省略した項目が同梱の設定サンプルと同じ値になることを確かめる。
+    type Pick = fn(&Config) -> String;
+    let openai_values: [(&str, &str, Pick); 6] = [
+        ("embedding", "model", |cfg| cfg.embedding.model.clone()),
+        ("embedding", "dim", |cfg| cfg.embedding.dim.to_string()),
+        ("embedding", "timeout_seconds", |cfg| {
+            cfg.embedding.timeout_seconds.to_string()
+        }),
+        ("rerank", "model", |cfg| cfg.rerank.model.clone()),
+        ("rerank", "factor", |cfg| cfg.rerank.factor.to_string()),
+        ("rerank", "timeout_seconds", |cfg| {
+            cfg.rerank.timeout_seconds.to_string()
+        }),
+    ];
+    for (section, key, pick) in openai_values {
+        let omitted = parse(&without_key(yaml, section, key))
+            .unwrap_or_else(|error| panic!("{section}.{key} は省略できる（CFG-403）: {error:#}"));
+        assert_eq!(
+            pick(&omitted),
+            pick(&full),
+            "{section}.{key} を省略した値が、同梱の設定サンプルと違う（CFG-403・CFG-406）"
+        );
+    }
     for (section, key) in [
         ("server", "port"),
         ("server", "db_path"),
-        ("embedding", "model"),
-        ("embedding", "dim"),
-        ("embedding", "timeout_seconds"),
-        ("rerank", "model"),
-        ("rerank", "factor"),
-        ("rerank", "timeout_seconds"),
         ("chunker", "max_chunk_size"),
         ("bm25", "k1"),
         ("fetcher", "timeout_seconds"),

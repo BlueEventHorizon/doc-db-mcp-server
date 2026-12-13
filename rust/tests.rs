@@ -17,7 +17,7 @@ use tokio::{
 };
 
 use super::{
-    Router, StreamableHttpServerConfig, config::Config, network::OpenAi, router, server::Server,
+    Router, StreamableHttpServerConfig, config::Config, network::Inference, router, server::Server,
 };
 
 // 要件・設計の記述を 1 つずつ確かめるテスト（rust/tests/spec.rs）。
@@ -39,6 +39,8 @@ mod strengthen;
 mod doclink;
 mod fileid;
 mod source;
+// APP-004 / DES-004 ローカル推論（rust/tests/local.rs）。
+mod local;
 
 struct Workspace(PathBuf);
 
@@ -63,7 +65,9 @@ fn seed_legacy_sqlite(path: &Path, content: &str) {
     db.execute_batch(include_str!("schema.sql")).unwrap();
     db.execute_batch(
         "ALTER TABLE keys DROP COLUMN trashed_at;
-        INSERT INTO keys VALUES ('test',1,'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z',NULL);",
+        ALTER TABLE keys DROP COLUMN last_synced_at;
+        INSERT INTO keys (key,doc_count,last_accessed_at,last_updated_at)
+        VALUES ('test',1,'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z');",
     )
     .unwrap();
     let hash = "eaf91445faaf2d667930e54d4c2d34f3e9584e160cf998d0ad4836315eeb2e9d";
@@ -225,8 +229,8 @@ async fn streamable_http_preserves_go_database_and_sync_contract() {
             json!({"choices":[{"message":{"content":"{\"ranking\":[{\"id\":\"0\",\"score\":0.8}]}"}}]}).to_string()
         }));
     let (api_url, api_task) = bind(mock).await;
-    let openai = OpenAi::mock(&cfg, api_url).unwrap();
-    let server = Server::with_openai(cfg, openai).unwrap();
+    let inference = Inference::mock(&cfg, api_url).unwrap();
+    let server = Server::with_inference(cfg, inference).unwrap();
     let options = StreamableHttpServerConfig::default().enforce_origin_validation();
     let (url, task) = bind(router(server.clone(), options)).await;
     let mut mcp = Mcp {
@@ -521,8 +525,8 @@ impl FlakyServer {
             inputs: Arc::default(),
         };
         let (api_url, api_task) = bind(flaky.router()).await;
-        let openai = OpenAi::mock(&cfg, api_url).unwrap();
-        let server = Server::with_openai(cfg, openai).unwrap();
+        let inference = Inference::mock(&cfg, api_url).unwrap();
+        let server = Server::with_inference(cfg, inference).unwrap();
         let options = StreamableHttpServerConfig::default().enforce_origin_validation();
         let (url, task) = bind(router(server.clone(), options)).await;
         let url = url.join("mcp").unwrap();
@@ -924,8 +928,8 @@ async fn all_returns_merged_pool_and_greps_only_literals() {
             post(|| async { (axum::http::StatusCode::INTERNAL_SERVER_ERROR, "{}") }),
         );
     let (api_url, api_task) = bind(mock).await;
-    let openai = OpenAi::mock(&cfg, api_url).unwrap();
-    let server = Server::with_openai(cfg, openai).unwrap();
+    let inference = Inference::mock(&cfg, api_url).unwrap();
+    let server = Server::with_inference(cfg, inference).unwrap();
     let options = StreamableHttpServerConfig::default().enforce_origin_validation();
     let (url, task) = bind(router(server.clone(), options)).await;
     let mut mcp = connect(url.join("mcp").unwrap()).await;

@@ -1,0 +1,926 @@
+{
+  "requirements_traceability": [
+    {
+      "requirement_id": "PRE-401",
+      "title": "openai は API キー、local は準備済みのローカル推論サーバーが前提",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "PRE-402",
+      "title": "local は ENV-401 の動作環境で動く",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "PRV-01",
+      "title": "provider の決め方を openai / local / auto から選べる",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "PRV-02",
+      "title": "auto は起動時に 1 回だけ provider を決める",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "PRV-03",
+      "title": "動作テストは次元数・有限の値・制限時間を確かめ、再試行する",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "PRV-04",
+      "title": "明示した provider から切り替えない",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "PRV-05",
+      "title": "稼働中の Embedding の失敗で provider を切り替えない",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "PRV-06",
+      "title": "実際に選んだ provider と理由を起動ログで示す",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "PRV-07",
+      "title": "検索の結果に provider と、切り替えの警告を示す",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "PDB-01",
+      "title": "Embedding の DB を provider ごとに分ける",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "PDB-02",
+      "title": "DB の場所の決め方（既存の DB は openai の DB）",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "PDB-03",
+      "title": "DIF-02 の不変条件を provider ごとの DB で保つ",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "EMB-402",
+      "title": "local の Embedding のモデルは ruri-v3-310m",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "EMB-403",
+      "title": "検索の文と文書に別々の接頭辞を付ける",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "EMB-404",
+      "title": "DB にモデルの識別子を記録し、起動時に照合する",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "EMB-405",
+      "title": "1 回の要求の件数の上限を設定で変えられる",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "EMB-406",
+      "title": "起動時に指紋を照合する",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "EMB-407",
+      "title": "記録の無い既存の DB は最初の起動で記録する",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "RR-401",
+      "title": "mode=rerank で上位の候補を Rerank で並べ替える",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "RR-402",
+      "title": "Rerank が失敗したらスキップして警告を付ける",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "RR-403",
+      "title": "Rerank に渡す候補は top_n × factor 件まで",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "RR-404",
+      "title": "不正な点・欠けた候補を黙って捨てず件数を示す",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "RR-405",
+      "title": "openai の Rerank の失敗時にローカルの Rerank へ切り替える",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "PRP-01",
+      "title": "モデルの取得は起動とは別の準備の手順で行う",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "PRP-02",
+      "title": "固定した revision の必要なファイルだけを取得し照合する",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "PRP-03",
+      "title": "照合だけを行うこともできる",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "PRP-04",
+      "title": "準備の手順は Python の標準ライブラリだけで動く",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "PRP-05",
+      "title": "取得済みのディレクトリから起動すれば外部へ通信しない（PRP-01 の根拠）",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "ENV-401",
+      "title": "local の動作環境を README と Formula に示す",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "ENV-402",
+      "title": "自分の端末で local を動かせるか確かめる手段",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "ENV-403",
+      "title": "32GB の Mac での動作検証はリリース条件にしない",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "SEC-401",
+      "title": "ローカル推論サーバーの接続先は loopback に限る",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "SEC-402",
+      "title": "ローカル推論サーバーへの接続はプロキシを通さない",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "SEC-403",
+      "title": "API キーは使う provider が求める場合だけ使う",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "INS-401",
+      "title": "Formula の caveats の案内",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "INS-402",
+      "title": "--version・--help・--show-config は接続しない",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "INS-403",
+      "title": "Formula の test は API キーにもローカル推論サーバーにも依存しない",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "EXT-401",
+      "title": "外部依存: OpenAI API",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "EXT-402",
+      "title": "外部依存: Text Embeddings Inference",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "EXT-403",
+      "title": "外部依存: Hugging Face Hub（準備の手順だけ）",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "CFG-401",
+      "title": "未知のキー・型・値域・必須の欠落は起動を中止する",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "CFG-402",
+      "title": "新しい設定を書いていない既存の設定ファイルで起動できる",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "CFG-403",
+      "title": "embedding / rerank の節と項目は省略できる",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "CFG-404",
+      "title": "local の値を設定で変えられる",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "CFG-405",
+      "title": "「設定」はその provider の値を指す",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "CFG-406",
+      "title": "rerank.factor は両 provider に共通で省略できる",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "QLT-401",
+      "title": "local が検索品質の基準を満たす（openai は比較値）",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "QLT-402",
+      "title": "local の返却チャンク数が基準を満たす（openai は比較値）",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "QLT-403",
+      "title": "評価をコマンド 1 つで provider を指定して再実行できる",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "CMP-401",
+      "title": "ツールの引数・応答・エラー識別子の互換を守る",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "ERR-401",
+      "title": "EMBEDDING_FAILED の識別子を変えず意味を直す",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "TBD-401",
+      "title": "必要なメモリは 32GB（メモリ削減の起動方法は要件外）",
+      "design_id": "DES-004",
+      "status": "pending"
+    },
+    {
+      "requirement_id": "TBD-403",
+      "title": "指紋の許容差",
+      "design_id": "DES-004",
+      "status": "pending"
+    }
+  ],
+  "design_traceability": [
+    {
+      "design_id": "DES-004",
+      "requirement_ids": [
+        "PRE-401",
+        "PRE-402",
+        "PRV-01",
+        "PRV-02",
+        "PRV-03",
+        "PRV-04",
+        "PRV-05",
+        "PRV-06",
+        "PRV-07",
+        "PDB-01",
+        "PDB-02",
+        "PDB-03",
+        "EMB-402",
+        "EMB-403",
+        "EMB-404",
+        "EMB-405",
+        "EMB-406",
+        "EMB-407",
+        "RR-401",
+        "RR-402",
+        "RR-403",
+        "RR-404",
+        "RR-405",
+        "PRP-01",
+        "PRP-02",
+        "PRP-03",
+        "PRP-04",
+        "PRP-05",
+        "ENV-401",
+        "ENV-402",
+        "ENV-403",
+        "SEC-401",
+        "SEC-402",
+        "SEC-403",
+        "INS-401",
+        "INS-402",
+        "INS-403",
+        "EXT-401",
+        "EXT-402",
+        "EXT-403",
+        "CFG-401",
+        "CFG-402",
+        "CFG-403",
+        "CFG-404",
+        "CFG-405",
+        "CFG-406",
+        "QLT-401",
+        "QLT-402",
+        "QLT-403",
+        "CMP-401",
+        "ERR-401",
+        "TBD-401",
+        "TBD-403"
+      ],
+      "task_ids": [
+        "TASK-001",
+        "TASK-002",
+        "TASK-003",
+        "TASK-004",
+        "TASK-005",
+        "TASK-006",
+        "TASK-007",
+        "TASK-008",
+        "TASK-009",
+        "TASK-010",
+        "TASK-011",
+        "TASK-012",
+        "TASK-013",
+        "TASK-014",
+        "TASK-015",
+        "TASK-016",
+        "TASK-017",
+        "TASK-018",
+        "TASK-019",
+        "TASK-020"
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "task_id": "TASK-001",
+      "title": "試作が変えた既存テスト 3 ファイルを、置き換え先の要件で確かめ直す",
+      "priority": 95,
+      "status": "completed",
+      "design_id": "DES-004",
+      "depends_on": [],
+      "group_id": null,
+      "build_check": "per_task",
+      "description": "実装戦略書「既存実装との不一致」の（既存）テストの行と、フェーズ 1 の検証ポイント 1 に対応する。対象: rust/tests/spec.rs・rust/tests/ambiguity.rs・rust/tests/coverage3.rs の、試作による変更（git diff）。\n1. 3 ファイルの差分を読み、旧の要件（PRE-01・CFG-03 など）のテストが、削除ではなく置き換え先の要件（PRE-401・PRV-04・CFG-401・CFG-403）で確かめ直されているかを、テストごとに判定する\n2. 確かめ直されていないものは、置き換え先の要件の意味で確かめるテストに直す（DES-004 §6.1・§6.3）\n3. tests/coverage3.rs の子プロセスの起動が、動作テストの入った起動で成り立つこと（OpenAI の mock かローカル推論サーバーの stub を使う）を確かめる\n4. テストのコメントには、確かめる APP-004 の要件 ID を書く（実装戦略書「要件とテストの対応」）\n対応する要件: PRE-401（主）・PRV-04・CFG-401・CFG-403",
+      "acceptance_criteria": [
+        "3 ファイルの差分のうち、削除・変更されたテストごとに、置き換え先の要件 ID とテスト名の対応を、タスクの結果に一覧で示している",
+        "旧の要件を確かめていたテストが、置き換え先の要件で確かめるテストを持たずに消えている箇所が 0 件である",
+        "cargo test --locked が全件成功する",
+        "DIF-02 の不変条件のテストが成功する"
+      ],
+      "required_reading": [
+        "docs/specs/local-embedding/plan/local-embedding_strategy.md",
+        "docs/specs/local-embedding/glossary/GLS-001_local_embedding_glossary.md",
+        "docs/specs/local-embedding/design/DES-004_local_inference_design.md",
+        "docs/specs/local-embedding/requirements/APP-004_local_embedding_spec.md"
+      ]
+    },
+    {
+      "task_id": "TASK-002",
+      "title": "provider の決め方の抜け（S1e の起動時の接続先検査・OpenAI の原因の報告）を直す",
+      "priority": 94,
+      "status": "completed",
+      "design_id": "DES-004",
+      "depends_on": [
+        "TASK-001"
+      ],
+      "group_id": null,
+      "build_check": "per_task",
+      "description": "実装戦略書「既存実装との不一致」の network.rs の 2 行（C1・C2）に対応する。対象: rust/network.rs の select_with / select_local と、rust/tests/local.rs。\n1. openai の経路（明示、または auto で合格）で local.rerank_base_url を明示したとき、起動時に接続先検査（M-7。名前を解決して全アドレスが loopback）を通す（DES-004 §4.1・§6.5、シナリオ S1e）\n2. auto で OpenAI が不合格の後に local も使えないとき、中止の報告に OpenAI の原因も並べる（DES-004 §6.3）\n3. 単体テスト: S1e（openai で予備の接続先の名前が loopback 以外 → 起動を中止）、auto で両方が失敗したときの報告に両方の原因が入ること\n4. 動作テストの判定（次元数・有限の値・制限時間、失敗の再試行）が DES-004 §6.3 のとおりであることを、既存のテストで確かめていることを確認し、無ければ足す（PRV-03）\n対応する要件: SEC-401（主）・PRV-02・PRV-06・RR-405・PRV-03",
+      "acceptance_criteria": [
+        "openai を選び、local.rerank_base_url に loopback 以外へ解決される名前を指定すると、起動が中止され、接続先の名前を含むエラーになるテストが成功する",
+        "auto で OpenAI の動作テストが不合格になり local も接続できないとき、エラーの文に OpenAI の原因と local の原因の両方が含まれるテストが成功する",
+        "local.rerank_base_url を指定しない openai の起動では、Rerank の接続先の検査を行わないテストが成功する",
+        "cargo test --locked が全件成功する",
+        "次元数の不一致・有限でない値・制限時間の超過のそれぞれで、動作テストが不合格になるテストが成功する（PRV-03）"
+      ],
+      "required_reading": [
+        "docs/specs/local-embedding/plan/local-embedding_strategy.md",
+        "docs/specs/local-embedding/glossary/GLS-001_local_embedding_glossary.md",
+        "docs/specs/local-embedding/design/DES-004_local_inference_design.md",
+        "docs/specs/local-embedding/requirements/APP-004_local_embedding_spec.md"
+      ]
+    },
+    {
+      "task_id": "TASK-003",
+      "title": "文書の Embedding の分割と失敗位置の返却を推論窓口へ移す",
+      "priority": 93,
+      "status": "completed",
+      "design_id": "DES-004",
+      "depends_on": [
+        "TASK-002"
+      ],
+      "group_id": null,
+      "build_check": "per_task",
+      "description": "実装戦略書「既存実装との不一致」の server.rs の embed_chunks 相当の行と、古いコメント（C4 のうち server.rs）の行に対応する。対象: rust/network.rs（Inference）・rust/server.rs。\n1. 1 回の件数ずつの分割（M-17）と、失敗した batch の位置と原因の返却（M-12）を、推論窓口の embed_documents に移す（DES-004 §5.2）\n2. server は結果を受け取り、DES-001 §5.2・§10 のとおり、取れた分を保存し、失敗した位置を document_errors に入れる（振る舞いは変えない）\n3. server.rs の「100 件ずつ」のコメントを、provider ごとの件数に合わせて直す\n4. 単体テスト: 組を順に並べると元の並びになる・件数が batch_size 以下・失敗した batch の位置が返る\n対応する要件: EMB-405（主）・PRV-05",
+      "acceptance_criteria": [
+        "batch_size を 2 にして 5 件を渡すと、要求が 3 回・各 2 件以下で送られ、結果が入力と同じ順に並ぶテストが成功する",
+        "2 回目の batch だけを失敗させると、その位置と原因が返り、他の batch の結果が保存されるテストが成功する",
+        "server.rs に input.chunks による分割が残っていない",
+        "既存の部分失敗のテスト（tests/coverage.rs::partial_embedding_failure_is_reported_per_chunk_and_the_next_upsert_fills_only_the_gap ほか）と DIF-02 の不変条件のテストが成功する",
+        "cargo test --locked が全件成功する"
+      ],
+      "required_reading": [
+        "docs/specs/local-embedding/plan/local-embedding_strategy.md",
+        "docs/specs/local-embedding/glossary/GLS-001_local_embedding_glossary.md",
+        "docs/specs/local-embedding/design/DES-004_local_inference_design.md",
+        "docs/specs/local-embedding/requirements/APP-004_local_embedding_spec.md",
+        "docs/specs/base/design/DES-001_doc_db_mcp_server_design.md"
+      ]
+    },
+    {
+      "task_id": "TASK-004",
+      "title": "旧名の別名 OpenAi を消し、Embedder を §6.2 の列挙型にし、DB の場所と次元数を選んだ provider から導く",
+      "priority": 92,
+      "status": "completed",
+      "design_id": "DES-004",
+      "depends_on": [
+        "TASK-003"
+      ],
+      "group_id": null,
+      "build_check": "per_task",
+      "description": "実装戦略書「既存実装との不一致」の旧名の別名の行・Config::activate_local の行と、古いコメント（C4 のうち store.rs）の行に対応する。対象: rust/network.rs・rust/server.rs・rust/config.rs・rust/store.rs・rust/main.rs とテスト。\n1. 別名 pub type OpenAi = Inference と、それを使う旧名（OpenAi::mock などの呼び出し・State.openai・Server::with_openai）を消し、名前を Inference / inference にそろえる\n2. 試作の Embedder（struct）を、DES-004 §6.2 のとおり列挙型 Embedder::OpenAi(..) / Embedder::Local(..) にする（Local は Authorization を送らない）\n3. Config::activate_local による設定の値の書き換えをやめ、DB のパスと次元数を、選んだ provider と設定から導いて Store::open に渡す（DES-004 §5.2 の M-19・§6.4）。起動時のログは、選んだ provider の値を出す\n4. store.rs の FINGERPRINT_MIN_SIMILARITY のコメントを、測定に基づかない暫定の値（TBD-403）であることが分かるように直す\n5. 単体テスト: local を選んだとき、設定の embedding.* と server.db_path が書き換わらず、local の DB と次元数で開くこと\n対応する要件: PDB-01（主）・PDB-02・CFG-405",
+      "acceptance_criteria": [
+        "rust/ の中に、別名 type OpenAi = Inference、Inference を指す旧名 OpenAi の使用（OpenAi::mock など）、with_openai、State のフィールド名 openai が 0 件である（§6.2 の列挙子 Embedder::OpenAi は対象外）",
+        "Embedder が列挙型 OpenAi(..) / Local(..) で、Local の要求に Authorization ヘッダーが無いことを確かめるテストが成功する",
+        "local を選んで起動したとき、Config の embedding.model・embedding.dim・server.db_path が読み込み時の値のままで、DB は local.db_path、次元数は local.dim で開くテストが成功する",
+        "rust/ に activate_local が 0 件である",
+        "store.rs の 0.999 のコメントに TBD-403 と暫定であることが書かれている",
+        "cargo test --locked と cargo clippy --all-targets -- -D warnings が成功する"
+      ],
+      "required_reading": [
+        "docs/specs/local-embedding/plan/local-embedding_strategy.md",
+        "docs/specs/local-embedding/glossary/GLS-001_local_embedding_glossary.md",
+        "docs/specs/local-embedding/design/DES-004_local_inference_design.md",
+        "docs/specs/local-embedding/requirements/APP-004_local_embedding_spec.md"
+      ]
+    },
+    {
+      "task_id": "TASK-005",
+      "title": "切り替えの警告を warnings の先頭に置く",
+      "priority": 91,
+      "status": "completed",
+      "design_id": "DES-004",
+      "depends_on": [
+        "TASK-004"
+      ],
+      "group_id": null,
+      "build_check": "per_task",
+      "description": "実装戦略書「既存実装との不一致」の server.rs の query の warnings の行（C3）に対応する。対象: rust/server.rs の query。\n1. 理由が probe_failed のとき、切り替えの警告を、最終アクセス時刻の更新の失敗などの他の警告より前、warnings の先頭に置く（DES-004 §6.6）\n2. 単体テスト: 切り替えて起動し、最終アクセス時刻の更新を失敗させたときも、warnings の先頭が切り替えの警告であること\n対応する要件: PRV-07（主）",
+      "acceptance_criteria": [
+        "auto で local へ切り替えて起動し、最終アクセス時刻の更新が失敗する状況で query すると、warnings[0] が provider switched to local at startup で始まるテストが成功する",
+        "切り替えていない起動では、その警告が warnings に無いテストが成功する",
+        "cargo test --locked が全件成功する"
+      ],
+      "required_reading": [
+        "docs/specs/local-embedding/plan/local-embedding_strategy.md",
+        "docs/specs/local-embedding/glossary/GLS-001_local_embedding_glossary.md",
+        "docs/specs/local-embedding/design/DES-004_local_inference_design.md",
+        "docs/specs/local-embedding/requirements/APP-004_local_embedding_spec.md"
+      ]
+    },
+    {
+      "task_id": "TASK-006",
+      "title": "試作に無いテストを足す（CFG-402・PDB-03・M-19・EMB-407・PRV-06・INS-402・ERR-401）",
+      "priority": 90,
+      "status": "completed",
+      "design_id": "DES-004",
+      "depends_on": [
+        "TASK-005"
+      ],
+      "group_id": null,
+      "build_check": "per_task",
+      "description": "実装戦略書「既存実装との不一致」の（試作・未実装）テストの不足の行に対応する。対象: rust/tests/local.rs（と必要ならテストの補助）。テストで不具合が見つかったときは、DES-004 に従って本体を直す。\n1. CFG-402: 新しい節を書かない既存の設定ファイルで起動できる\n2. PDB-03: local の DB の中で、同じ内容の文書を再 Embedding しない（DIF-02）\n3. M-19: server.db_path と local.db_path が同じパスなら、設定の読み込みで起動を中止する\n4. EMB-407: 記録の無い既存の DB は、最初の起動で現在の識別子を記録し、次の起動で照合する\n5. PRV-06: 起動のログが INFO、切り替えたときは WARN で、provider と理由を含む\n6. INS-402: --version・--help・--show-config が接続も動作テストもしない\n7. ERR-401: local で Embedding が失敗したとき、EMBEDDING_FAILED の識別子と http_status の形が変わらない\n8. EMB-403（文書と検索の文に別々の接頭辞）・RR-401（mode=rerank で、local は cross-encoder、openai は LLM で並び替える）・RR-402（Rerank の失敗でスキップし警告）・RR-403（候補の上限 top_n × factor）・RR-404（不正な点・欠けた候補の件数）を、試作の tests/local.rs が local と openai の両方で確かめているかを確認し、欠けていれば足す\n9. SEC-402: doc-db を子プロセスとして起動し、HTTP_PROXY・HTTPS_PROXY・ALL_PROXY に届かないプロキシを設定しても、local の Embedding と cross-encoder の Rerank の要求がローカルの stub に直接届くことを確かめる（テストの中で環境変数を変えると並列の他のテストに影響するため、子プロセスで行う）\n対応する要件: CFG-402・PDB-03・PDB-01・EMB-407・PRV-06・INS-402・ERR-401・CMP-401・EMB-403・RR-401・RR-402・RR-403・RR-404・SEC-402",
+      "acceptance_criteria": [
+        "上の 7 項目のそれぞれに、成功するテストが 1 つ以上ある",
+        "PDB-03 のテストで、local の Embedding の要求の回数が、同じ内容の 2 回目の登録で増えない",
+        "cargo test --locked が全件成功し、DIF-02 の不変条件のテストが成功する",
+        "HTTP_PROXY・HTTPS_PROXY・ALL_PROXY を設定した子プロセスの doc-db で、local の Embedding と Rerank の要求が stub に届き、プロキシには 1 件も届かないテストが成功する（SEC-402）",
+        "EMB-403・RR-401・RR-402・RR-403・RR-404 のそれぞれに、成功するテストが 1 つ以上ある"
+      ],
+      "required_reading": [
+        "docs/specs/local-embedding/plan/local-embedding_strategy.md",
+        "docs/specs/local-embedding/glossary/GLS-001_local_embedding_glossary.md",
+        "docs/specs/local-embedding/design/DES-004_local_inference_design.md",
+        "docs/specs/local-embedding/requirements/APP-004_local_embedding_spec.md"
+      ]
+    },
+    {
+      "task_id": "TASK-007",
+      "title": "設定のサンプル doc-db.yaml.example に provider と local の節を足す",
+      "priority": 89,
+      "status": "completed",
+      "design_id": "DES-004",
+      "depends_on": [
+        "TASK-004"
+      ],
+      "group_id": null,
+      "build_check": "per_task",
+      "description": "実装戦略書「配布・設定のサンプル・文書」の doc-db.yaml.example の行に対応する。対象: doc-db.yaml.example と、このファイルを読むテスト（tests/coverage3.rs・tests/spec.rs の include_bytes / 文字列の置換）。scripts/eval/run_eval.py もこのファイルを行ごとに書き換えて使う（その追随は TASK-013）。\n1. provider と local の節を、DES-004 §6.1・§6.9 の項目と既定値で加える（既存の節は変えない）\n2. 冒頭のコメントの「原則として全項目必須」を、CFG-401・CFG-403 に合わせて直す\n3. サンプルをそのまま読み込んで設定として受理されることをテストで確かめる\n対応する要件: CFG-404（主）・CFG-401・CFG-403・CFG-406",
+      "acceptance_criteria": [
+        "doc-db.yaml.example に provider と local の節があり、値が rust/config.rs の既定値と一致することを確かめるテストが成功する",
+        "doc-db.yaml.example を Config::parse に渡すと成功するテストが成功する",
+        "cargo test --locked が全件成功する"
+      ],
+      "required_reading": [
+        "docs/specs/local-embedding/plan/local-embedding_strategy.md",
+        "docs/specs/local-embedding/glossary/GLS-001_local_embedding_glossary.md",
+        "docs/specs/local-embedding/design/DES-004_local_inference_design.md",
+        "docs/specs/local-embedding/requirements/APP-004_local_embedding_spec.md"
+      ]
+    },
+    {
+      "task_id": "TASK-020",
+      "title": "待受の開始を、provider の決定とモデルの識別子の照合の後にし、起動を待つ側の待ち時間を合わせる",
+      "priority": 88,
+      "status": "completed",
+      "design_id": "DES-004",
+      "depends_on": [
+        "TASK-006"
+      ],
+      "group_id": null,
+      "build_check": "per_task",
+      "description": "DES-004 §2 の S1・§4.1・§5 の M-16（事前条件「M-6 が通った」）と、実装戦略書「既存と共存できてしまう変化」の起動の遅れの項に対応する。試作の rust/main.rs は TcpListener::bind を Server::start（provider の決定・動作テスト・照合）の前に行っており、設計と食い違う。\n1. 待受の開始（bind）を、Server::start が成功した後に移す（DES-004 §4.1 の順序）\n2. scripts/doc_db_server.sh の wait_listening（10 秒で打ち切り）を、動作テストの最長（DES-004 §6.3。auto で OpenAI が不合格の後に local の動作テストが続く場合を含む）より長く待つように直す\n3. scripts/doc_db_server_test.sh に、待受が遅れて始まる場合のテストを足す\n4. 単体テスト: 照合に失敗した起動では待受が始まらない\n対応する要件: PRV-02（主）・EMB-404・PRV-06",
+      "acceptance_criteria": [
+        "rust/main.rs で、TcpListener::bind の呼び出しが Server::start の成功の後にある",
+        "モデルの識別子の照合に失敗する起動で、ポートが一度も待受にならないことを確かめるテストが成功する",
+        "doc_db_server.sh の待ち時間が、DES-004 §6.3 の動作テストの最長の時間（auto の切り替えで 2 つ続く場合）より長い",
+        "待受の開始が遅れる stub に対して server-start が成功を報告するテストが make test-scripts で成功する",
+        "cargo test --locked が全件成功する"
+      ],
+      "required_reading": [
+        "docs/specs/local-embedding/plan/local-embedding_strategy.md",
+        "docs/specs/local-embedding/glossary/GLS-001_local_embedding_glossary.md",
+        "docs/specs/local-embedding/design/DES-004_local_inference_design.md",
+        "docs/specs/local-embedding/requirements/APP-004_local_embedding_spec.md"
+      ]
+    },
+    {
+      "task_id": "TASK-008",
+      "title": "実物のローカル推論サーバーで登録と検索を確かめる手順を用意し、利用者の結果を確かめる",
+      "priority": 85,
+      "status": "completed",
+      "design_id": "DES-004",
+      "depends_on": [
+        "TASK-006",
+        "TASK-007",
+        "TASK-020"
+      ],
+      "group_id": null,
+      "build_check": "per_task",
+      "description": "実装戦略書フェーズ 1 の検証ポイント 5 に対応する統合の確認。ローカル推論サーバーの起動は利用者が行う（AI は起動しない）。本番の ~/.doc-db/ は使わず、一時の HOME と DB を使う。\n1. 一時の HOME に provider.select: local の設定を置き、doc-db を起動して sync_documents と query（mode=all・mode=rerank）を行う手順と script を .temp/ に用意する\n2. auto で API キーを設定した状態で OpenAI の動作テストを不合格にして起動し、WARN のログと warnings の先頭の切り替えの警告を確かめる手順を用意する\n3. 利用者がサーバーを起動したと伝えた後に手順を実行し、結果（成功・warnings・ログ）を記録する\n4. 埋め込みのサーバーは、取得済みのディレクトリを --model-id に指定して起動してもらう（PRP-05 の根拠の前提。外部へ通信しないことの確認は Phase 0 の V10 で済んでおり、繰り返さない）\n対応する要件: EMB-402（主）・EMB-403・RR-401・PRV-02・PRV-07・EXT-402・PRP-05",
+      "acceptance_criteria": [
+        "provider.select: local で起動した doc-db に対し、sync_documents と query（mode=all・mode=rerank）が成功し、warnings に Rerank の失敗が無いことを記録している",
+        "auto で API キーを設定した状態で OpenAI の動作テストを不合格にして起動したとき、ログに WARN の切り替えが出て、query の warnings[0] が切り替えの警告であることを記録している",
+        "確認に使った HOME と DB が ~/.doc-db/ ではない"
+      ],
+      "required_reading": [
+        "docs/specs/local-embedding/plan/local-embedding_strategy.md",
+        "docs/specs/local-embedding/glossary/GLS-001_local_embedding_glossary.md",
+        "docs/specs/local-embedding/design/DES-004_local_inference_design.md",
+        "docs/specs/local-embedding/requirements/APP-004_local_embedding_spec.md"
+      ]
+    },
+    {
+      "task_id": "TASK-009",
+      "title": "準備の手順 scripts/local/provision_models.py を作る",
+      "priority": 80,
+      "status": "completed",
+      "design_id": "DES-004",
+      "depends_on": [],
+      "group_id": null,
+      "build_check": "per_task",
+      "description": "実装戦略書「配布・設定のサンプル・文書」の provision_models.py の行と、フェーズ 2 の検証ポイント 1 に対応する。設計: DES-004 §4.4・§6.9・M-10。\n1. download と verify の 2 つの動作。固定した revision の、起動に必要なファイルだけを、利用者が指定したディレクトリへ取得し、照合する（LFS のファイルは sha256、それ以外は git の blob の sha1。DES-004 §6.9）\n2. 一致しない・無いファイルだけを取得し直す。.part を照合してから正式な名前に置く。失敗したら、再実行で直ることを伝える\n3. モデルと revision の表は、この script が正本（DES-004 §6.9）\n4. Python の標準ライブラリだけで書き、/opt/homebrew/bin/python3 -I で動く\n5. 回帰テストは loopback に立てた Hub の stub を相手にする（外部へ通信しない）。Makefile の test-scripts に加える\n対応する要件: PRP-02（主）・PRP-01・PRP-03・PRP-04・EXT-403",
+      "acceptance_criteria": [
+        "stub を相手に、ハッシュの一致・不一致・取得の失敗・一覧に無いファイル・一致するファイルを取得し直さないこと・一致しない .part を正式な名前で置かないこと、の 6 つを確かめるテストが成功する",
+        "stub を使い、LFS のファイルを sha256 で、LFS でないファイル（config.json など）を git の blob の sha1 で照合し、それぞれの一致・不一致を判定するテストが成功する",
+        "verify は何も取得せず、不一致を終了コード 0 以外で報告するテストが成功する",
+        "script とテストが標準ライブラリ以外を import していない",
+        "make test-scripts が成功する"
+      ],
+      "required_reading": [
+        "docs/specs/local-embedding/plan/local-embedding_strategy.md",
+        "docs/specs/local-embedding/glossary/GLS-001_local_embedding_glossary.md",
+        "docs/specs/local-embedding/design/DES-004_local_inference_design.md",
+        "docs/specs/local-embedding/requirements/APP-004_local_embedding_spec.md"
+      ]
+    },
+    {
+      "task_id": "TASK-010",
+      "title": "設定の既定のモデルと revision が、準備の手順の表と一致することをテストする",
+      "priority": 79,
+      "status": "completed",
+      "design_id": "DES-004",
+      "depends_on": [
+        "TASK-009",
+        "TASK-007"
+      ],
+      "group_id": null,
+      "build_check": "per_task",
+      "description": "DES-004 §6.9 の「準備の手順の表が正本で、設定の既定値はこれと一致する（テストで確かめる）」に対応する。対象: rust/config.rs の Local の既定値・doc-db.yaml.example と、scripts/local/provision_models.py の表。\n1. Embedding と Rerank のモデル名と revision について、3 か所（script の表・config.rs の既定値・設定のサンプル）が一致することを確かめるテストを作る（Python の標準ライブラリだけ。make test-scripts に加える）\n対応する要件: EMB-402（主）・PRP-02",
+      "acceptance_criteria": [
+        "3 か所の値が一致すると成功し、どれか 1 か所の revision を変えると失敗するテストが成功する",
+        "make test-scripts が成功する"
+      ],
+      "required_reading": [
+        "docs/specs/local-embedding/plan/local-embedding_strategy.md",
+        "docs/specs/local-embedding/glossary/GLS-001_local_embedding_glossary.md",
+        "docs/specs/local-embedding/design/DES-004_local_inference_design.md"
+      ]
+    },
+    {
+      "task_id": "TASK-011",
+      "title": "動作環境の確認 scripts/local/check_local_env.py を作る",
+      "priority": 78,
+      "status": "completed",
+      "design_id": "DES-004",
+      "depends_on": [
+        "TASK-009"
+      ],
+      "group_id": null,
+      "build_check": "per_task",
+      "description": "実装戦略書「配布・設定のサンプル・文書」の check_local_env.py の行と、フェーズ 2 の検証ポイント 2 に対応する。設計: DES-004 §4.5・§6.9・M-11。\n1. 端末の情報と、2 つのローカル推論サーバーを実際に起動して測った値から、合否を判定する（DES-004 §6.9 の (1)〜(4)。TBD-401 の確定までは (4) を「未確定」と出す）\n2. 600 秒で打ち切り、起動した 2 つのサーバーを必ず止める\n3. 接続先は loopback だけで、外部へ何も送らない\n4. 回帰テストは、ローカル推論サーバーの代わりに起動する stub を使う。Makefile の test-scripts に加える\n対応する要件: ENV-402（主）・PRE-402・TBD-401",
+      "acceptance_criteria": [
+        "stub を使い、合格・不合格・(4) が未確定、の 3 つの判定を確かめるテストが成功する",
+        "打ち切りと失敗の両方で、起動したプロセスが残らないことを確かめるテストが成功する",
+        "script とテストが標準ライブラリ以外を import していない",
+        "make test-scripts が成功する"
+      ],
+      "required_reading": [
+        "docs/specs/local-embedding/plan/local-embedding_strategy.md",
+        "docs/specs/local-embedding/glossary/GLS-001_local_embedding_glossary.md",
+        "docs/specs/local-embedding/design/DES-004_local_inference_design.md",
+        "docs/specs/local-embedding/requirements/APP-004_local_embedding_spec.md"
+      ]
+    },
+    {
+      "task_id": "TASK-012",
+      "title": "指紋の揺れの測定 scripts/local/measure_fingerprint.py を作る",
+      "priority": 77,
+      "status": "completed",
+      "design_id": "DES-004",
+      "depends_on": [
+        "TASK-009"
+      ],
+      "group_id": null,
+      "build_check": "per_task",
+      "description": "実装戦略書「配布・設定のサンプル・文書」の measure_fingerprint.py の行に対応する。設計: DES-004 §6.4・§6.9。\n1. DES-004 §6.9 のとおり、--provider local|openai で、動作テストの文を 20 回 Embedding してベクトルを JSON に追記する。report で、provider ごとに、すべての組のコサイン類似度の最小値と平均を出す（TBD-403 の材料）\n2. openai のとき、API キーは環境変数から script が読み、AI も出力も値を表示しない\n3. 回帰テストは loopback の stub を使う。Makefile の test-scripts に加える\n対応する要件: EMB-406（主）・TBD-403・SEC-403",
+      "acceptance_criteria": [
+        "stub を使い、local と openai のそれぞれで、2 回の実行が 1 つの JSON に 20 件ずつ追記され、report がすべての組のコサイン類似度の最小値と平均を provider ごとに出すテストが成功する",
+        "出力とログに API キーの値が含まれないことを確かめるテストが成功する",
+        "make test-scripts が成功する"
+      ],
+      "required_reading": [
+        "docs/specs/local-embedding/plan/local-embedding_strategy.md",
+        "docs/specs/local-embedding/glossary/GLS-001_local_embedding_glossary.md",
+        "docs/specs/local-embedding/design/DES-004_local_inference_design.md",
+        "docs/specs/local-embedding/requirements/APP-004_local_embedding_spec.md"
+      ]
+    },
+    {
+      "task_id": "TASK-013",
+      "title": "評価 scripts/eval/run_eval.py に --provider を足す",
+      "priority": 76,
+      "status": "completed",
+      "design_id": "DES-004",
+      "depends_on": [
+        "TASK-006",
+        "TASK-007",
+        "TASK-020"
+      ],
+      "group_id": null,
+      "build_check": "per_task",
+      "description": "実装戦略書「配布・設定のサンプル・文書」の run_eval.py の行と、フェーズ 2 の検証ポイント 3 に対応する。設計: DES-004 §4.6・§6.10・M-20・M-21。\n1. --provider openai|local（省略時 openai）を足し、一時の HOME の設定に provider.select を書く\n2. local のときは API キーを求めず、子プロセスへ渡さない。openai のときは従来どおり\n3. 終了コード 0（合格）・1（基準を下回る）・2（実行できない）を保つ\n4. 起動の待ち時間（initialize を試す回数と間隔）を、DES-004 §6.3 の動作テストの最長（provider を明示した起動で、1 回 probe_timeout_seconds × 3 回と、間の待ち 1 秒・2 秒）とモデルの識別子の照合の時間より長くする\n5. 回帰テストを足し、Makefile の test-scripts に加える\n6. Makefile の eval に、基準値（EVAL_ARGS の既定）とは別の変数 EVAL_PROVIDER（既定 openai）を足し、make eval EVAL_PROVIDER=local で、基準値を保ったまま local を評価できるようにする。help の「要 OPENAI_API_DOCDB_KEY」を、provider ごとの前提に直す\n7. write_config の db_path の置き換えを server の節に限り、local.db_path は一時の HOME の別のパスにする（そのままでは、TASK-007 でサンプルに足す local.db_path も同じパスになり、M-19 の検査で起動が中止される）\n8. 両 provider の評価に DES-004 §6.10 の固定コーパスを使う。取得できない場合は原因を報告し、終了コード 2 で止める。\n対応する要件: QLT-403（主）・QLT-401・QLT-402・SEC-403",
+      "acceptance_criteria": [
+        "実際の doc-db.yaml.example から write_config で作った一時の設定で、server.db_path と local.db_path が一時の HOME の下の別のパスになるテストが成功する",
+        "make -n eval EVAL_PROVIDER=local の出力に、--provider local と --min-recall 0.90 と --max-avg-chunks 30 がすべて含まれる",
+        "run_eval.py の起動の待ち時間が、DES-004 §6.3 の動作テストの最長（既定で 33 秒）より長いことを確かめるテストが成功する",
+        "--provider local で API キーの環境変数を外しても実行でき、子プロセスの環境に API キーが無いことを確かめるテストが成功する",
+        "--provider を省略すると、一時の設定の provider.select が openai になるテストが成功する",
+        "終了コード 0・1・2 のそれぞれを確かめるテストが成功する",
+        "Makefile の help に、API キーを必須とする記述が無い",
+        "固定コーパスだけを使い、取得失敗の原因を報告して終了コード 2 になる既存の回帰テストが成功する（DES-004 §6.10）",
+        "make test-scripts が成功する"
+      ],
+      "required_reading": [
+        "docs/specs/local-embedding/plan/local-embedding_strategy.md",
+        "docs/specs/local-embedding/glossary/GLS-001_local_embedding_glossary.md",
+        "docs/specs/local-embedding/design/DES-004_local_inference_design.md",
+        "docs/specs/local-embedding/requirements/APP-004_local_embedding_spec.md"
+      ]
+    },
+    {
+      "task_id": "TASK-014",
+      "title": "利用者の測定結果と確定した動作条件を記録・反映する",
+      "priority": 70,
+      "status": "completed",
+      "design_id": "DES-004",
+      "depends_on": [
+        "TASK-010",
+        "TASK-011",
+        "TASK-012",
+        "TASK-013"
+      ],
+      "group_id": null,
+      "build_check": "per_task",
+      "description": "実装戦略書フェーズ 2 の検証ポイント 5 に対応する。測定は利用者が行い、ローカル推論サーバーの起動も利用者が行う。仕様書の変更は、利用者の承認を得てから行う。\n1. 利用者の測定と判断の実績: (a) provision_models.py の download / verify を実際の Hub に対して実行、(b) measure_fingerprint.py を local（サーバーを起動し直して 3 回）と openai（1 回。追加は利用者の判断で行わない）で実行、(c) 32GB の Mac での動作確認は端末が無いため行わず、リリース条件にも含めない（利用者の判断）、(d) run_eval.py を --provider local で実行（openai の値は local と比べる物差しで、APP-004 QLT-401 の測定値を使う。評価セットを変えたときだけ、API キーが使える間に測り直す）\n2. 必要なメモリ 32GB・指紋の許容差 0.999 の決定は APP-004・DES-004 と実装および境界テストに反映済み（bda78ad）。\n3. 残作業: 変更をレビューし、計画を決定と測定実績に合わせ、受け入れ基準を確認する。\n対応する要件: ENV-403（主）・TBD-401・TBD-403・QLT-401・QLT-402",
+      "acceptance_criteria": [
+        "(a) Hub での取得と照合、(b) 指紋測定（local 3 回・openai 1 回）、(d) ローカル検索評価の結果が記録され、(c) 32GB 機での検証を行わない判断と未検証であることが記録されている",
+        "TBD-401・TBD-403 のそれぞれについて、確定の値が APP-004・DES-004 に反映されている（利用者の承認の記録がある）",
+        "FINGERPRINT_MIN_SIMILARITY が承認された値で、類似度がその値のすぐ上なら照合が一致し、すぐ下なら起動を中止するテストが成功する",
+        "check_local_env.py の (4) が確定した値で判定し、搭載メモリが値以上で合格・未満で不合格になることを stub で確かめるテストが成功し、(4) が「未確定」を出さない",
+        "cargo test --locked と make test-scripts が成功する"
+      ],
+      "required_reading": [
+        "docs/specs/local-embedding/plan/local-embedding_strategy.md",
+        "docs/specs/local-embedding/glossary/GLS-001_local_embedding_glossary.md",
+        "docs/specs/local-embedding/design/DES-004_local_inference_design.md",
+        "docs/specs/local-embedding/requirements/APP-004_local_embedding_spec.md"
+      ]
+    },
+    {
+      "task_id": "TASK-015",
+      "title": "Formula の test を stub に置き換え、caveats を直す",
+      "priority": 60,
+      "status": "in_progress",
+      "design_id": "DES-004",
+      "depends_on": [
+        "TASK-007",
+        "TASK-014",
+        "TASK-020"
+      ],
+      "group_id": null,
+      "build_check": "per_task",
+      "description": "実装戦略書「配布・設定のサンプル・文書」の Formula の 2 行に対応する。対象: Formula/doc-db.rb。設計: DES-004 §6.9（DES-002 §3.3・§7.1 の置き換え）。\n1. test: ダミーの API キーをやめ、Ruby の TCPServer で /v1/embeddings の stub（768 次元）を立て、provider.select: local で起動して initialize に応答することを確かめる。--version の一致と doc-db.yaml.example の読み込みの確認は残す\n2. caveats: provider の決め方、API キーは openai を使うときだけ、準備の手順とローカル推論サーバーの起動、動作環境（ENV-401）を案内する。GUI-01〜04 の項目は残す\n3. この feature の期間中の確認は、Formula を .temp/ に写し、url を作業ツリーの git リポジトリ（file://）と検証する commit に向けた検証用の Formula で行う（本物の Formula の url・tag・revision はリリースの手順まで変えない）。検証用の Formula は commit しない\n4. test の起動の待ち時間（Timeout.timeout）を、DES-004 §6.3 の動作テストの最長（provider.select: local を明示した起動での最長）より長くする\n対応する要件: INS-403（主）・INS-401・ENV-401",
+      "acceptance_criteria": [
+        "Formula の test に OPENAI_API_DOCDB_KEY の値の設定が無い",
+        "検証用の Formula（url を作業ツリーの commit に向けたもの）で、brew install --build-from-source と brew test が成功する",
+        "Formula の test の起動の待ち時間が、DES-004 §6.3 の動作テストの最長（既定で 33 秒）より長い",
+        "caveats に provider の決め方・準備の手順・ローカル推論サーバーの起動・動作環境の案内があり、GUI-01〜04 の項目が残っている",
+        "caveats に、TASK-014 で APP-004・DES-004 に反映した TBD-401 の確定値（必要なメモリ）が書かれている",
+        "make verify-version が成功する"
+      ],
+      "required_reading": [
+        "docs/specs/local-embedding/plan/local-embedding_strategy.md",
+        "docs/specs/local-embedding/glossary/GLS-001_local_embedding_glossary.md",
+        "docs/specs/local-embedding/design/DES-004_local_inference_design.md",
+        "docs/specs/local-embedding/requirements/APP-004_local_embedding_spec.md",
+        "docs/specs/install/design/DES-002_install_design.md"
+      ]
+    },
+    {
+      "task_id": "TASK-016",
+      "title": "README と常駐の案内、設定のサンプルのコメントを仕上げる",
+      "priority": 55,
+      "status": "pending",
+      "design_id": "DES-004",
+      "depends_on": [
+        "TASK-014",
+        "TASK-015"
+      ],
+      "group_id": null,
+      "build_check": "per_task",
+      "description": "実装戦略書フェーズ 3 のスコープの README・常駐の案内・設定のサンプルのコメントに対応する。対象: README.md・docs/doc-db-mac-autostart.md・doc-db.yaml.example のコメント。README と常駐の案内は Markdown の編集、doc-db.yaml.example はテストが読み込む設定ファイルの編集。\n1. README に、動作環境（macOS・Apple Silicon、必要なメモリは TASK-014 で確定した値）と、local の使い方（準備の手順・ローカル推論サーバーの起動・設定）を書く\n2. 常駐の案内に、TASK-020 で直した起動の待ち時間と、動作テストによる起動の遅れと、ネットワークの準備前の起動で auto が local へ切り替わることと、openai を明示する選択肢を書く\n3. 設定のサンプルの案内の文を仕上げる\n対応する要件: ENV-401（主）・PRV-01・PRP-01",
+      "acceptance_criteria": [
+        "README に動作環境と必要なメモリの値（TBD-401 の確定値）と、local の準備から起動までの手順がある",
+        "README と Formula の caveats に書いた必要なメモリの値が同じである",
+        "docs/doc-db-mac-autostart.md に起動の変化と provider.select の案内がある",
+        "dprint fmt の後に差分が出ない",
+        "cargo test --locked が全件成功する"
+      ],
+      "required_reading": [
+        "docs/specs/local-embedding/plan/local-embedding_strategy.md",
+        "docs/specs/local-embedding/glossary/GLS-001_local_embedding_glossary.md",
+        "docs/specs/local-embedding/design/DES-004_local_inference_design.md",
+        "docs/specs/local-embedding/requirements/APP-004_local_embedding_spec.md"
+      ]
+    },
+    {
+      "task_id": "TASK-017",
+      "title": "CLAUDE.md・AI_INTEGRATION_GUIDE・同梱 SKILL の OpenAI 前提の記述を直す",
+      "priority": 54,
+      "status": "pending",
+      "design_id": "DES-004",
+      "depends_on": [
+        "TASK-016"
+      ],
+      "group_id": null,
+      "build_check": "per_task",
+      "description": "実装戦略書フェーズ 3 のスコープの CLAUDE.md・docs/AI_INTEGRATION_GUIDE.md・.claude/skills/* に対応する。Markdown と SKILL.md の編集が中心。\n1. API キーを必須とする説明・課金の理由づけを、provider の選択に合わせて直す（DIF-02 の不変条件の説明は残す）\n2. docdb_client.py を変えるときは、8 つのコピーを同じ内容に保つ（変えない場合は触れない）\n3. openai を使う場合の外部依存（OpenAI API。EXT-401）と API キーの扱いの説明を、provider の選択の説明の中に残す\n対応する要件: SEC-403（主）・PRE-401・PRV-01・EXT-401",
+      "acceptance_criteria": [
+        "CLAUDE.md・docs/AI_INTEGRATION_GUIDE.md・.claude/skills/ に、API キーを必須とする記述が 0 件である（openai を使う場合の説明は可）",
+        "docdb_client.py の 8 つのコピーが同じ内容である（cmp で確かめる）",
+        "dprint fmt の後に差分が出ない"
+      ],
+      "required_reading": [
+        "docs/specs/local-embedding/plan/local-embedding_strategy.md",
+        "docs/specs/local-embedding/glossary/GLS-001_local_embedding_glossary.md",
+        "docs/specs/local-embedding/design/DES-004_local_inference_design.md",
+        "docs/specs/local-embedding/requirements/APP-004_local_embedding_spec.md"
+      ]
+    },
+    {
+      "task_id": "TASK-018",
+      "title": "CHANGELOG の [Unreleased] に変更を記録する",
+      "priority": 53,
+      "status": "pending",
+      "design_id": "DES-004",
+      "depends_on": [
+        "TASK-015",
+        "TASK-016",
+        "TASK-017"
+      ],
+      "group_id": null,
+      "build_check": "per_task",
+      "description": "実装戦略書「配布・設定のサンプル・文書」の CHANGELOG.md の行に対応する。Markdown 文書の編集のみ。\n1. 起動の挙動の変化（動作テスト、auto の切り替え、API キーが任意になる）、設定の追加、provider ごとの DB、モデルの識別子の記録と照合（既存の DB は最初の起動で記録）、検索結果の provider、モデル準備・環境確認・指紋測定の各スクリプト、run_eval.py --provider を記録する\n対応する要件: CFG-402（主）・PRV-02・EMB-407・PDB-01",
+      "acceptance_criteria": [
+        "CHANGELOG.md の [Unreleased] に、次の項目がそれぞれ記録されている: 起動時の動作テスト / auto の切り替え / API キーが任意になること / 設定の追加（provider・local の節） / provider ごとの DB / モデルの識別子の記録と照合（既存の DB は最初の起動で記録） / 検索結果の provider / モデル準備・環境確認・指紋測定の各スクリプト / run_eval.py --provider",
+        "make verify-version が成功する"
+      ],
+      "required_reading": [
+        "docs/specs/local-embedding/plan/local-embedding_strategy.md",
+        "docs/specs/local-embedding/glossary/GLS-001_local_embedding_glossary.md",
+        "docs/specs/local-embedding/design/DES-004_local_inference_design.md",
+        "docs/specs/local-embedding/requirements/APP-004_local_embedding_spec.md"
+      ]
+    },
+    {
+      "task_id": "TASK-019",
+      "title": "リリースの前の条件をそろえて確かめる",
+      "priority": 50,
+      "status": "pending",
+      "design_id": "DES-004",
+      "depends_on": [
+        "TASK-014",
+        "TASK-015",
+        "TASK-016",
+        "TASK-017",
+        "TASK-018"
+      ],
+      "group_id": null,
+      "build_check": "per_task",
+      "description": "実装戦略書フェーズ 3 の検証ポイントに対応する統合の確認。コードは変えない（落ちたら、原因のタスクに戻す）。\n1. make test・make test-scripts・make spec-matrix-check・make verify-version・cargo clippy --all-targets -- -D warnings・dprint check を実行する\n2. make eval EVAL_PROVIDER=local を実行する（基準値 --min-recall 0.90・--max-avg-chunks 30 は EVAL_ARGS の既定で渡る）（ローカル推論サーバーの起動は利用者。openai は物差しとして APP-004 QLT-401 の測定値を使う）\n3. リリースの条件（QLT-401 を local で満たした記録、TBD-401・TBD-403 の確定）がそろっているかを確かめ、結果を利用者に報告する。ENV-403 はリリース条件ではなく、32GB 機では未検証であることと判断の記録の場所を報告する\n対応する要件: QLT-401（主）・QLT-402・ENV-403・CMP-401・PDB-03",
+      "acceptance_criteria": [
+        "1 のコマンドがすべて成功する",
+        "make eval EVAL_PROVIDER=local が、基準値（--min-recall 0.90・--max-avg-chunks 30）を渡した実行で終了コード 0 で終わる",
+        "QLT-401・TBD-401・TBD-403 の記録の場所と、ENV-403 がリリース条件ではなく 32GB 機では未検証であることを報告する"
+      ],
+      "required_reading": [
+        "docs/specs/local-embedding/plan/local-embedding_strategy.md",
+        "docs/specs/local-embedding/glossary/GLS-001_local_embedding_glossary.md",
+        "docs/specs/local-embedding/design/DES-004_local_inference_design.md",
+        "docs/specs/local-embedding/requirements/APP-004_local_embedding_spec.md"
+      ]
+    }
+  ]
+}

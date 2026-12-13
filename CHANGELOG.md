@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-13
+
+### Breaking
+
+- **推論プロバイダーの既定が `auto` になりました。** 従来の OpenAI インデックスを引き続き使う場合は、`doc-db.yaml` に `provider.select: openai` を設定し、既存の `server.db_path` と API キーを維持してください。`auto` ではキーがないとき、または OpenAI の起動時テストに失敗したときに、ローカル TEI とその別 DB を選びます。
+- ローカルへ移行する場合は、TEI と固定モデルを準備し、`provider.select: local` で doc-db を起動して元の文書を再同期してください。`local.db_path` を省略すると `server.db_path` から `.local` を付けた別のパスが使われます。既存の OpenAI DB や Embedding ベクトルはローカル用に流用できません。手順は [README](README.md) を参照してください。
+
+### Added
+
+- ローカル推論では doc-db 自身が Embedding と Rerank の TEI を起動・停止します。モデルの既定の保存先は `~/.doc-db/models/` です。モデルの取得は起動とは別に実行します。
+- `doc-db provider get`、`doc-db provider set <openai|local|auto>`、`doc-db provider --help` を追加しました。YAML を手で編集せずに推論方式の設定を確認・変更できます。変更は再起動後に反映されます。
+- 設定に `provider` と `local` の節を追加しました。起動時の動作テストで Embedding を取得し、DB に保存したモデルの識別子と指紋を照合します。識別子や指紋が記録されていない既存 DB には初回起動時に記録します。`local` では OpenAI API キーは不要です。
+- 検索結果に `provider` を追加しました。`auto` が OpenAI の失敗でローカルへ切り替わった場合は、警告に切替理由と対象 KEY の最後の成功した同期時刻が載ります。
+- 固定モデルの取得・検証、ローカル動作環境の測定、モデル指紋の測定を行うスクリプトを追加しました。Homebrew 配布にはモデルの準備スクリプトを同梱します。
+- `scripts/eval/run_eval.py --provider openai|local` と `make eval EVAL_PROVIDER=local` で、固定コーパスを使って各 provider の検索品質を評価できます。
+
 ## [0.5.3] - 2026-12-04
 
 ### Changed
@@ -868,7 +884,8 @@ v0.1.2 後の詳細監査で発見した reference (`reference/doc-db/scripts/*.
 - CJK regex を `[^\x00-\x7F]+` に修正（Go RE2 の `\W` は ASCII 専用のため）
 - bm25_df の DF 計算: `termSet` + `df -= 1` に統一（DF はレコード単位、DES-001 §6.2）
 
-[Unreleased]: https://github.com/BlueEventHorizon/doc-db-mcp-server/compare/v0.5.3...HEAD
+[Unreleased]: https://github.com/BlueEventHorizon/doc-db-mcp-server/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/BlueEventHorizon/doc-db-mcp-server/releases/tag/v0.6.0
 [0.5.3]: https://github.com/BlueEventHorizon/doc-db-mcp-server/releases/tag/v0.5.3
 [0.5.2]: https://github.com/BlueEventHorizon/doc-db-mcp-server/releases/tag/v0.5.2
 [0.5.1]: https://github.com/BlueEventHorizon/doc-db-mcp-server/releases/tag/v0.5.1

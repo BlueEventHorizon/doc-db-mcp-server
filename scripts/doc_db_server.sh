@@ -183,11 +183,39 @@ pid_on_port() {
 	lsof -nP -t -iTCP:"$1" -sTCP:LISTEN 2>/dev/null | head -n 1 || true
 }
 
+# 設定ファイルの動作テストの 1 回の制限時間（provider.probe_timeout_seconds）を返す（行が無い古い版では空）。
+configured_probe_timeout() {
+	[[ -x $BIN ]] || return 0
+	"$BIN" --show-config 2>/dev/null | sed -n 's/^provider\.probe_timeout_seconds:[[:space:]]*//p' | head -n 1 || true
+}
+
+# 起動の待ち時間（秒）。doc-db は、provider の決定・動作テスト・モデルの識別子の照合が通った後に待受を始める
+# （DES-004 §4.1・M-16）ので、待ち時間は動作テストの最長より長くする。
+# 動作テストは 1 回の制限時間 t（provider.probe_timeout_seconds。既定 10）で 3 回試し、間に 1 秒・2 秒待つ
+# （DES-004 §6.3）。1 つの provider で最長 3t+3 秒、auto で OpenAI が不合格の後に local の動作テストが続くと
+# その 2 倍の 6t+6 秒（既定で 66 秒）。これに DB を開く・照合するための余裕 STARTUP_MARGIN_SECONDS を足す（既定で 96 秒）。
+STARTUP_MARGIN_SECONDS=30
+listen_timeout_seconds() {
+	local t tei=0 config
+	t="$(configured_probe_timeout)"
+	[[ $t =~ ^[0-9]+$ && $t -gt 0 ]] || t=10
+	if [[ -x $BIN ]] && config="$("$BIN" --show-config 2>/dev/null)"; then
+		if [[ $config == *"local.manage_tei: true"* && $config != *"provider.select: openai"* ]]; then
+			tei="$(printf '%s\n' "$config" | sed -n 's/^local\.tei_startup_timeout_seconds:[[:space:]]*//p')"
+			[[ $tei =~ ^[0-9]+$ ]] || tei=600
+		fi
+	fi
+	echo $((6 * t + 6 + STARTUP_MARGIN_SECONDS + tei))
+}
+
 # ポートの待受を待つ。old_pid を渡すと、それとは別のプロセスが待受するまで待つ（再起動の確認）。
 wait_listening() {
-	local port="$1" old_pid="${2:-}" i pid
+	local port="$1" old_pid="${2:-}" pid limit deadline
 	[[ $DRY_RUN -eq 1 ]] && return 0
-	for i in $(seq 1 50); do
+	limit="$(listen_timeout_seconds)"
+	echo "待受の開始を待っています（ポート ${port}、最長 ${limit} 秒。起動時の動作テストに時間がかかることがあります）"
+	deadline=$((SECONDS + limit))
+	while [[ $SECONDS -lt $deadline ]]; do
 		pid="$(pid_on_port "$port")"
 		if [[ -n $pid && $pid != "$old_pid" ]]; then
 			echo "OK: ポート $port で待受中です（PID ${pid}）"
@@ -195,7 +223,7 @@ wait_listening() {
 		fi
 		sleep 0.2
 	done
-	echo "エラー: 10 秒待ってもポート $port で待受が始まりません。ログ: make show-log" >&2
+	echo "エラー: ${limit} 秒待ってもポート $port で待受が始まりません。ログ: make show-log" >&2
 	return 1
 }
 

@@ -21,7 +21,7 @@ use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard, Semaphore, watch};
 
 use crate::{
     VERSION, chunker, config,
-    network::{self, Fetcher, OpenAi},
+    network::{self, Fetcher, Inference},
     original, search,
     store::{self, KeyState, Reuse, Store},
 };
@@ -36,7 +36,7 @@ struct State {
     config: config::Config,
     store: Store,
     fetcher: Fetcher,
-    openai: OpenAi,
+    inference: Inference,
     locks: Mutex<HashMap<String, Weak<AsyncMutex<()>>>>,
     jobs: Mutex<Jobs>,
     job_capacity: Arc<Semaphore>,
@@ -320,7 +320,7 @@ fn internal(error: anyhow::Error) -> ErrorData {
                 None => json!({"code": EMBEDDING_FAILED}),
             };
             ErrorData::internal_error(
-                "EMBEDDING_FAILED: OpenAI から Embedding を取得できませんでした。サーバーログを確認してください",
+                "EMBEDDING_FAILED: 選んだ provider（openai / local）から Embedding を取得できませんでした。サーバーログを確認してください",
                 Some(data),
             )
         }
@@ -370,6 +370,26 @@ fn state_error(key: &str, state: &KeyState, must_exist: bool) -> Option<ErrorDat
     }
 }
 
+/// 選んだ provider と理由を、起動のログに出す（DES-004 M-16・PRV-06）。
+/// `auto` で `local` へ切り替えたときは WARN、それ以外（明示・キーが無い・動作テストに合格）は INFO。
+/// 起動の手順（`Server::start`）から分けてあるのは、ログの水準と内容を、OpenAI の接続先を差し替えた
+/// 推論窓口で確かめられるようにするため（振る舞いは分ける前と同じ）。
+pub(crate) fn log_selection(inference: &Inference) {
+    if inference.switched() {
+        tracing::warn!(
+            provider = inference.provider().as_str(),
+            reason = inference.reason(),
+            "provider を決めました（OpenAI の動作テストに合格しないため local へ切り替えました）"
+        );
+    } else {
+        tracing::info!(
+            provider = inference.provider().as_str(),
+            reason = inference.reason(),
+            "provider を決めました"
+        );
+    }
+}
+
 fn require_series(key: &str, series: &str) -> Result<(), ErrorData> {
     require_key(key)?;
     if series.is_empty() {
@@ -380,18 +400,40 @@ fn require_series(key: &str, series: &str) -> Result<(), ErrorData> {
 }
 
 impl Server {
-    pub fn new(config: config::Config) -> Result<Self> {
-        let openai = OpenAi::new(&config)?;
-        Self::with_openai(config, openai)
+    /// 起動の本体（DES-004 §4.1）。[provider] を決め、その provider の DB を開き、
+    /// [モデルの識別子] を照合（記録が無ければ記録）してから返す。どれかに失敗すれば起動を中止する。
+    pub async fn start(config: config::Config) -> Result<Self> {
+        let network::Selection {
+            inference,
+            fingerprint,
+        } = network::select(&config).await?;
+        let server = Self::with_inference(config, inference)?;
+        let identity = server.0.inference.identity();
+        let recorded = server
+            .0
+            .store
+            .run(move |db| store::verify_or_record_identity(db, &identity, &fingerprint))
+            .await?;
+        if recorded {
+            tracing::info!("DB にモデルの識別子を記録しました（EMB-407）");
+        }
+        // M-16: 選んだ provider と理由は、識別子の照合（M-6）が通った後に出す。照合に失敗して中止する起動では出さない。
+        log_selection(&server.0.inference);
+        Ok(server)
     }
 
-    pub(crate) fn with_openai(config: config::Config, openai: OpenAi) -> Result<Self> {
+    /// 推論窓口が選んだ provider の DB を開く（DES-004 §5.2 M-18・M-19・§6.4。PDB-01・PDB-02・CFG-405）。
+    /// DB の場所は provider と設定から導き（`Provider::db_path`）、次元数は推論窓口の埋め込み係の値を使う。
+    /// 設定（`embedding.*`・`server.db_path`）は読み込み時の値のまま変えない。
+    pub(crate) fn with_inference(config: config::Config, inference: Inference) -> Result<Self> {
         let fetcher = Fetcher::new(&config.fetcher)?;
-        let store = Store::open(&config.server.db_path, config.embedding.dim)?;
+        let db_path = inference.provider().db_path(&config);
+        let store = Store::open(db_path, inference.dim())?;
         tracing::info!(
-            db_path = %config.server.db_path,
-            embedding_model = %config.embedding.model,
-            embedding_dim = config.embedding.dim,
+            provider = inference.provider().as_str(),
+            db_path = %db_path,
+            embedding_model = %inference.model(),
+            embedding_dim = inference.dim(),
             retention_days = config.trash.retention_days,
             "サーバーを初期化しました"
         );
@@ -400,7 +442,7 @@ impl Server {
             config,
             store,
             fetcher,
-            openai,
+            inference,
             locks: Mutex::new(HashMap::new()),
             jobs: Mutex::new(Jobs::default()),
             job_capacity: Arc::new(Semaphore::new(MAX_RUNNING_SYNC_JOBS)),
@@ -576,26 +618,22 @@ impl Server {
         Ok(UpsertOutcome::Processed(error))
     }
 
-    /// 100 件ずつ Embedding を得る。失敗したバッチは `None` で埋め、位置と原因を返す。
+    /// 推論窓口から文書の Embedding を得る。1 回の件数（provider ごと: openai は 100、local は
+    /// `local.batch_size`）ずつの分割と、失敗した位置・原因の判定は窓口が行う（DES-004 M-12・M-17）。
+    /// 失敗した位置は `None` で、原因は既存どおり `embed: ` で始まる文言にする（DES-001 §10.2）。
     async fn embed_texts(&self, input: &[&str]) -> Embedded {
-        let mut embedded = Embedded {
-            vectors: Vec::with_capacity(input.len()),
-            failed: Vec::new(),
-            error: String::new(),
-        };
-        for batch in input.chunks(100) {
-            match self.0.openai.embed(batch).await {
-                Ok(batch) => embedded.vectors.extend(batch.into_iter().map(Some)),
-                Err(batch_error) => {
-                    tracing::warn!(error = %batch_error, "Embedding に失敗したチャンクを本文のみで保存します");
-                    embedded.error = format!("embed: {batch_error}");
-                    let start = embedded.vectors.len();
-                    embedded.failed.extend(start..start + batch.len());
-                    embedded.vectors.resize_with(start + batch.len(), || None);
-                }
-            }
+        let network::DocumentEmbeddings {
+            vectors,
+            failed,
+            error,
+        } = self.0.inference.embed_documents(input).await;
+        Embedded {
+            vectors,
+            failed,
+            error: error
+                .map(|error| format!("embed: {error}"))
+                .unwrap_or_default(),
         }
-        embedded
     }
 
     async fn upsert_into(&self, key: &str, series: &str, doc: Document, result: &mut UpsertResult) {
@@ -728,9 +766,11 @@ impl Server {
             .iter()
             .map(Document::file_id_or_path)
             .collect::<HashSet<_>>();
+        let mut all_documents_succeeded = true;
         for doc in input.documents {
             self.upsert_into(&input.key, &input.series, doc, &mut result)
                 .await;
+            all_documents_succeeded &= result.errors.is_empty();
             self.update_job(id, |job| {
                 job.processed = result.processed;
                 job.skipped = result.skipped;
@@ -750,7 +790,15 @@ impl Server {
         let marked = self
             .0
             .store
-            .run(move |db| store::sync_file_ids(db, &input.key, &input.series, &desired))
+            .run(move |db| {
+                store::sync_file_ids(
+                    db,
+                    &input.key,
+                    &input.series,
+                    &desired,
+                    all_documents_succeeded,
+                )
+            })
             .await?;
         self.update_job(id, |job| job.deleted_paths_marked = marked)
     }
@@ -836,15 +884,43 @@ impl Server {
             literals: input.literals,
             lexical_fallback: input.lexical_fallback,
         };
-        let mut result = search::run(chunks, request, &self.0.config.bm25, &self.0.openai)
+        let mut result = search::run(chunks, request, &self.0.config.bm25, &self.0.inference)
             .await
             .map_err(internal)?;
         result.warnings.splice(0..0, original_warnings);
+        result.provider = Some(self.0.inference.provider().as_str());
         if let Some(error) = touch_error {
             tracing::warn!(%error, "最終アクセス時刻を更新できません");
             result.warnings.insert(
                 0,
                 "TouchKey failed: サーバーログを確認してください".to_owned(),
+            );
+        }
+        // DES-004 §6.6: 切り替えの警告は、他の警告（TouchKey failed を含む）より前、
+        // warnings の先頭に置く。そのため、先頭への挿入を最後に行う。
+        if self.0.inference.switched() {
+            // PRV-07: 切り替えた直後は、local の DB が空か古いことがある。
+            let key = input.key.clone();
+            let synced = self
+                .0
+                .store
+                .read(move |db| store::last_synced_at(db, &key))
+                .await;
+            let synced = match synced {
+                Ok(Some(time)) => time,
+                Ok(None) => "never".to_owned(),
+                Err(error) => {
+                    tracing::warn!(%error, "KEY の最終の同期の時刻を読めません");
+                    "unknown (サーバーログを確認してください)".to_owned()
+                }
+            };
+            result.warnings.insert(
+                0,
+                format!(
+                    "provider switched to local at startup ({}); last sync of key {}: {synced}",
+                    self.0.inference.reason(),
+                    input.key
+                ),
             );
         }
         to_value(result)
@@ -1041,9 +1117,19 @@ impl Server {
         }))
     }
 
+    /// テスト用: 起動後の設定。読み込み時の値のまま変わっていないことを確かめる（PDB-01・CFG-405）。
+    #[cfg(test)]
+    pub(crate) fn config(&self) -> &config::Config {
+        &self.0.config
+    }
+
     pub fn begin_shutdown(&self) {
         self.0.job_capacity.close();
         self.0.shutdown.send_replace(true);
+    }
+
+    pub async fn stop_managed_tei(&self) {
+        self.0.inference.stop_managed_tei().await;
     }
 
     pub async fn stop_jobs(&self) {
@@ -1159,7 +1245,7 @@ static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
         ),
         tool::<QueryInput>(
             "query",
-            "Embedding・BM25・全文一致で候補チャンクを検索する。origin_signals で各候補の検出経路を確認できる。全文一致は、質問から検出した特殊な語（ID・ファイル名・識別子）、引用符で囲まれた語句、literals の語を探す。rerank は候補を LLM で並べ替える。",
+            "Embedding・BM25・全文一致で候補チャンクを検索する。origin_signals で各候補の検出経路を確認できる。全文一致は、質問から検出した特殊な語（ID・ファイル名・識別子）、引用符で囲まれた語句、literals の語を探す。rerank は候補を Rerank で並べ替える（provider が local ならローカル推論サーバーの cross-encoder、openai なら LLM）。",
         ),
         tool::<EmptyInput>("list_indexes", "利用可能なインデックスを列挙する"),
         tool::<KeyInput>(

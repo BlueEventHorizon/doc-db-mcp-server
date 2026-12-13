@@ -1,0 +1,166 @@
+{
+  "applied_hash": "7eb0992b055874ed297b9a3dbbc408cf9fdb1e88f63105e7fed6fc74e195ad54",
+  "content_hash": "7eb0992b055874ed297b9a3dbbc408cf9fdb1e88f63105e7fed6fc74e195ad54",
+  "doc_link_id": "dl-jxy5ch",
+  "keywords": [
+    "APP-004",
+    "ローカル推論",
+    "Embedding",
+    "Rerank",
+    "provider",
+    "Hugging Face Text Embeddings Inference",
+    "DIF-02",
+    "指紋",
+    "loopback",
+    "文書再現率"
+  ],
+  "last_check": {
+    "result": "success"
+  },
+  "path": "docs/specs/local-embedding/requirements/APP-004_local_embedding_spec.md",
+  "purpose": "OpenAI の経路と既存の検索方針を維持しつつ、API キーがない利用者や文書を端末外へ出したくない利用者が、doc-db の Embedding と Rerank をローカルで実行できるようにする要件を定める。",
+  "references": [],
+  "sections": [
+    {
+      "content_hash": "06a00bb2cb358f410b80b08c9310564533859e34ac68006ccdebc484565bc575",
+      "heading": "要件一覧",
+      "position": 4,
+      "section_id": "dl-7750e8"
+    },
+    {
+      "content_hash": "0f25411060316b6001cfd258f4223704e15905d26535a39d31c09f754f10009c",
+      "heading": "スコープ外",
+      "position": 18,
+      "section_id": "dl-r8rq4v"
+    },
+    {
+      "content_hash": "18474002f85dc0a3eb90bcc98fa4c3780209c6cfd9d9ad4e55d154da04879a23",
+      "heading": "FNC-408 インストールと案内",
+      "position": 12,
+      "section_id": "dl-krmghv"
+    },
+    {
+      "content_hash": "23e8bfd46cd7458164bbb63f372e5e510c4458a34b366409bac4419a411b89bc",
+      "heading": "エラーケース",
+      "position": 17,
+      "section_id": "dl-d2292c"
+    },
+    {
+      "content_hash": "25df1d6b84f3612ad3ba225fca061f93801b900d31c3410f5949e1adacd2ae08",
+      "heading": "互換性",
+      "position": 16,
+      "section_id": "dl-cbg77q"
+    },
+    {
+      "content_hash": "26051504e9da5181c5e717ca4904ddf11dfd7679ee1fe4b6635edf9f1a1d4a22",
+      "heading": "APP-004 ローカル推論（Embedding / Rerank）要件定義書",
+      "position": 0,
+      "section_id": "dl-50at4b"
+    },
+    {
+      "content_hash": "2605db75da8b805f2389346eb500d199e30504f1873a31318fb6c9e6103b303d",
+      "heading": "FNC-405 [準備の手順]",
+      "position": 9,
+      "section_id": "dl-2qa5fd"
+    },
+    {
+      "content_hash": "3eb8aeda46e824aceec73e574cd47f5c7b3f360453af8173600ba0e4ead7b0ff",
+      "heading": "FNC-403 Embedding",
+      "position": 7,
+      "section_id": "dl-1th94w"
+    },
+    {
+      "content_hash": "4ae2a4799c28849053f64b272bf80ac55e601eb1dfac4e9621cc5e3eb31024f8",
+      "heading": "設定",
+      "position": 14,
+      "section_id": "dl-vc38mv"
+    },
+    {
+      "content_hash": "5af0644c75507743d711dedb3387da34d7db4737fea7c9dae32e4197cf297d23",
+      "heading": "FNC-402 [provider]ごとの DB",
+      "position": 6,
+      "section_id": "dl-488s7n"
+    },
+    {
+      "content_hash": "78f163d323a0900eb7da565ae5e1a6c4256fd6ec4d8f8d1560b99115aeb6e988",
+      "heading": "FNC-407 セキュリティ",
+      "position": 11,
+      "section_id": "dl-z8hszw"
+    },
+    {
+      "content_hash": "7de9f53b5f697883d121d4b47cb8b39cf3a1e01d8f49b7df15e9f43a64f3defb",
+      "heading": "概要",
+      "position": 1,
+      "section_id": "dl-sp12bh"
+    },
+    {
+      "content_hash": "a96004b31b7b1c9357a59a901dbde1d1f8c20d321ee1b0ccd3bcc96aefc653d7",
+      "heading": "置き換える既存の要件",
+      "position": 2,
+      "section_id": "dl-snzdy7"
+    },
+    {
+      "content_hash": "c7220e7f88caa0d0a7549d85cddf4957844a3d313aa7f9d20e9a53a5655df459",
+      "heading": "前提条件",
+      "position": 3,
+      "section_id": "dl-hzm8a1"
+    },
+    {
+      "content_hash": "cb82308c255de87110463142490edceeaf285dc8994ff4c24fd44dd86c261fbb",
+      "heading": "FNC-401 [provider]の選択",
+      "position": 5,
+      "section_id": "dl-e3z0v1"
+    },
+    {
+      "content_hash": "d5d203c1d944905f8cf82091324e51d294e1d89da07bb4a6f8500cce6d598aad",
+      "heading": "未確定事項",
+      "position": 19,
+      "section_id": "dl-xps7s9"
+    },
+    {
+      "content_hash": "ddfaf9ffe826df3218de509e67aec24d851f2c36c2642d0248e0a2f052d7233c",
+      "heading": "外部依存",
+      "position": 13,
+      "section_id": "dl-rr67x6"
+    },
+    {
+      "content_hash": "ec5c3023f0e402c00f0e7198a1f3bbf6852123a38043ad1c36f1aef245c72551",
+      "heading": "FNC-406 動作環境の確認",
+      "position": 10,
+      "section_id": "dl-h4x5tt"
+    },
+    {
+      "content_hash": "f361e0f16f24bbc19f594f91b16a86cbe0d39fa5c9ba6fc9010ae6e8ca8baacb",
+      "heading": "検索品質",
+      "position": 15,
+      "section_id": "dl-6jn5v5"
+    },
+    {
+      "content_hash": "f67c0aff1446ec67282cd20cc86c677e91126d05dc9e347dc8ce2527920ddbbe",
+      "heading": "FNC-404 Rerank",
+      "position": 8,
+      "section_id": "dl-3kfw8e"
+    }
+  ],
+  "summary": [
+    "openai・local・auto の起動時選択、動作テスト、選択理由のログと検索結果への表示を定める。稼働中に Embedding の provider は切り替えない。",
+    "provider ごとに DB を分離し、既存の DB を openai で再利用できるようにする。同一内容を再 Embedding しない DIF-02 は各 DB 内で維持する。",
+    "Embedding のモデル・次元数・接頭辞・入力件数と、モデル識別子およびベクトル指紋による起動時の照合を定める。",
+    "mode=rerank での候補数、分割送信、欠落や不正なスコアの扱いと、OpenAI 失敗時のローカル Rerank または統合スコア順へのフォールバックを定める。",
+    "Hugging Face Text Embeddings Inference を使う。モデルは起動前に固定 revision の必要ファイルを取得し、公開ハッシュで照合する。照合のみの実行も可能とする。",
+    "ローカル動作環境の必要メモリを 32GB とし、実測は 64GB の Mac のみに限られることと、利用者の端末で動作を確認する手段を定める。",
+    "ローカル推論サーバーへの接続は loopback に限定して環境変数のプロキシを使わず、API キーは必要な場合だけサーバー側で管理する。",
+    "設定の省略と既存設定の互換性、Formula の案内、CLI の即時処理と API キー不要の MCP initialize テストを定める。",
+    "mode=all の文書再現率と返却チャンク数を評価し、local の文書再現率が基準に達しない変更はリリースしない。openai は同条件の比較基準とする。",
+    "APP-001・APP-002 の置換対象、MCP の互換性、起動・Embedding・Rerank・モデル取得でのエラーケースとスコープ外を整理する。"
+  ],
+  "tasks": [
+    "起動時の provider 選択・動作テスト・設定検証を設計または実装する。",
+    "Embedding のモデル設定、DB 分離、指紋照合、差分登録の互換性を設計または検証する。",
+    "検索および Rerank の警告やフォールバックを設計または検証する。",
+    "ローカルモデルの取得・照合、接続制限、端末の動作確認手段を設計または実装する。",
+    "README・Formula のインストール案内と MCP initialize のテストを更新する。",
+    "検索品質を再測定し、リリース可否を判定する。"
+  ],
+  "title": "APP-004 ローカル推論（Embedding / Rerank）要件定義書"
+}

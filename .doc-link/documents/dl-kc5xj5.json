@@ -1,0 +1,224 @@
+{
+  "applied_hash": "74f90eed411818c2182881be6a2561ebb62e1aac0bf0619f016424ae8e5f870b",
+  "content_hash": "74f90eed411818c2182881be6a2561ebb62e1aac0bf0619f016424ae8e5f870b",
+  "doc_link_id": "dl-kc5xj5",
+  "keywords": [
+    "Homebrew",
+    "自家 tap",
+    "Formula/doc-db.rb",
+    "Cargo.lock",
+    "VERSION",
+    "make verify-tag",
+    "caveats",
+    "doc-db.yaml.example",
+    "Streamable HTTP",
+    "brew test doc-db"
+  ],
+  "last_check": {
+    "result": "success"
+  },
+  "path": "docs/specs/install/design/DES-002_install_design.md",
+  "purpose": "macOS で doc-db MCP Server を Homebrew から導入できるよう、自家 tap でのソース配布、リリースの整合性検証、導入後の設定と動作確認を設計する。",
+  "references": [],
+  "sections": [
+    {
+      "content_hash": "002819486868fe784efcaa2d7c9c4696cd3fb74e2b9c6dd0537b30d7b9bb4dca",
+      "heading": "7.2 リリース前検証",
+      "position": 25,
+      "section_id": "dl-kk2kyj"
+    },
+    {
+      "content_hash": "0d2f55d5d87e68f8424aabc8b0833f7b3a7e14ec772138d1b834f3816b79b419",
+      "heading": "3.2 Formula スケルトン",
+      "position": 7,
+      "section_id": "dl-mw8t2q"
+    },
+    {
+      "content_hash": "17566bacfa868038bf05723f5d2d3a43df2a53bb854b577ecfb7d94fa75195e8",
+      "heading": "4.2 バージョン埋め込み方式（ldflags 方式）",
+      "position": 12,
+      "section_id": "dl-wprswy"
+    },
+    {
+      "content_hash": "18aa2b683cbd7e1daf37f542da8772fa1fc9280d155907e33d48ac870b198ff6",
+      "heading": "4.4 リリースフローの位置付け",
+      "position": 17,
+      "section_id": "dl-kkjqxj"
+    },
+    {
+      "content_hash": "23e723203a26449b6fb5b7fa83b3943262a2b563237f907af356a565860a8c04",
+      "heading": "11. 改定履歴",
+      "position": 29,
+      "section_id": "dl-fc4bsq"
+    },
+    {
+      "content_hash": "25acc6f4433834a241f5a5ebcd727d116a4a2d4ed77f1d26202f38d10590aba8",
+      "heading": "DES-002 doc-db MCP Server インストール設計書",
+      "position": 0,
+      "section_id": "dl-0ynxd9"
+    },
+    {
+      "content_hash": "295964d0dafc2aad6d6ef271cd5239d1c25800901915803ed47696543914cd42",
+      "heading": "1. 概要",
+      "position": 2,
+      "section_id": "dl-83sqmb"
+    },
+    {
+      "content_hash": "2e828e3b4eb9fc4578a0536f957732b7d9a701d109fb2a5597c3bf4b4e9b1a05",
+      "heading": "3.4 Formula コメント言語規約",
+      "position": 9,
+      "section_id": "dl-0688t0"
+    },
+    {
+      "content_hash": "584346972c7db6b01405f284075f3d97576da82706a630183c1174963bf5039a",
+      "heading": "4.2.2 `//go:embed` 不採用の理由",
+      "position": 14,
+      "section_id": "dl-1fwnre"
+    },
+    {
+      "content_hash": "620c43b7a28aa0f112accb5592cc3beb50d54336cd050a116dfbc2f2c675ea10",
+      "heading": "5.3 Claude Desktop の登録形式",
+      "position": 21,
+      "section_id": "dl-5pnqmp"
+    },
+    {
+      "content_hash": "6714f9c4de9714c4a398b99a7f7f7ffb7cf8429f5dbb8a7c7300ac414983f12f",
+      "heading": "2. アーキテクチャ概要",
+      "position": 3,
+      "section_id": "dl-4bsx6w"
+    },
+    {
+      "content_hash": "73b44623dbe7096812f34e03670eb350e92e05df2872832b8222581641576966",
+      "heading": "4.3 整合性検証スクリプト",
+      "position": 16,
+      "section_id": "dl-qfbmjj"
+    },
+    {
+      "content_hash": "7e5e571b51e6116eac7f5ac78014ea4dcb3089a879aeb80216ce1a34a945e5d9",
+      "heading": "3.3 Formula の必須記述項目",
+      "position": 8,
+      "section_id": "dl-hrh0cx"
+    },
+    {
+      "content_hash": "859fbf261594e62d59adf2efa3f32abf7521a01dee9dea7941142407d1edb848",
+      "heading": "3. Formula 設計",
+      "position": 5,
+      "section_id": "dl-42w6kt"
+    },
+    {
+      "content_hash": "93b7d3d8f5480db496d30136cde3d02f877d8924482d6d5a12ded6b81ea00734",
+      "heading": "メタデータ",
+      "position": 1,
+      "section_id": "dl-e5ka8d"
+    },
+    {
+      "content_hash": "9dbca3850c432f6a274ed2f1db2d88776b1ae524341be13bdb913fd7d6e5f70d",
+      "heading": "4. バージョン整合性の設計",
+      "position": 10,
+      "section_id": "dl-y7ez59"
+    },
+    {
+      "content_hash": "a9b3acada69f23c71177462ab01744a10a642e6685a385f5b59a0d25032513ad",
+      "heading": "5. ユーザー体験設計（caveats）",
+      "position": 18,
+      "section_id": "dl-tqdvsv"
+    },
+    {
+      "content_hash": "a9be6ab8a46b741989ce4845cccc94ca8462e22e3d14918480a2bc21dccb1a24",
+      "heading": "4.1 canonical の所在",
+      "position": 11,
+      "section_id": "dl-nkp08g"
+    },
+    {
+      "content_hash": "b135d60e00a9219521f82dc3f4b9e02599536e424ceea116af5355861802eb4f",
+      "heading": "10. 影響範囲",
+      "position": 28,
+      "section_id": "dl-e704pk"
+    },
+    {
+      "content_hash": "b52b1f586af80c342c371d8cf7f62c0dff2e207d4adc956f545ab2da0a3e6bd1",
+      "heading": "4.2.1 採用方式",
+      "position": 13,
+      "section_id": "dl-a0ccyg"
+    },
+    {
+      "content_hash": "b696b144c3af289beb21e3df04c742cce1dfb998f8969f009dfe6c171f1adc4c",
+      "heading": "9. 実装状況（2026-06-26 時点）",
+      "position": 27,
+      "section_id": "dl-efzze9"
+    },
+    {
+      "content_hash": "b725f9f8dd1bf2466ca516146f594b61207f94679d5f9d11250c51c6e9506486",
+      "heading": "4.2.3 ローカルビルドでの canonical 反映",
+      "position": 15,
+      "section_id": "dl-qgzbma"
+    },
+    {
+      "content_hash": "bc4046c03b055477d954ec975b209c5ab9a9b3b5175a57570bc74ef036145936",
+      "heading": "5.2 設定ファイルサンプルの同梱",
+      "position": 20,
+      "section_id": "dl-d7mdhw"
+    },
+    {
+      "content_hash": "d0b2132d02473a229e69a7d3c26f7cdd890b98e86283f45b4608884debdd7cf2",
+      "heading": "7.1 Formula の test",
+      "position": 24,
+      "section_id": "dl-8jp96x"
+    },
+    {
+      "content_hash": "e31c04264df0aaf6a403ee1af1f9ab2398a51a30a2a8555ed62f5ff9a2b2cd9e",
+      "heading": "3.1 ファイル配置",
+      "position": 6,
+      "section_id": "dl-exnem9"
+    },
+    {
+      "content_hash": "e3e7d0f7e6ad5c72d810af10af312e46c21a9c04fadaf4196bd9d04e88f3b04a",
+      "heading": "5.1 ユースケース別の caveats メッセージ",
+      "position": 19,
+      "section_id": "dl-vkdkbr"
+    },
+    {
+      "content_hash": "e7ff463ff36c52b95f3072d29f9158976ad8ce639d4ca988aa7b6f3b5466a85d",
+      "heading": "6. アンインストール設計",
+      "position": 22,
+      "section_id": "dl-q6h7kx"
+    },
+    {
+      "content_hash": "ee3acd400c11a9f3105cfe44f94e98bfc87244e41226f755db331e327ab6f3bb",
+      "heading": "7. テスト設計",
+      "position": 23,
+      "section_id": "dl-m0d8k0"
+    },
+    {
+      "content_hash": "f972164537f75a2b85df5284f54bc8fce070885c11290d415642f31898873641",
+      "heading": "8. 使用する既存コンポーネント",
+      "position": 26,
+      "section_id": "dl-m78894"
+    },
+    {
+      "content_hash": "fcaa77f211d946a555785a5dedac70f0073eb7f1d8e7e471ac2f7781f34d06ae",
+      "heading": "配布方式の選定根拠",
+      "position": 4,
+      "section_id": "dl-1nza5p"
+    }
+  ],
+  "summary": [
+    "リポジトリ自体を Homebrew tap として使う方式を採用し、専用 tap リポジトリやボトル配布を採用しない理由を示す。",
+    "Formula/doc-db.rb の配置、必須項目、英語コメント規約、バイナリと設定サンプルの配置を定める。",
+    "Rust 版では VERSION をコンパイル時に読み込み、Cargo.lock に固定された依存関係を取得してオフラインでビルドする。公開済み v0.3.4 の固定コミットには Go の取得・ビルド手順を使う。",
+    "VERSION を正本とし、CHANGELOG.md、.version-config.yaml、Formula の tag と照合する。Go 版のバージョン埋め込みには ldflags を使う。",
+    "タグ作成時は scripts/verify_release_tag.sh --tag-only で main の第1親履歴とタグ時点の版情報を検証し、固定 SHA の記入後は make verify-tag でその SHA まで検証する。",
+    "caveats では同梱の doc-db.yaml.example から設定を配置し、API キーを設定してサーバーを起動し、Claude Code と Claude Desktop に HTTP transport で登録する手順を案内する。",
+    "Homebrew でアンインストールしても、ユーザーの設定ファイルと SQLite データは残す。",
+    "Homebrew CI は一時 tap でソースインストールを検証し、brew test doc-db はバージョンと同梱 YAML を確認する。Rust 版では隔離設定でサーバーを起動して MCP initialize の応答も照合する。"
+  ],
+  "tasks": [
+    "Homebrew の自家 tap や Formula を作成・変更する",
+    "Rust 版または公開済み Go 版のソースビルド手順を確認する",
+    "版数を更新し、リリースタグと Formula の固定 SHA を照合する",
+    "導入後の設定・サーバー起動・Claude への MCP 登録手順を整備する",
+    "Homebrew CI と Formula のスモークテストを整備する",
+    "アンインストール時に残る設定と SQLite データを確認する"
+  ],
+  "title": "DES-002 doc-db MCP Server インストール設計書"
+}

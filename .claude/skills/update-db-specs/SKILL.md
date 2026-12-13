@@ -37,7 +37,8 @@ doc-db サーバが起動していなければ以下を提示して終了する�
        mkdir -p ~/.doc-db
        cp /opt/homebrew/opt/doc-db/share/doc-db/doc-db.yaml.example ~/.doc-db/doc-db.yaml
 
-  3. API キー export:
+  3. doc-db.yaml の provider.select を選ぶ (openai / local / auto)。
+     local ではTEI とモデルを事前準備し、doc-db から起動する。OpenAI を使う場合のみ、環境変数でキーを渡す:
        export OPENAI_API_DOCDB_KEY=sk-...
 
   4. サーバ起動 (別ターミナル or launchd):
@@ -106,7 +107,7 @@ JSON を返す簡易モードも使える。ただしこのモードの stderr �
 Step 4 で報告する（失敗 path の削除予約は保持され、次回 sync で自己修復される）。
 
 **注**: doc-db は SHA-256 ハッシュで変更を検出し、同一内容の再 embedding をスキップする
-(DIF-02)。毎回全ファイルを送っても課金は「変更されたファイル分の embedding」のみ。
+(DIF-02)。毎回全ファイルを送っても Embedding は未登録・変更分だけを処理する。
 スキップは **series をまたいで**効く (同一 KEY の別 series に同一内容が登録済みなら
 skipped になる) が、成立条件は `key + path + 内容` の**完全一致**である点に注意:
 `path` の表記 (プレフィックス等、`.doc_structure.yaml` の構成変更で変わり得る) や
@@ -137,7 +138,7 @@ warnings や errors がある場合は必ず含めて報告する (silent failur
 - **desired-state 同期 (v0.2.0+)**: `sync_documents` は渡した一覧を「完全な現在状態」と
   みなすため、**削除・リネームされたファイルは自動で series から切り離される**
   (`delete_documents` の個別呼び出しは不要)。切り離された record の物理削除は次回
-  サーバー起動時に行われ、それまでは同一内容の再 sync で課金なしに復元できる (自己修復)
+  サーバー起動時に行われ、それまでは同一内容の再 sync でEmbedding を再実行せずに復元できる (自己修復)
 - **旧方式**: `run_upsert.py` (upsert バッチ方式、削除に追従しない) も残置してあるが、
   doc-db v0.2.0 未満のサーバに対する後方互換のためのみ。通常は `run_sync.py` を使う
 - **branch 削除時の series 撤去**: feature branch を削除した後、その series の

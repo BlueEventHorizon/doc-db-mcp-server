@@ -35,7 +35,8 @@ upsert して検索可能にするラッパー。
        mkdir -p ~/.doc-db
        cp /opt/homebrew/opt/doc-db/share/doc-db/doc-db.yaml.example ~/.doc-db/doc-db.yaml
 
-  3. API キー export:
+  3. doc-db.yaml の provider.select を選ぶ (openai / local / auto)。
+     local ではTEI とモデルを事前準備し、doc-db から起動する。OpenAI を使う場合のみ、環境変数でキーを渡す:
        export OPENAI_API_DOCDB_KEY=sk-...
 
   4. サーバー起動 (別ターミナル or launchd):
@@ -93,7 +94,7 @@ mcp__doc-db__upsert_documents({
 - `local_path`: 絶対パス (doc-db がディスクから直接読む)
 
 **注**: doc-db は SHA-256 ハッシュで変更を検出し、同一内容の再 embedding をスキップする
-(DIF-02)。毎回全ファイルを送っても課金は「変更されたファイル分の embedding」のみ。
+(DIF-02)。毎回全ファイルを送っても Embedding は未登録・変更分だけを処理する。
 
 ### Step 5: 完了レポート
 

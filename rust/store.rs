@@ -94,11 +94,13 @@ impl Store {
         // 追加した時点の既存の行は、record の場所（`records.local_path`）を引き継ぐ。
         // SRC-07: 登録時のチャンク分割の最大文字数（`records.chunk_size`）。検索時の再分割に、同じ値を使う。
         // 旧版の record は NULL で、現在の設定を使う（再同期のとき、現在の設定の値に固定する。`reuse`）。
+        // PRV-07: 旧 DB の最終更新日時から同期の日時は推定できない。
         for (table, column, column_type) in [
             ("records", "local_path", "TEXT"),
             ("chunks", "chunk_hash", "TEXT"),
             ("series_keys", "local_path", "TEXT"),
             ("records", "chunk_size", "INTEGER"),
+            ("keys", "last_synced_at", "TEXT"),
         ] {
             let exists: bool = tx.query_row(
                 &format!("SELECT EXISTS(SELECT 1 FROM pragma_table_info('{table}') WHERE name='{column}')"),
@@ -733,6 +735,7 @@ pub fn sync_file_ids(
     key: &str,
     series: &str,
     desired: &HashSet<String>,
+    all_documents_succeeded: bool,
 ) -> Result<usize> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     require_writable(&tx, key)?;
@@ -767,6 +770,12 @@ pub fn sync_file_ids(
         "DELETE FROM pending_deletions WHERE key=?1 AND series=?2 AND file_id=''",
         params![key, series],
     )?;
+    if all_documents_succeeded {
+        tx.execute(
+            "UPDATE keys SET last_synced_at=?2 WHERE key=?1",
+            params![key, now()],
+        )?;
+    }
     tx.commit()?;
     Ok(marked)
 }
@@ -841,4 +850,108 @@ pub fn sweep_pending(db: &mut Connection, entry: Pending) -> Result<bool> {
     }
     tx.commit()?;
     Ok(active)
+}
+
+/// 指紋が同じモデルの値とみなすコサイン類似度の下限（DES-004 §6.4）。
+/// 0.999 で確定した（TBD-403）。`scripts/local/measure_fingerprint.py` の測定で、同じモデルは起動し直しても
+/// 類似度 1.0 で、0.999 はそれに余裕を持たせた値である。別のチップや CPU 版での揺れは測っていない
+/// （根拠は DES-004 §6.4）。
+pub const FINGERPRINT_MIN_SIMILARITY: f64 = 0.999;
+
+/// [モデルの識別子] を照合し、記録が無ければ記録する（EMB-404・EMB-406・EMB-407）。
+/// 戻り値は、記録したなら `true`。食い違えば、違いを示すエラーを返す（起動を中止する）。
+pub fn verify_or_record_identity(
+    db: &mut Connection,
+    identity: &[(&'static str, String)],
+    fingerprint: &[f32],
+) -> Result<bool> {
+    ensure!(
+        fingerprint.iter().all(|value| value.is_finite())
+            && fingerprint.iter().any(|value| *value != 0.0),
+        "モデルの指紋が空、ゼロベクトル、または非有限の値を含むため照合できません"
+    );
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let recorded: Vec<(String, String)> = {
+        let mut statement = tx.prepare("SELECT name, value FROM model_identity")?;
+        statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    let fingerprint_json = serde_json::to_string(fingerprint)?;
+    if recorded.is_empty() {
+        for (name, value) in identity {
+            tx.execute(
+                "INSERT INTO model_identity (name, value) VALUES (?1, ?2)",
+                rusqlite::params![name, value],
+            )?;
+        }
+        tx.execute(
+            "INSERT INTO model_identity (name, value) VALUES ('fingerprint', ?1)",
+            [&fingerprint_json],
+        )?;
+        tx.commit()?;
+        return Ok(true);
+    }
+    const GUIDANCE: &str = "DB を作り直す（DB のファイルを移して、各 KEY を同期し直す）か、設定を記録に合わせて戻してください";
+    let lookup = |name: &str| {
+        recorded
+            .iter()
+            .find(|(recorded_name, _)| recorded_name == name)
+            .map(|(_, value)| value.as_str())
+    };
+    let mut differences = Vec::new();
+    for (name, value) in identity {
+        match lookup(name) {
+            Some(recorded_value) if recorded_value == value => {}
+            recorded_value => differences.push(format!(
+                "{name}: 記録={} 設定={value:?}",
+                recorded_value.map_or_else(|| "（なし）".to_owned(), |v| format!("{v:?}"))
+            )),
+        }
+    }
+    ensure!(
+        differences.is_empty(),
+        "DB に記録したモデルの識別子が設定と一致しません（{}）。{GUIDANCE}",
+        differences.join("、")
+    );
+    let recorded_fingerprint: Vec<f32> = serde_json::from_str(
+        lookup("fingerprint").context("DB にモデルの指紋が記録されていません")?,
+    )
+    .context("DB に記録したモデルの指紋を読めません")?;
+    let similarity = cosine_similarity(&recorded_fingerprint, fingerprint);
+    ensure!(
+        similarity >= FINGERPRINT_MIN_SIMILARITY,
+        "モデルの指紋が DB の記録と一致しません（類似度 {similarity:.4}、下限 {FINGERPRINT_MIN_SIMILARITY}）。同じ名前で別のモデルが動いている可能性があります。{GUIDANCE}"
+    );
+    tx.commit()?;
+    Ok(false)
+}
+
+fn cosine_similarity(a: &[f32], b: &[f32]) -> f64 {
+    if a.len() != b.len() || a.is_empty() {
+        return 0.0;
+    }
+    let (mut dot, mut norm_a, mut norm_b) = (0.0f64, 0.0f64, 0.0f64);
+    for (x, y) in a.iter().zip(b) {
+        let (x, y) = (f64::from(*x), f64::from(*y));
+        dot += x * y;
+        norm_a += x * x;
+        norm_b += y * y;
+    }
+    if norm_a == 0.0 || norm_b == 0.0 {
+        return 0.0;
+    }
+    dot / (norm_a.sqrt() * norm_b.sqrt())
+}
+
+/// KEY の最後に成功した同期の時刻（PRV-07）。記録がなければ `None`。
+pub fn last_synced_at(db: &Connection, key: &str) -> Result<Option<String>> {
+    Ok(db
+        .query_row(
+            "SELECT last_synced_at FROM keys WHERE key=?1",
+            [key],
+            |row| row.get(0),
+        )
+        .optional()?
+        .flatten())
 }
