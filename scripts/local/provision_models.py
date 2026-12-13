@@ -22,6 +22,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -66,6 +67,7 @@ LOOPBACK_HOSTS = ("127.0.0.1", "::1", "localhost")
 USER_AGENT = "doc-db-provision-models/1"
 TIMEOUT_SECONDS = 60
 CHUNK_BYTES = 1024 * 1024
+PROGRESS_INTERVAL_SECONDS = 2
 PART_SUFFIX = ".part"
 
 
@@ -222,18 +224,44 @@ def check_file(path: Path, expected: Expected):
     return f"{expected.algo}:{actual}"
 
 
-def download_file(hub: str, model: Model, name: str, part: Path) -> None:
+def show_progress(out, name: str, received: int, total: int, done: bool) -> None:
+    size = f"{received:,} バイト"
+    if 0 < total and received <= total:
+        size = f"{received:,} / {total:,} バイト ({100 * received // total}%)"
+    phase = "受信完了・照合中" if done else "受信中"
+    print(f"{phase}: {name} — {size}", file=out, flush=True)
+
+
+def download_file(hub: str, model: Model, name: str, part: Path, progress) -> None:
     """`{hub}/{repo}/resolve/{revision}/{ファイル}` を `.part` に書く（リダイレクトは urllib のとおり追う）。"""
     quoted = urllib.parse.quote(name)
     url = f"{hub}/{model.repo}/resolve/{model.revision}/{quoted}"
     part.parent.mkdir(parents=True, exist_ok=True)
+    received = 0
     with open_url(url) as response, part.open("wb") as handle:
+        try:
+            total = int(response.headers.get("Content-Length", "0"))
+        except ValueError:
+            total = 0
+        if response.chunked:
+            total = 0
+        last_update = time.monotonic()
         try:
             while chunk := response.read(CHUNK_BYTES):
                 handle.write(chunk)
+                received += len(chunk)
+                now = time.monotonic()
+                if now - last_update >= PROGRESS_INTERVAL_SECONDS:
+                    show_progress(progress, name, received, total, done=False)
+                    last_update = now
         except (OSError, http.client.HTTPException) as error:
             # chunked の応答の途中の切断は IncompleteRead（OSError の子ではない）になる
             raise HubError(f"受信の途中で失敗しました: {error!r}（{url}）") from error
+        if received < total:
+            raise HubError(
+                f"受信の途中で失敗しました: {received} / {total} バイト（{url}）"
+            )
+    show_progress(progress, name, received, total, done=True)
 
 
 def remove_quietly(path: Path) -> None:
@@ -244,7 +272,7 @@ def remove_quietly(path: Path) -> None:
 
 
 def provision(
-    hub: str, model: Model, expected: dict, root: Path, fetch: bool, out
+    hub: str, model: Model, expected: dict, root: Path, fetch: bool, out, progress
 ) -> list:
     """1 つのモデルを照合する（fetch なら、無い・一致しないファイルを取得し直す）。失敗の一覧を返す。"""
     failures = []
@@ -267,9 +295,9 @@ def provision(
             if target.exists()
             else ""
         )
-        print(f"取得: {model.repo}@{model.revision} {name}", file=out)
+        print(f"取得: {model.repo}@{model.revision} {name}", file=out, flush=True)
         try:
-            download_file(hub, model, name, part)
+            download_file(hub, model, name, part, progress)
         except (HubError, OSError) as error:
             remove_quietly(part)
             failures.append(
@@ -344,6 +372,8 @@ def run(command: str, root: Path, hub: str, out, err) -> int:
     expected_by_model = {}
     failures = []
     for model in MODELS:
+        if command == "download":
+            print(f"取得対象を確認中: {model.repo}", file=err, flush=True)
         try:
             entries = fetch_expected(hub, model)
         except HubError as error:
@@ -370,7 +400,7 @@ def run(command: str, root: Path, hub: str, out, err) -> int:
         return 1
     for model in MODELS:
         failures += provision(
-            hub, model, expected_by_model[model], root, command == "download", out
+            hub, model, expected_by_model[model], root, command == "download", out, err
         )
     if failures:
         report(failures, command, err)

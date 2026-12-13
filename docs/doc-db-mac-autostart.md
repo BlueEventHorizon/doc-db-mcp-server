@@ -243,6 +243,7 @@ make server-start     # 登録して起動する
 
 - **`brew upgrade` の後は `make server-restart` が必要です。** 動いているプロセスは、起動した時点のバイナリのままです。`make server-status` は、起動後にインストールが更新されている場合に警告します。
 - `make server-start` / `make server-restart` は動作テストの設定と `auto` の切り替えを見込んで待ちます。動作テスト用の既定の待ち時間は96秒です。ローカル TEI を自動起動する場合はさらに `local.tei_startup_timeout_seconds`（既定600秒）が加わります。
+- `provider.select: local` で TEI を自動管理し、モデル保存先のディレクトリが無い場合は、起動・再起動を行わず取得手順を表示します。起動時にモデルはダウンロードしません。
 - **plist（APIキーや環境変数）を変えた場合は、`restart` ではなく `server-stop` → `server-start` を使います。** `restart` は plist を読み直しません（「4. 設定を変更した場合」と同じ扱いです）。
 - `make server-stop` は、ラベルが未登録でも、設定のポートで `doc-db` が動いていれば、警告して失敗（終了コード 1）にします。別のラベルで登録されている可能性があるためです。
 - LaunchAgent が管理していない `doc-db` のプロセス（別のポートや、リポジトリのビルドを直接起動したもの）は、`make server-status` が「管理外」と表示するだけで、止めません。止める場合は、表示された PID に `kill <PID>` を実行します。
