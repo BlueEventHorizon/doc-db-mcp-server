@@ -94,11 +94,13 @@ impl Store {
         // 追加した時点の既存の行は、record の場所（`records.local_path`）を引き継ぐ。
         // SRC-07: 登録時のチャンク分割の最大文字数（`records.chunk_size`）。検索時の再分割に、同じ値を使う。
         // 旧版の record は NULL で、現在の設定を使う（再同期のとき、現在の設定の値に固定する。`reuse`）。
+        // PRV-07: 旧 DB の最終更新日時から同期の日時は推定できない。
         for (table, column, column_type) in [
             ("records", "local_path", "TEXT"),
             ("chunks", "chunk_hash", "TEXT"),
             ("series_keys", "local_path", "TEXT"),
             ("records", "chunk_size", "INTEGER"),
+            ("keys", "last_synced_at", "TEXT"),
         ] {
             let exists: bool = tx.query_row(
                 &format!("SELECT EXISTS(SELECT 1 FROM pragma_table_info('{table}') WHERE name='{column}')"),
@@ -733,6 +735,7 @@ pub fn sync_file_ids(
     key: &str,
     series: &str,
     desired: &HashSet<String>,
+    all_documents_succeeded: bool,
 ) -> Result<usize> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     require_writable(&tx, key)?;
@@ -767,6 +770,12 @@ pub fn sync_file_ids(
         "DELETE FROM pending_deletions WHERE key=?1 AND series=?2 AND file_id=''",
         params![key, series],
     )?;
+    if all_documents_succeeded {
+        tx.execute(
+            "UPDATE keys SET last_synced_at=?2 WHERE key=?1",
+            params![key, now()],
+        )?;
+    }
     tx.commit()?;
     Ok(marked)
 }
@@ -856,6 +865,11 @@ pub fn verify_or_record_identity(
     identity: &[(&'static str, String)],
     fingerprint: &[f32],
 ) -> Result<bool> {
+    ensure!(
+        fingerprint.iter().all(|value| value.is_finite())
+            && fingerprint.iter().any(|value| *value != 0.0),
+        "モデルの指紋が空、ゼロベクトル、または非有限の値を含むため照合できません"
+    );
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let recorded: Vec<(String, String)> = {
         let mut statement = tx.prepare("SELECT name, value FROM model_identity")?;
@@ -930,13 +944,14 @@ fn cosine_similarity(a: &[f32], b: &[f32]) -> f64 {
     dot / (norm_a.sqrt() * norm_b.sqrt())
 }
 
-/// KEY の最終の同期の時刻（PRV-07）。KEY が無ければ `None`。
-pub fn last_updated_at(db: &Connection, key: &str) -> Result<Option<String>> {
+/// KEY の最後に成功した同期の時刻（PRV-07）。記録がなければ `None`。
+pub fn last_synced_at(db: &Connection, key: &str) -> Result<Option<String>> {
     Ok(db
         .query_row(
-            "SELECT last_updated_at FROM keys WHERE key=?1",
+            "SELECT last_synced_at FROM keys WHERE key=?1",
             [key],
             |row| row.get(0),
         )
-        .optional()?)
+        .optional()?
+        .flatten())
 }

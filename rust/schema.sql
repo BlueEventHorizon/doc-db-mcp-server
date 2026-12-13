@@ -3,6 +3,7 @@ CREATE TABLE IF NOT EXISTS keys (
     doc_count        INTEGER NOT NULL DEFAULT 0,
     last_accessed_at TEXT NOT NULL,
     last_updated_at  TEXT NOT NULL,
+    last_synced_at   TEXT,
     expiry_policy    TEXT,
     trashed_at       TEXT
 );

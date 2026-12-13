@@ -463,6 +463,21 @@ fn model_identity_is_recorded_then_enforced() {
     assert!(format!("{error:#}").contains("指紋"), "{error:#}");
 }
 
+#[test]
+fn invalid_fingerprint_is_not_recorded_on_first_start() {
+    let mut db = Connection::open_in_memory().unwrap();
+    db.execute_batch(include_str!("../schema.sql")).unwrap();
+    let identity = [("model", "m".to_owned())];
+    for fingerprint in [&[][..], &[0.0, -0.0], &[1.0, f32::NAN]] {
+        assert!(store::verify_or_record_identity(&mut db, &identity, fingerprint).is_err());
+        let rows: i64 = db
+            .query_row("SELECT count(*) FROM model_identity", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(rows, 0);
+    }
+    assert!(store::verify_or_record_identity(&mut db, &identity, &[1.0, 0.0]).unwrap());
+}
+
 /// EMB-406・DES-004 §6.4: 指紋の許容差は 0.999 で確定した（TBD-403）。記録した指紋とのコサイン類似度が
 /// 0.999 のすぐ上なら一致とし、すぐ下なら起動を中止する。定数の値や比較の向きが変わると失敗する。
 #[test]
@@ -557,6 +572,32 @@ async fn openai_stub(healthy: bool) -> (Url, JoinHandle<()>) {
         )
     };
     bind(app).await
+}
+
+#[tokio::test]
+async fn auto_switches_to_local_when_openai_probe_cannot_produce_a_fingerprint() {
+    let attempts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let observed = attempts.clone();
+    let (openai_url, openai_task) = bind(Router::new().route(
+        "/embeddings",
+        post(move || async move {
+            observed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            json!({"data": [{"index": 0, "embedding": [0, 0, 0]}]}).to_string()
+        }),
+    ))
+    .await;
+    let (local_url, local_task) = local_stub([1.0, 0.0, 0.0], None, Arc::default()).await;
+    let mut cfg = base_config();
+    cfg.provider.select = Select::Auto;
+    point_local_at(&mut cfg, &local_url);
+    let selected = network::select_with(&cfg, Some("test-credential".to_owned()), openai_url)
+        .await
+        .unwrap();
+    assert_eq!(selected.inference.provider(), Provider::Local);
+    assert!(selected.inference.reason().contains("ゼロベクトル"));
+    assert_eq!(attempts.load(std::sync::atomic::Ordering::Relaxed), 3);
+    openai_task.abort();
+    local_task.abort();
 }
 
 /// SEC-401（DES-004 M-7）: 名前を解決したアドレスの並びは、1 つ以上あり、すべて loopback のときだけ合格する。
@@ -963,6 +1004,7 @@ async fn sync_saves_the_other_batches_and_reports_the_failed_batch_in_document_e
     );
 
     let db = Connection::open(&db_path).unwrap();
+    assert_eq!(store::last_synced_at(&db, "test").unwrap(), None);
     let indexes = |sql: &str| -> Vec<i64> {
         let mut stmt = db.prepare(sql).unwrap();
         stmt.query_map([], |row| row.get(0))
@@ -1092,13 +1134,31 @@ async fn query_warnings_with_failing_touch(mut cfg: Config, inference: Inference
     )
     .await;
     // 本番のコードを変えずに、最終アクセス時刻の更新だけを失敗させる。
-    Connection::open(&db_path)
-        .unwrap()
-        .execute_batch(
-            "CREATE TRIGGER fail_touch BEFORE UPDATE OF last_accessed_at ON keys
-             BEGIN SELECT RAISE(ABORT, 'touch is disabled by the test'); END;",
+    let mut db = Connection::open(&db_path).unwrap();
+    assert_eq!(store::last_synced_at(&db, "k").unwrap(), None);
+    db.execute(
+        "UPDATE keys SET last_updated_at='2020-01-01T00:00:00Z' WHERE key='k'",
+        [],
+    )
+    .unwrap();
+    assert_eq!(
+        store::sync_file_ids(&mut db, "k", "main", &["a.md".to_owned()].into(), true).unwrap(),
+        0
+    );
+    assert!(store::last_synced_at(&db, "k").unwrap().is_some());
+    let updated: String = db
+        .query_row(
+            "SELECT last_updated_at FROM keys WHERE key='k'",
+            [],
+            |row| row.get(0),
         )
         .unwrap();
+    assert_eq!(updated, "2020-01-01T00:00:00Z");
+    db.execute_batch(
+        "CREATE TRIGGER fail_touch BEFORE UPDATE OF last_accessed_at ON keys
+             BEGIN SELECT RAISE(ABORT, 'touch is disabled by the test'); END;",
+    )
+    .unwrap();
     let result = mcp
         .tool(
             "query",
@@ -1431,7 +1491,11 @@ fn example_has_provider_and_local_sections_matching_the_defaults() {
 #[test]
 fn same_path_for_the_openai_and_local_db_is_rejected_at_config_load() {
     let home = Path::new("/home/u");
-    for local_path in ["/home/u/.doc-db/docdb.sqlite", "~/.doc-db/docdb.sqlite"] {
+    for local_path in [
+        "/home/u/.doc-db/docdb.sqlite",
+        "~/.doc-db/docdb.sqlite",
+        "~/.doc-db/./docdb.sqlite",
+    ] {
         let yaml = format!("{LEGACY_YAML}\nlocal:\n  db_path: \"{local_path}\"\n");
         let error = Config::parse(yaml.as_bytes(), home)
             .err()
@@ -1445,6 +1509,31 @@ fn same_path_for_the_openai_and_local_db_is_rejected_at_config_load() {
     let yaml = format!("{LEGACY_YAML}\nlocal:\n  db_path: \"~/.doc-db/other.sqlite\"\n");
     let cfg = Config::parse(yaml.as_bytes(), home).unwrap();
     assert_eq!(cfg.local.db_path, "/home/u/.doc-db/other.sqlite");
+}
+
+#[cfg(unix)]
+#[test]
+fn aliases_for_the_same_database_are_rejected_at_config_load() {
+    let workspace = Workspace::new();
+    let home = fs::canonicalize(&workspace.0).unwrap();
+    let dir = home.join(".doc-db");
+    fs::create_dir(&dir).unwrap();
+    let file = dir.join("docdb.sqlite");
+    fs::write(&file, "").unwrap();
+    std::os::unix::fs::symlink(&file, dir.join("symlink.sqlite")).unwrap();
+    fs::hard_link(&file, dir.join("hardlink.sqlite")).unwrap();
+    std::os::unix::fs::symlink(&dir, home.join("alias")).unwrap();
+    for local_path in [
+        "~/.doc-db/symlink.sqlite",
+        "~/.doc-db/hardlink.sqlite",
+        "~/alias/docdb.sqlite",
+    ] {
+        let yaml = format!("{LEGACY_YAML}\nlocal:\n  db_path: \"{local_path}\"\n");
+        let error = Config::parse(yaml.as_bytes(), &home)
+            .err()
+            .expect("同じ DB への別名は拒否する");
+        assert!(format!("{error:#}").contains("PDB-01"), "{error:#}");
+    }
 }
 
 /// PDB-03（主）・DIF-02（DES-004 §5.2 M-18）: local の DB の中でも、同じ KEY・path・内容の文書は再 Embedding しない。

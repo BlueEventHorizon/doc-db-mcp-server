@@ -298,11 +298,44 @@ impl Config {
             expand_home(&cfg.local.db_path, home)?
         };
         ensure!(
-            cfg.local.db_path != cfg.server.db_path,
+            !same_database_path(&cfg.local.db_path, &cfg.server.db_path),
             "local.db_path は server.db_path と別のファイルにしてください（PDB-01）"
         );
         Ok(cfg)
     }
+}
+
+fn same_database_path(left: &str, right: &str) -> bool {
+    if left == right {
+        return true;
+    }
+    let (left, right) = (Path::new(left), Path::new(right));
+    if left == right {
+        return true;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if let (Ok(a), Ok(b)) = (fs::metadata(left), fs::metadata(right))
+            && (a.dev(), a.ino()) == (b.dev(), b.ino())
+        {
+            return true;
+        }
+    }
+    fn resolve(path: &Path) -> Option<PathBuf> {
+        fs::canonicalize(path).ok().or_else(|| {
+            // 未作成の DB も、存在する親ディレクトリの別名を解決して比較する。
+            let filename = path.file_name()?;
+            let parent = path.parent()?;
+            let parent = if parent.as_os_str().is_empty() {
+                Path::new(".")
+            } else {
+                parent
+            };
+            fs::canonicalize(parent).ok().map(|dir| dir.join(filename))
+        })
+    }
+    matches!((resolve(left), resolve(right)), (Some(a), Some(b)) if a == b)
 }
 
 /// `local` の DB の既定の場所。拡張子の前に `.local` を入れる（無ければ末尾に付ける）。

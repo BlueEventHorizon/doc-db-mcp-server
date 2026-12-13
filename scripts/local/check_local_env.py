@@ -213,7 +213,7 @@ def pause(seconds: float) -> None:
         time.sleep(min(0.05, left))
 
 
-def interruptible(func, *args):
+def interruptible(func, *args, deadline=None):
     """func を別の thread で呼び、終わりを待つ間に中断を見る（HTTP の要求を待つ間も中断に応える）。"""
     box = {}
 
@@ -226,8 +226,15 @@ def interruptible(func, *args):
     worker = threading.Thread(target=target, daemon=True)
     worker.start()
     while worker.is_alive():
-        worker.join(0.05)
         INTERRUPTS.check()
+        if deadline is None:
+            worker.join(0.05)
+        else:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError
+            worker.join(min(0.05, remaining))
+    INTERRUPTS.check()
     if "error" in box:
         raise box["error"]
     return box["value"]
@@ -409,11 +416,13 @@ class Sampler(threading.Thread):
         self.lock = threading.Lock()
 
     def sample_once(self, phase=None) -> dict:
+        phase = phase or self.phase
+        started = time.monotonic()
         memory, method = self.probe.total(self.pids)
         pressure, pressure_error = read_pressure(self.commands)
         sample = {
-            "t": round(time.monotonic() - self.t0, 3),
-            "phase": phase or self.phase,
+            "t": round(started - self.t0, 3),
+            "phase": phase,
             "memory_bytes": memory,
             "memory_method": method if memory is not None else None,
             "pressure_level": pressure,
@@ -429,7 +438,10 @@ class Sampler(threading.Thread):
     def run(self):
         next_at = time.monotonic()
         while not self.stopped.is_set():
-            self.sample_once()
+            phase = self.phase
+            # 待機時は、応答直後の明示測定 1 回だけを記録する。
+            if phase != "idle":
+                self.sample_once(phase)
             next_at += self.settings.sample_interval
             self.stopped.wait(max(0.0, next_at - time.monotonic()))
 
@@ -468,14 +480,16 @@ def http_json(port: int, path: str, payload, timeout: float):
     )
     try:
         with _OPENER.open(request, timeout=timeout) as response:
+            if payload is None:
+                return response.status, None
             body = response.read()
             status = response.status
     except urllib.error.HTTPError as error:
-        body = error.read()
-        error.close()
+        with error:
+            if payload is None:
+                return error.code, None
+            body = error.read()
         return error.code, body.decode("utf-8", "replace")[:300]
-    if payload is None:
-        return status, None
     return status, json.loads(body.decode("utf-8"))
 
 
@@ -644,17 +658,35 @@ def wait_ready(servers: list, settings: Settings, t0: float) -> None:
                     f"{server.role} のローカル推論サーバーが、応答する前に終了した"
                     f"（終了コード {code}）"
                 )
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError
             try:
-                status, _ = interruptible(http_json, server.port, "/health", None, 2.0)
+                status, _ = interruptible(
+                    http_json,
+                    server.port,
+                    "/health",
+                    None,
+                    min(2.0, remaining),
+                    deadline=deadline,
+                )
+            except TimeoutError:
+                if time.monotonic() >= deadline:
+                    raise
+                continue
             except (OSError, ValueError, http.client.HTTPException):
                 continue
+            now = time.monotonic()
+            if now >= deadline:
+                raise TimeoutError
             if status == 200:
-                server.ready_seconds = round(time.monotonic() - t0, 3)
+                server.ready_seconds = round(now - t0, 3)
         if all(server.ready_seconds is not None for server in servers):
             return
-        if time.monotonic() >= deadline:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
             raise TimeoutError
-        pause(settings.poll_interval)
+        pause(min(settings.poll_interval, remaining))
 
 
 def _checked_vectors(body, count: int) -> list:
@@ -807,7 +839,11 @@ def judge(host: dict, status: dict, samples: list) -> list:
     # (3) 測定の間、メモリの逼迫が critical（4）に達しなかった
     name = "測定の間、メモリの逼迫が critical（4）に達しなかった"
     levels = [s["pressure_level"] for s in samples if s["pressure_level"] is not None]
-    if any(level >= PRESSURE_CRITICAL for level in levels):
+    if status["result"] != PASS:
+        items.append(
+            criterion("3", name, UNDETERMINED, "(2) が合格ではないため判定できない")
+        )
+    elif any(level >= PRESSURE_CRITICAL for level in levels):
         reached = [
             s["t"] for s in samples if (s["pressure_level"] or 0) >= PRESSURE_CRITICAL
         ]
@@ -822,15 +858,6 @@ def judge(host: dict, status: dict, samples: list) -> list:
     elif not levels:
         items.append(
             criterion("3", name, UNDETERMINED, "メモリの逼迫を 1 回も測れなかった")
-        )
-    elif status["result"] != PASS:
-        items.append(
-            criterion(
-                "3",
-                name,
-                UNDETERMINED,
-                f"測定を最後まで行えなかった（{len(levels)} 回は critical に達しなかった。最大 {max(levels)}）",
-            )
         )
     else:
         items.append(

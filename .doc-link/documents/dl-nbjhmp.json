@@ -1,13 +1,24 @@
 {
   "applied_hash": "187a56dea6c4318dcbc7dbc6eeb5250bac5ce681be043c9a037dbc8997341fef",
-  "content_hash": "",
+  "content_hash": "187a56dea6c4318dcbc7dbc6eeb5250bac5ce681be043c9a037dbc8997341fef",
   "doc_link_id": "dl-nbjhmp",
-  "keywords": [],
+  "keywords": [
+    "APP-001",
+    "二層検索",
+    "BM25",
+    "全文 GREP",
+    "文書再現率",
+    "DIF-02",
+    "local_path",
+    "file_id",
+    "sync_documents",
+    "ゴミ箱"
+  ],
   "last_check": {
     "result": "success"
   },
   "path": "docs/specs/base/requirements/APP-001_doc_db_mcp_server_requirements.md",
-  "purpose": "",
+  "purpose": "日本語・英語の自然文や特殊な語を含む質問から必要な文書を取りこぼさず引き当てるため、doc-db MCP Server の文書登録・検索・同期・インデックス管理の契約と検証基準を定める。",
   "references": [],
   "sections": [
     {
@@ -275,7 +286,23 @@
       "section_id": "dl-kqp87c"
     }
   ],
-  "summary": [],
-  "tasks": [],
+  "summary": [
+    "Embedding・BM25・全文 GREP で候補を集め、本文の関連性は呼び出し側が判定する二層検索を定める。LLM Rerank は順位の最適化に限る。",
+    "検索モード、特殊な語と引用符付き語句の検出、文書単位でも候補を拾う合算方式、origin_signals と警告の返却を定める。",
+    "日本語長文・短い用語・英語・識別子入りの質問に対する文書再現率と、返却候補数の評価基準を定める。",
+    "content・url・local_path の排他的な取り込み、本文の正規化、見出し境界のチャンク分割、file_id と path の互換契約を定める。",
+    "同一内容の Embedding を series 間で共有し、欠けた Embedding だけを補う差分管理を定める。",
+    "local_path 登録文書を series ごとの実ファイルから登録時の分割設定で復元し、ハッシュ不一致や読み取り失敗を警告する。",
+    "sync_documents の非同期ジョブ、KEY 単位の書き込み排他、一覧から消えた文書の切り離しと削除予約の回収を定める。",
+    "文書・series の削除、KEY の一覧、ゴミ箱投入・復活・猶予期間後の物理削除を定める。",
+    "エラー識別子、既存クライアントとの互換性、固定パスからの設定読み込み、要件とテスト・評価の対応を定める。"
+  ],
+  "tasks": [
+    "MCP ツールの入出力・エラー契約を設計し、既存クライアントとの互換性を確認する",
+    "検索候補収集、特殊な語の扱い、再現率と候補数を検証する",
+    "文書取り込み、Embedding の差分管理、実ファイルからの本文復元を変更する",
+    "同期ジョブ・書き込み排他・削除予約・ゴミ箱の動作を確認する",
+    "起動設定や非機能要件を確認し、要件に対応するテスト・評価を点検する"
+  ],
   "title": "APP-001 doc-db MCP Server 要件定義書"
 }

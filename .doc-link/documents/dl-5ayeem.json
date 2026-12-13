@@ -1,13 +1,24 @@
 {
   "applied_hash": "e6481b23cae821784c16c4563fed6b47dcf1f1953227f711364677172e8e9303",
-  "content_hash": "",
+  "content_hash": "e6481b23cae821784c16c4563fed6b47dcf1f1953227f711364677172e8e9303",
   "doc_link_id": "dl-5ayeem",
-  "keywords": [],
+  "keywords": [
+    "APP-002",
+    "Homebrew",
+    "blueeventhorizon/doc-db",
+    "Formula/doc-db.rb",
+    "Cargo.lock",
+    "VERSION",
+    "doc-db --version",
+    "revision",
+    "caveats",
+    "Streamable HTTP"
+  ],
   "last_check": {
     "result": "success"
   },
   "path": "docs/specs/install/requirements/APP-002_install_requirements.md",
-  "purpose": "",
+  "purpose": "macOS ユーザーが doc-db MCP Server を Homebrew で導入できるよう、自家 tap での配布、Formula の動作、リリースのバージョン整合性検証、インストール後の設定と MCP 登録案内の要件を定める。",
   "references": [],
   "sections": [
     {
@@ -95,7 +106,21 @@
       "section_id": "dl-e60mwr"
     }
   ],
-  "summary": [],
-  "tasks": [],
+  "summary": [
+    "APP-001 の機能要件には影響しない独立した install feature として、macOS 13 (Ventura) 以上、Homebrew、API キー環境変数、ビルドツールチェーンを前提とする。",
+    "GitHub リポジトリ自体を自家 tap とし、Formula/ を配置して、明示 URL での tap、インストール、アンインストールを可能にする。",
+    "Formula は git tag と revision でソースを固定し、Rust 版では Cargo.lock に固定された依存関係を取得後、オフラインでビルドして単一の doc-db バイナリを配置する。",
+    "Formula の test は CLI のバージョンと同梱 YAML を検証し、Rust 版では一時データベースを用いたループバックの MCP initialize でサーバー名とバージョンを照合する。",
+    "VERSION を正本とし、doc-db --version の早期終了、CHANGELOG.md と .version-config.yaml の整合、Formula の tag と revision、main の第1親履歴上のタグを検証対象とする。",
+    "caveats で設定ファイルのコピー、API キー設定、サーバー起動、Claude Code と Claude Desktop への HTTP URL での MCP 登録を案内する。",
+    "未対応 macOS、タグと revision の不一致、Go ツールチェーン未導入、設定ファイル未配置の動作を定める。",
+    "初回インストールは通常のネットワーク環境で 3 分以内を目標とし、追加手順のないアップデートと Formula の監査合格を求める。ボトル配布や自動起動ユニットの同梱は対象外とする。"
+  ],
+  "tasks": [
+    "Homebrew の自家 tap と Formula の設計・更新・検証",
+    "リリース時のバージョン、git tag、Formula revision の整合性検証",
+    "インストール後の設定と Claude Code / Claude Desktop の MCP 登録ガイダンスの整備",
+    "macOS 上のインストール失敗、設定未配置、ビルド依存の挙動の確認"
+  ],
   "title": "APP-002 doc-db MCP Server インストール要件定義書"
 }

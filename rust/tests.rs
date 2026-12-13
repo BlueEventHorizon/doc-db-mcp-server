@@ -65,7 +65,9 @@ fn seed_legacy_sqlite(path: &Path, content: &str) {
     db.execute_batch(include_str!("schema.sql")).unwrap();
     db.execute_batch(
         "ALTER TABLE keys DROP COLUMN trashed_at;
-        INSERT INTO keys VALUES ('test',1,'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z',NULL);",
+        ALTER TABLE keys DROP COLUMN last_synced_at;
+        INSERT INTO keys (key,doc_count,last_accessed_at,last_updated_at)
+        VALUES ('test',1,'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z');",
     )
     .unwrap();
     let hash = "eaf91445faaf2d667930e54d4c2d34f3e9584e160cf998d0ad4836315eeb2e9d";

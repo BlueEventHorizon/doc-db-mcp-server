@@ -1,13 +1,24 @@
 {
   "applied_hash": "74f90eed411818c2182881be6a2561ebb62e1aac0bf0619f016424ae8e5f870b",
-  "content_hash": "",
+  "content_hash": "74f90eed411818c2182881be6a2561ebb62e1aac0bf0619f016424ae8e5f870b",
   "doc_link_id": "dl-kc5xj5",
-  "keywords": [],
+  "keywords": [
+    "Homebrew",
+    "自家 tap",
+    "Formula/doc-db.rb",
+    "Cargo.lock",
+    "VERSION",
+    "make verify-tag",
+    "caveats",
+    "doc-db.yaml.example",
+    "Streamable HTTP",
+    "brew test doc-db"
+  ],
   "last_check": {
     "result": "success"
   },
   "path": "docs/specs/install/design/DES-002_install_design.md",
-  "purpose": "",
+  "purpose": "macOS で doc-db MCP Server を Homebrew から導入できるよう、自家 tap でのソース配布、リリースの整合性検証、導入後の設定と動作確認を設計する。",
   "references": [],
   "sections": [
     {
@@ -191,7 +202,23 @@
       "section_id": "dl-1nza5p"
     }
   ],
-  "summary": [],
-  "tasks": [],
+  "summary": [
+    "リポジトリ自体を Homebrew tap として使う方式を採用し、専用 tap リポジトリやボトル配布を採用しない理由を示す。",
+    "Formula/doc-db.rb の配置、必須項目、英語コメント規約、バイナリと設定サンプルの配置を定める。",
+    "Rust 版では VERSION をコンパイル時に読み込み、Cargo.lock に固定された依存関係を取得してオフラインでビルドする。公開済み v0.3.4 の固定コミットには Go の取得・ビルド手順を使う。",
+    "VERSION を正本とし、CHANGELOG.md、.version-config.yaml、Formula の tag と照合する。Go 版のバージョン埋め込みには ldflags を使う。",
+    "タグ作成時は scripts/verify_release_tag.sh --tag-only で main の第1親履歴とタグ時点の版情報を検証し、固定 SHA の記入後は make verify-tag でその SHA まで検証する。",
+    "caveats では同梱の doc-db.yaml.example から設定を配置し、API キーを設定してサーバーを起動し、Claude Code と Claude Desktop に HTTP transport で登録する手順を案内する。",
+    "Homebrew でアンインストールしても、ユーザーの設定ファイルと SQLite データは残す。",
+    "Homebrew CI は一時 tap でソースインストールを検証し、brew test doc-db はバージョンと同梱 YAML を確認する。Rust 版では隔離設定でサーバーを起動して MCP initialize の応答も照合する。"
+  ],
+  "tasks": [
+    "Homebrew の自家 tap や Formula を作成・変更する",
+    "Rust 版または公開済み Go 版のソースビルド手順を確認する",
+    "版数を更新し、リリースタグと Formula の固定 SHA を照合する",
+    "導入後の設定・サーバー起動・Claude への MCP 登録手順を整備する",
+    "Homebrew CI と Formula のスモークテストを整備する",
+    "アンインストール時に残る設定と SQLite データを確認する"
+  ],
   "title": "DES-002 doc-db MCP Server インストール設計書"
 }

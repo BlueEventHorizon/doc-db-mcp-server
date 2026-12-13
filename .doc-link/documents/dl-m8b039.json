@@ -1,13 +1,21 @@
 {
   "applied_hash": "97c59a46363e482ea4ed3ec18a935b0544c363f1d57327927f0b71da06e4a77b",
-  "content_hash": "",
+  "content_hash": "97c59a46363e482ea4ed3ec18a935b0544c363f1d57327927f0b71da06e4a77b",
   "doc_link_id": "dl-m8b039",
-  "keywords": [],
+  "keywords": [
+    "追加feature判定",
+    "影響範囲",
+    "temporary-feature-*",
+    "additive_development_spec.md",
+    "/forge:merge-specs",
+    "FNC-006",
+    "仕様の分離と統合"
+  ],
   "last_check": {
     "result": "success"
   },
   "path": "docs/specs/base/design/ADR-001_feature_split_criteria_for_additive_changes.md",
-  "purpose": "",
+  "purpose": "要件定義書を新設したかどうかだけに頼らず、変更の実質的な影響範囲で追加featureとして分離管理する基準を定める。",
   "references": [],
   "sections": [
     {
@@ -47,7 +55,17 @@
       "section_id": "dl-1sfk04"
     }
   ],
-  "summary": [],
-  "tasks": [],
+  "summary": [
+    "desired-state 同期と削除予約の設計を既存の base に直接追加し、新旧の廃棄方針が矛盾した経緯を記録する。",
+    "新規 MCP ツールや API エンドポイント、永続データ構造の追加を分離の基準とする。",
+    "起動シーケンスや恒常ワーカーの挙動変更、既存設計方針との矛盾・置き換えも追加featureとして扱う。",
+    "追加featureには専用ディレクトリと temporary-feature-* frontmatter を使い、小規模な追記は既存文書を直接編集できる。",
+    "判定に迷う場合の確認方法と、additive_development_spec.md の運用時解釈を示す。",
+    "同期・削除予約仕様を一度 APP-003 と DES-003 に切り出し、完了後に APP-001 と DES-001 へ統合した履歴を残す。"
+  ],
+  "tasks": [
+    "機能追加を既存仕様への直接編集にするか、追加featureとして分離するか判断する。",
+    "分離した要件・設計を完了後に正本へ統合する。"
+  ],
   "title": "ADR-001 追加feature判定は「新規要件定義書の作成有無」だけでなく実質的な影響範囲で行う"
 }

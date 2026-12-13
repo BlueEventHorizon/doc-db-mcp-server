@@ -1,21 +1,26 @@
 {
-  "applied_hash": "c4fa58c35c3bf6b433806435dbe110eacd16b356187f97fc8605f6773b4d60c1",
-  "content_hash": "",
+  "applied_hash": "296ff0fc32f6a5aed54b5d6848b0a0bc647625ef0957b98eb51eff3cc4e37612",
+  "content_hash": "296ff0fc32f6a5aed54b5d6848b0a0bc647625ef0957b98eb51eff3cc4e37612",
   "doc_link_id": "dl-1k1nt8",
-  "keywords": [],
+  "keywords": [
+    "Streamable HTTP",
+    "SQLite",
+    "Embedding",
+    "BM25",
+    "全文 GREP",
+    "LLM Rerank",
+    "sync_documents",
+    "local_path",
+    "file_id",
+    "trash_index"
+  ],
   "last_check": {
     "result": "success"
   },
   "path": "docs/specs/base/design/DES-001_doc_db_mcp_server_design.md",
-  "purpose": "",
+  "purpose": "APP-001 に基づき、Rust 版 doc-db MCP Server の文書登録・ハイブリッド検索・インデックス管理の設計と、その検証方法を定義する。",
   "references": [],
   "sections": [
-    {
-      "content_hash": "046bbe9ac181d391d4082d15fff7f8d90f2d68855b7dce8d761564ced08c8d85",
-      "heading": "11. テスト設計",
-      "position": 51,
-      "section_id": "dl-safn8g"
-    },
     {
       "content_hash": "07c7d3751ed156f25a5686aeaec0abee1723c957de2c469f56b6a02b3dd37d0c",
       "heading": "4. データモデル",
@@ -89,6 +94,12 @@
       "section_id": "dl-zt56hg"
     },
     {
+      "content_hash": "4552dc17859b11b43074967ea508c675d5a7ba015182c4ded0028c34fb91a52e",
+      "heading": "11. テスト設計",
+      "position": 51,
+      "section_id": "dl-safn8g"
+    },
+    {
       "content_hash": "46755a0dbafc664b6004d36d5923f2ab3f5ccfac8ce684be743dc39496e45823",
       "heading": "7.2 URL コンテンツ取得（Fetcher）",
       "position": 37,
@@ -119,16 +130,16 @@
       "section_id": "dl-ntx77e"
     },
     {
-      "content_hash": "58a39448ddfc04b262cf22c547e5bd5faa1108f97b9f85236012b2365fe02e79",
-      "heading": "DES-001 doc-db MCP Server 設計書",
-      "position": 0,
-      "section_id": "dl-n43nhd"
-    },
-    {
       "content_hash": "599d3f546bc122aca324d0fba5f186fc9601a0d46ea8650cb28c78c367296ff7",
       "heading": "9. 設定",
       "position": 44,
       "section_id": "dl-nfswe9"
+    },
+    {
+      "content_hash": "5f25d07fa1a903740f0a67237e911a3748074e90e2f31970fda8fa83112c7432",
+      "heading": "DES-001 doc-db MCP Server 設計書",
+      "position": 0,
+      "section_id": "dl-n43nhd"
     },
     {
       "content_hash": "6118b3a37d5ac9cb632394e6052d60dcee9ddda70ff5fc5f187bc4c6bdfe0049",
@@ -153,6 +164,12 @@
       "heading": "1. 概要",
       "position": 2,
       "section_id": "dl-pfcf8y"
+    },
+    {
+      "content_hash": "6f4cd39c735b3dffdeb86d8af53da9621a316b5001b8cdf243269de534144dd2",
+      "heading": "11.1 要件・設計とテストの対応表（VER-01 / VER-02）",
+      "position": 52,
+      "section_id": "dl-9xqpgw"
     },
     {
       "content_hash": "77035044acb0f49005bd14c378f91bd96c1149c28c732b19d20db918f0488b30",
@@ -207,12 +224,6 @@
       "heading": "Store メソッド仕様",
       "position": 15,
       "section_id": "dl-5zkrps"
-    },
-    {
-      "content_hash": "9d8c8be30a28d517fb5cf94a96c2a3204701ec7e01b4dcda05b81bcb9cbae7d0",
-      "heading": "11.1 要件・設計とテストの対応表（VER-01 / VER-02）",
-      "position": 52,
-      "section_id": "dl-9xqpgw"
     },
     {
       "content_hash": "a61eef1fa56c0d8bb0df8af0830d4cf732d3bfad7407dc1eaf25fb371629bdc4",
@@ -353,7 +364,23 @@
       "section_id": "dl-03yfxf"
     }
   ],
-  "summary": [],
-  "tasks": [],
+  "summary": [
+    "Streamable HTTP の構成、Rust の製品実装と Go 参照実装の位置づけ、各レイヤーの依存方向を示す。",
+    "SQLite の KEY・series・file_id のデータモデル、書き込みの KEY 単位排他と検索の単一スナップショットを定義する。",
+    "Markdown の見出し境界でのチャンク分割、本文の正規化とハッシュによる Embedding 再利用、欠けた Embedding の補完を説明する。",
+    "local_path 登録では本文を DB にコピーせず、検索時に元ファイルから登録時の分割条件で本文を復元し、ハッシュを照合する。",
+    "Embedding・BM25・全文 GREP の候補合算と origin_signals、呼び出し側の本文判定、任意の LLM Rerank を説明する。",
+    "日本語の語彙分割、特殊語と literals の照合、検索モード別の出力、Embedding 失敗時の明示的な縮退を定義する。",
+    "sync_documents の desired-state 同期、進捗ポーリング、欠落文書の切り離しと削除予約の再同期による解除を定義する。",
+    "利用者主導の KEY のゴミ箱投入と復活、保持期間後の最終処分、起動時と定期実行での削除予約回収を説明する。",
+    "OpenAI API と URL 取得、YAML の設定検証、機械判別可能なエラー、既存 DB の起動時移行を扱う。",
+    "要件・設計とテストの対応表の生成手順、および文書再現率と返却チャンク数を併せて見る検索品質評価を示す。"
+  ],
+  "tasks": [
+    "MCP ツールの入出力・状態遷移・既存クライアントとの互換性を設計または確認する。",
+    "チャンク分割、本文復元、検索候補の収集や再ランクを変更して品質を評価する。",
+    "同期・削除・復活の並行制御や SQLite スキーマの移行を変更する。",
+    "サーバー設定・外部 API エラーを調査し、要件と回帰テストの対応を確認する。"
+  ],
   "title": "DES-001 doc-db MCP Server 設計書"
 }

@@ -44,7 +44,7 @@
     },
     {
       "requirement_id": "PRV-06",
-      "title": "選んだ provider と理由をログと --show-config で確かめられる",
+      "title": "実際に選んだ provider と理由を起動ログで示す",
       "design_id": "DES-004",
       "status": "pending"
     },
@@ -182,7 +182,7 @@
     },
     {
       "requirement_id": "ENV-403",
-      "title": "リリース前に搭載メモリの少ない Mac で合格を確かめる",
+      "title": "32GB の Mac での動作検証はリリース条件にしない",
       "design_id": "DES-004",
       "status": "pending"
     },
@@ -278,13 +278,13 @@
     },
     {
       "requirement_id": "QLT-401",
-      "title": "provider ごとに文書再現率の基準を満たす",
+      "title": "local が検索品質の基準を満たす（openai は比較値）",
       "design_id": "DES-004",
       "status": "pending"
     },
     {
       "requirement_id": "QLT-402",
-      "title": "provider ごとに返却チャンク数の平均が 30 以下",
+      "title": "local の返却チャンク数が基準を満たす（openai は比較値）",
       "design_id": "DES-004",
       "status": "pending"
     },
@@ -308,7 +308,7 @@
     },
     {
       "requirement_id": "TBD-401",
-      "title": "必要なメモリの値とメモリを減らす起動の方法",
+      "title": "必要なメモリは 32GB（メモリ削減の起動方法は要件外）",
       "design_id": "DES-004",
       "status": "pending"
     },
@@ -618,10 +618,10 @@
       ],
       "group_id": null,
       "build_check": "per_task",
-      "description": "実装戦略書フェーズ 1 の検証ポイント 5 に対応する統合の確認。ローカル推論サーバーの起動は利用者が行う（AI は起動しない）。本番の ~/.doc-db/ は使わず、一時の HOME と DB を使う。\n1. 一時の HOME に provider.select: local の設定を置き、doc-db を起動して sync_documents と query（mode=all・mode=rerank）を行う手順と script を .temp/ に用意する\n2. auto で API キーを無効にして起動し、WARN のログと warnings の先頭の切り替えの警告を確かめる手順を用意する\n3. 利用者がサーバーを起動したと伝えた後に手順を実行し、結果（成功・warnings・ログ）を記録する\n4. 埋め込みのサーバーは、取得済みのディレクトリを --model-id に指定して起動してもらう（PRP-05 の根拠の前提。外部へ通信しないことの確認は Phase 0 の V10 で済んでおり、繰り返さない）\n対応する要件: EMB-402（主）・EMB-403・RR-401・PRV-02・PRV-07・EXT-402・PRP-05",
+      "description": "実装戦略書フェーズ 1 の検証ポイント 5 に対応する統合の確認。ローカル推論サーバーの起動は利用者が行う（AI は起動しない）。本番の ~/.doc-db/ は使わず、一時の HOME と DB を使う。\n1. 一時の HOME に provider.select: local の設定を置き、doc-db を起動して sync_documents と query（mode=all・mode=rerank）を行う手順と script を .temp/ に用意する\n2. auto で API キーを設定した状態で OpenAI の動作テストを不合格にして起動し、WARN のログと warnings の先頭の切り替えの警告を確かめる手順を用意する\n3. 利用者がサーバーを起動したと伝えた後に手順を実行し、結果（成功・warnings・ログ）を記録する\n4. 埋め込みのサーバーは、取得済みのディレクトリを --model-id に指定して起動してもらう（PRP-05 の根拠の前提。外部へ通信しないことの確認は Phase 0 の V10 で済んでおり、繰り返さない）\n対応する要件: EMB-402（主）・EMB-403・RR-401・PRV-02・PRV-07・EXT-402・PRP-05",
       "acceptance_criteria": [
         "provider.select: local で起動した doc-db に対し、sync_documents と query（mode=all・mode=rerank）が成功し、warnings に Rerank の失敗が無いことを記録している",
-        "auto で API キーを無効にして起動したとき、ログに WARN の切り替えが出て、query の warnings[0] が切り替えの警告であることを記録している",
+        "auto で API キーを設定した状態で OpenAI の動作テストを不合格にして起動したとき、ログに WARN の切り替えが出て、query の warnings[0] が切り替えの警告であることを記録している",
         "確認に使った HOME と DB が ~/.doc-db/ ではない"
       ],
       "required_reading": [
@@ -740,7 +740,7 @@
       ],
       "group_id": null,
       "build_check": "per_task",
-      "description": "実装戦略書「配布・設定のサンプル・文書」の run_eval.py の行と、フェーズ 2 の検証ポイント 3 に対応する。設計: DES-004 §4.6・§6.10・M-20・M-21。\n1. --provider openai|local（省略時 openai）を足し、一時の HOME の設定に provider.select を書く\n2. local のときは API キーを求めず、子プロセスへ渡さない。openai のときは従来どおり\n3. 終了コード 0（合格）・1（基準を下回る）・2（実行できない）を保つ\n4. 起動の待ち時間（initialize を試す回数と間隔）を、DES-004 §6.3 の動作テストの最長（provider を明示した起動で、1 回 probe_timeout_seconds × 3 回と、間の待ち 1 秒・2 秒）とモデルの識別子の照合の時間より長くする\n5. 回帰テストを足し、Makefile の test-scripts に加える\n6. Makefile の eval に、基準値（EVAL_ARGS の既定）とは別の変数 EVAL_PROVIDER（既定 openai）を足し、make eval EVAL_PROVIDER=local で、基準値を保ったまま local を評価できるようにする。help の「要 OPENAI_API_DOCDB_KEY」を、provider ごとの前提に直す\n7. write_config の db_path の置き換えを server の節に限り、local.db_path は一時の HOME の別のパスにする（そのままでは、TASK-007 でサンプルに足す local.db_path も同じパスになり、M-19 の検査で起動が中止される）\n対応する要件: QLT-403（主）・QLT-401・QLT-402・SEC-403",
+      "description": "実装戦略書「配布・設定のサンプル・文書」の run_eval.py の行と、フェーズ 2 の検証ポイント 3 に対応する。設計: DES-004 §4.6・§6.10・M-20・M-21。\n1. --provider openai|local（省略時 openai）を足し、一時の HOME の設定に provider.select を書く\n2. local のときは API キーを求めず、子プロセスへ渡さない。openai のときは従来どおり\n3. 終了コード 0（合格）・1（基準を下回る）・2（実行できない）を保つ\n4. 起動の待ち時間（initialize を試す回数と間隔）を、DES-004 §6.3 の動作テストの最長（provider を明示した起動で、1 回 probe_timeout_seconds × 3 回と、間の待ち 1 秒・2 秒）とモデルの識別子の照合の時間より長くする\n5. 回帰テストを足し、Makefile の test-scripts に加える\n6. Makefile の eval に、基準値（EVAL_ARGS の既定）とは別の変数 EVAL_PROVIDER（既定 openai）を足し、make eval EVAL_PROVIDER=local で、基準値を保ったまま local を評価できるようにする。help の「要 OPENAI_API_DOCDB_KEY」を、provider ごとの前提に直す\n7. write_config の db_path の置き換えを server の節に限り、local.db_path は一時の HOME の別のパスにする（そのままでは、TASK-007 でサンプルに足す local.db_path も同じパスになり、M-19 の検査で起動が中止される）\n8. 両 provider の評価に DES-004 §6.10 の固定コーパスを使う。取得できない場合は原因を報告し、終了コード 2 で止める。\n対応する要件: QLT-403（主）・QLT-401・QLT-402・SEC-403",
       "acceptance_criteria": [
         "実際の doc-db.yaml.example から write_config で作った一時の設定で、server.db_path と local.db_path が一時の HOME の下の別のパスになるテストが成功する",
         "make -n eval EVAL_PROVIDER=local の出力に、--provider local と --min-recall 0.90 と --max-avg-chunks 30 がすべて含まれる",
@@ -749,6 +749,7 @@
         "--provider を省略すると、一時の設定の provider.select が openai になるテストが成功する",
         "終了コード 0・1・2 のそれぞれを確かめるテストが成功する",
         "Makefile の help に、API キーを必須とする記述が無い",
+        "固定コーパスだけを使い、取得失敗の原因を報告して終了コード 2 になる既存の回帰テストが成功する（DES-004 §6.10）",
         "make test-scripts が成功する"
       ],
       "required_reading": [
@@ -760,9 +761,9 @@
     },
     {
       "task_id": "TASK-014",
-      "title": "利用者の測定の手順を用意し、結果を TBD-401・TBD-403 の確定の案にまとめる",
+      "title": "利用者の測定結果と確定した動作条件を記録・反映する",
       "priority": 70,
-      "status": "in_progress",
+      "status": "completed",
       "design_id": "DES-004",
       "depends_on": [
         "TASK-010",
@@ -772,9 +773,9 @@
       ],
       "group_id": null,
       "build_check": "per_task",
-      "description": "実装戦略書フェーズ 2 の検証ポイント 5 に対応する。測定は利用者が行い、ローカル推論サーバーの起動も利用者が行う。仕様書の変更は、利用者の承認を得てから行う。\n1. 利用者の測定の手順を用意する: (a) provision_models.py の download / verify を実際の Hub に対して実行、(b) measure_fingerprint.py を local（サーバーを起動し直して 3 回以上）と openai（API キーが使えるうちに、時間をおいて 3 回以上）で実行、(c) 搭載メモリの少ない Mac で check_local_env.py を実行、(d) run_eval.py を --provider local で実行（openai の値は local と比べる物差しで、APP-004 QLT-401 の測定値を使う。評価セットを変えたときだけ、API キーが使える間に測り直す）\n2. 結果から、TBD-401（必要なメモリと起動の方法）・TBD-403（指紋の許容差）の確定の案を作り、APP-004・DES-004 の変更の案として利用者に示す\n3. 承認された値を反映する: 指紋の許容差は rust/store.rs の FINGERPRINT_MIN_SIMILARITY に、必要なメモリの値は scripts/local/check_local_env.py の合否 (4)（「未確定」をやめ、搭載メモリが値以上で合格・未満で不合格。DES-004 §6.9・M-11）に反映する\n4. 反映した値の境界を確かめる単体テストを足す（Rust と make test-scripts）\n対応する要件: ENV-403（主）・TBD-401・TBD-403・QLT-401・QLT-402",
+      "description": "実装戦略書フェーズ 2 の検証ポイント 5 に対応する。測定は利用者が行い、ローカル推論サーバーの起動も利用者が行う。仕様書の変更は、利用者の承認を得てから行う。\n1. 利用者の測定と判断の実績: (a) provision_models.py の download / verify を実際の Hub に対して実行、(b) measure_fingerprint.py を local（サーバーを起動し直して 3 回）と openai（1 回。追加は利用者の判断で行わない）で実行、(c) 32GB の Mac での動作確認は端末が無いため行わず、リリース条件にも含めない（利用者の判断）、(d) run_eval.py を --provider local で実行（openai の値は local と比べる物差しで、APP-004 QLT-401 の測定値を使う。評価セットを変えたときだけ、API キーが使える間に測り直す）\n2. 必要なメモリ 32GB・指紋の許容差 0.999 の決定は APP-004・DES-004 と実装および境界テストに反映済み（bda78ad）。\n3. 残作業: 変更をレビューし、計画を決定と測定実績に合わせ、受け入れ基準を確認する。\n対応する要件: ENV-403（主）・TBD-401・TBD-403・QLT-401・QLT-402",
       "acceptance_criteria": [
-        "(a)〜(d) の測定の結果が記録されている",
+        "(a) Hub での取得と照合、(b) 指紋測定（local 3 回・openai 1 回）、(d) ローカル検索評価の結果が記録され、(c) 32GB 機での検証を行わない判断と未検証であることが記録されている",
         "TBD-401・TBD-403 のそれぞれについて、確定の値が APP-004・DES-004 に反映されている（利用者の承認の記録がある）",
         "FINGERPRINT_MIN_SIMILARITY が承認された値で、類似度がその値のすぐ上なら照合が一致し、すぐ下なら起動を中止するテストが成功する",
         "check_local_env.py の (4) が確定した値で判定し、搭載メモリが値以上で合格・未満で不合格になることを stub で確かめるテストが成功し、(4) が「未確定」を出さない",
@@ -881,9 +882,9 @@
       ],
       "group_id": null,
       "build_check": "per_task",
-      "description": "実装戦略書「配布・設定のサンプル・文書」の CHANGELOG.md の行に対応する。Markdown 文書の編集のみ。\n1. 起動の挙動の変化（動作テスト、auto の切り替え、API キーが任意になる）、設定の追加、provider ごとの DB、モデルの識別子の記録と照合（既存の DB は最初の起動で記録）、準備の手順の script を記録する\n対応する要件: CFG-402（主）・PRV-02・EMB-407・PDB-01",
+      "description": "実装戦略書「配布・設定のサンプル・文書」の CHANGELOG.md の行に対応する。Markdown 文書の編集のみ。\n1. 起動の挙動の変化（動作テスト、auto の切り替え、API キーが任意になる）、設定の追加、provider ごとの DB、モデルの識別子の記録と照合（既存の DB は最初の起動で記録）、検索結果の provider、モデル準備・環境確認・指紋測定の各スクリプト、run_eval.py --provider を記録する\n対応する要件: CFG-402（主）・PRV-02・EMB-407・PDB-01",
       "acceptance_criteria": [
-        "CHANGELOG.md の [Unreleased] に、次の 7 つがそれぞれ記録されている: 起動時の動作テスト / auto の切り替え / API キーが任意になること / 設定の追加（provider・local の節） / provider ごとの DB / モデルの識別子の記録と照合（既存の DB は最初の起動で記録） / 準備の手順の script",
+        "CHANGELOG.md の [Unreleased] に、次の項目がそれぞれ記録されている: 起動時の動作テスト / auto の切り替え / API キーが任意になること / 設定の追加（provider・local の節） / provider ごとの DB / モデルの識別子の記録と照合（既存の DB は最初の起動で記録） / 検索結果の provider / モデル準備・環境確認・指紋測定の各スクリプト / run_eval.py --provider",
         "make verify-version が成功する"
       ],
       "required_reading": [
@@ -908,11 +909,11 @@
       ],
       "group_id": null,
       "build_check": "per_task",
-      "description": "実装戦略書フェーズ 3 の検証ポイントに対応する統合の確認。コードは変えない（落ちたら、原因のタスクに戻す）。\n1. make test・make test-scripts・make spec-matrix-check・make verify-version・cargo clippy --all-targets -- -D warnings・dprint check を実行する\n2. make eval EVAL_PROVIDER=local を実行する（基準値 --min-recall 0.90・--max-avg-chunks 30 は EVAL_ARGS の既定で渡る）（ローカル推論サーバーの起動は利用者。openai は物差しとして APP-004 QLT-401 の測定値を使う）\n3. リリースの条件（ENV-403 の合格の記録、QLT-401 を local で満たした記録、TBD-401・TBD-403 の確定）がそろっているかを確かめ、結果を利用者に報告する\n対応する要件: QLT-401（主）・QLT-402・ENV-403・CMP-401・PDB-03",
+      "description": "実装戦略書フェーズ 3 の検証ポイントに対応する統合の確認。コードは変えない（落ちたら、原因のタスクに戻す）。\n1. make test・make test-scripts・make spec-matrix-check・make verify-version・cargo clippy --all-targets -- -D warnings・dprint check を実行する\n2. make eval EVAL_PROVIDER=local を実行する（基準値 --min-recall 0.90・--max-avg-chunks 30 は EVAL_ARGS の既定で渡る）（ローカル推論サーバーの起動は利用者。openai は物差しとして APP-004 QLT-401 の測定値を使う）\n3. リリースの条件（QLT-401 を local で満たした記録、TBD-401・TBD-403 の確定）がそろっているかを確かめ、結果を利用者に報告する。ENV-403 はリリース条件ではなく、32GB 機では未検証であることと判断の記録の場所を報告する\n対応する要件: QLT-401（主）・QLT-402・ENV-403・CMP-401・PDB-03",
       "acceptance_criteria": [
         "1 のコマンドがすべて成功する",
         "make eval EVAL_PROVIDER=local が、基準値（--min-recall 0.90・--max-avg-chunks 30）を渡した実行で終了コード 0 で終わる",
-        "ENV-403・QLT-401・TBD-401・TBD-403 のそれぞれについて、記録の場所を示した報告がある"
+        "QLT-401・TBD-401・TBD-403 の記録の場所と、ENV-403 がリリース条件ではなく 32GB 機では未検証であることを報告する"
       ],
       "required_reading": [
         "docs/specs/local-embedding/plan/local-embedding_strategy.md",

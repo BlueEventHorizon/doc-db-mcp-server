@@ -1,13 +1,22 @@
 {
   "applied_hash": "4a0c723fa606b0574c7737c00b92672c934a2d80d06647551e04c07ee3e3c531",
-  "content_hash": "",
+  "content_hash": "4a0c723fa606b0574c7737c00b92672c934a2d80d06647551e04c07ee3e3c531",
   "doc_link_id": "dl-6j8e4c",
-  "keywords": [],
+  "keywords": [
+    "TTL/LRU",
+    "ユーザー主導のゴミ箱",
+    "trash_index",
+    "delete_index",
+    "last_accessed_at",
+    "FNC-007",
+    "物理削除",
+    "復活猶予"
+  ],
   "last_check": {
     "result": "success"
   },
   "path": "docs/specs/base/design/ADR-003_ttl_lru_replaced_by_user_driven_trash.md",
-  "purpose": "",
+  "purpose": "必要なインデックスの誤削除を防ぐため、TTL/LRU の自動削除を廃止し、利用者の明示操作と復活猶予を備えたゴミ箱方式へ転換した理由を記録する。",
   "references": [],
   "sections": [
     {
@@ -53,7 +62,17 @@
       "section_id": "dl-qntt2q"
     }
   ],
-  "summary": [],
-  "tasks": [],
+  "summary": [
+    "最終アクセス日時が書き込みで更新されず、新規投入した唯一の候補 KEY が LRU により無警告で物理削除された経緯を説明する。",
+    "DB は KEY の chunk 数・doc 数・最終アクセス日時などの事実を提供し、削除の要否は人間・AI エージェントに委ねる。",
+    "即時物理削除の delete_index を廃止し、利用者が明示的に呼ぶ trash_index に削除経路を一本化する。",
+    "ゴミ箱投入後は既定 3 日の猶予中に復活でき、猶予終了後に初めて自動で物理削除する。",
+    "唯一の候補を保護する案、最終アクセス日時だけを修正する案、猶予なしで利用者が削除する案の棄却理由を示す。",
+    "容量超過の自動解消がなくなり、運用者による整理と猶予期間分のディスク容量が必要になる。"
+  ],
+  "tasks": [
+    "インデックス削除と復活の方針を設計・レビューする。",
+    "KEY メタデータを使った容量管理とゴミ箱の運用を検討する。"
+  ],
   "title": "ADR-003 TTL/LRU 自動削除を廃止しユーザー主導のゴミ箱方式へ転換する"
 }

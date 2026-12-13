@@ -328,6 +328,66 @@ class CheckLocalEnvTest(unittest.TestCase):
         self.assertIn("kill", result["servers"]["rerank"]["stop"]["result"])
         self.assert_no_process_left()
 
+    def test_health_response_after_deadline_is_not_accepted(self):
+        ready = mock.Mock(ready_seconds=0.25)
+        waiting = mock.Mock(ready_seconds=None, port=8081)
+        waiting.exited.return_value = None
+        settings = cle.Settings(startup_timeout=1.0)
+        with (
+            mock.patch.object(cle.time, "monotonic", side_effect=[0.75, 1.01]),
+            mock.patch.object(cle, "interruptible", return_value=(200, None)) as get,
+            self.assertRaises(TimeoutError),
+        ):
+            cle.wait_ready([ready, waiting], settings, 0.0)
+        get.assert_called_once_with(
+            cle.http_json, 8081, "/health", None, 0.25, deadline=1.0
+        )
+        self.assertIsNone(waiting.ready_seconds)
+
+    def test_deadline_ends_wait_even_when_the_http_worker_has_not_returned(self):
+        release = cle.threading.Event()
+        try:
+            with self.assertRaises(TimeoutError):
+                cle.interruptible(release.wait, 2.0, deadline=time.monotonic() + 0.05)
+        finally:
+            release.set()
+
+    def test_health_does_not_read_the_response_body(self):
+        response = mock.MagicMock(status=200)
+        response.__enter__.return_value = response
+        with mock.patch.object(cle._OPENER, "open", return_value=response):
+            self.assertEqual(cle.http_json(8080, "/health", None, 0.5), (200, None))
+        response.read.assert_not_called()
+
+    def test_sample_keeps_its_phase_when_readiness_changes_during_measurement(self):
+        sampler = cle.Sampler(mock.Mock(), [], cle.Settings(), time.monotonic())
+
+        def finish_startup(pids):
+            sampler.phase = "idle"
+            return 500, "footprint"
+
+        with (
+            mock.patch.object(sampler.probe, "total", side_effect=finish_startup),
+            mock.patch.object(cle, "read_pressure", return_value=(1, None)),
+        ):
+            sampler.sample_once()
+            sampler.probe.total.side_effect = None
+            sampler.probe.total.return_value = (170, "footprint")
+            sampler.sample_once("idle")
+        memory = cle.memory_summary(sampler.samples)
+        self.assertEqual(memory["peak_during_startup_bytes"], 500)
+        self.assertEqual(memory["idle_bytes"], 170)
+
+    def test_startup_timeout_is_undetermined_even_if_pressure_reached_critical(self):
+        settings = cle.Settings(startup_timeout=1.0, sample_interval=0.1)
+        code, result, _, _ = self.run_check(
+            settings, STUB_MODE_EMBEDDING="never_ready", STUB_PRESSURE="4"
+        )
+        self.assertEqual(code, cle.EXIT_UNDETERMINED)
+        self.assertEqual(self.results(result)["2"], "判定できない")
+        self.assertEqual(self.results(result)["3"], "判定できない")
+        self.assert_no_process_left()
+
     # 途中の失敗: Embedding の要求でサーバーが落ちる → (2) 不合格。孫も残らない
     def test_server_failure_midway_fails_and_leaves_no_process(self):
         code, result, _, _ = self.run_check(STUB_MODE_EMBEDDING="crash_on_request")

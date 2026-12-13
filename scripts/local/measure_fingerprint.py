@@ -33,12 +33,14 @@ Python の標準ライブラリだけで書く。
 
 import argparse
 import datetime
+import fcntl
 import http.client
 import ipaddress
 import json
 import math
 import os
 import socket
+import struct
 import sys
 import tempfile
 import urllib.error
@@ -100,11 +102,11 @@ class MeasureError(Exception):
 
 
 def validate_base_url(provider: str, url: str) -> str:
-    """接続先を確かめる。local は loopback の http だけ、openai は https か loopback の http だけ。"""
+    """接続先を確かめる。OpenAI の API キーを別の origin に送らない。"""
     parsed = urllib.parse.urlsplit(url)
     try:
         host = parsed.hostname or ""
-        parsed.port  # 不正な port はここで ValueError
+        port = parsed.port
     except ValueError as error:
         raise ValueError(f"接続先 {url!r} を解釈できません: {error}") from error
     loopback_http = parsed.scheme == "http" and host in LOOPBACK_HOSTS
@@ -114,11 +116,13 @@ def validate_base_url(provider: str, url: str) -> str:
                 f"local の接続先 {url!r} は使えません。ホストが loopback"
                 f"（{' / '.join(LOOPBACK_HOSTS)}）の http に限ります（SEC-401）"
             )
-    elif not ((parsed.scheme == "https" and host) or loopback_http):
-        raise ValueError(
-            f"openai の接続先 {url!r} は使えません。https か、ホストが loopback"
-            f"（{' / '.join(LOOPBACK_HOSTS)}）の http に限ります"
-        )
+    elif not (
+        parsed.scheme == "https"
+        and host == "api.openai.com"
+        and port in (None, 443)
+        and not parsed.path.rstrip("/")
+    ):
+        raise ValueError("openai の接続先は https://api.openai.com に限ります")
     if parsed.username is not None or parsed.password is not None:
         raise ValueError(f"接続先 {url!r} に認証情報は付けられません")
     if parsed.query or parsed.fragment:
@@ -250,6 +254,20 @@ def is_number(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
+def fingerprint_f32(vector, label: str) -> list:
+    """起動時照合と同じ f32 の精度で解釈する。"""
+    try:
+        layout = struct.Struct(f"={len(vector)}f")
+        rounded = list(layout.unpack(layout.pack(*vector)))
+    except (OverflowError, struct.error):
+        raise MeasureError(f"{label} に f32 の有限範囲外の値があります") from None
+    if not all(map(math.isfinite, rounded)):
+        raise MeasureError(f"{label} に有限でない値があります")
+    if not any(rounded):
+        raise MeasureError(f"{label} の大きさが 0 です（コサイン類似度を測れません）")
+    return rounded
+
+
 def parse_embedding(body: bytes, dim: int) -> list:
     """rust/network.rs の embed_once と同じく、index で並べ、次元数・有限・欠落と重複を確かめる（1 件）。"""
     try:
@@ -274,19 +292,13 @@ def parse_embedding(body: bytes, dim: int) -> list:
             raise MeasureError(
                 f"応答の次元数が {len(embedding)} で、期待する {dim} と違います"
             )
-        if not all(math.isfinite(v) for v in embedding):
-            raise MeasureError("応答の embedding に有限でない値があります")
         if not 0 <= index < len(ordered):
             raise MeasureError(f"応答の index {index} が範囲外です")
         if ordered[index] is not None:
             raise MeasureError(f"応答に重複する index {index} があります")
-        ordered[index] = [float(v) for v in embedding]
+        ordered[index] = fingerprint_f32(embedding, "応答の embedding")
     if any(vector is None for vector in ordered):
         raise MeasureError("応答に欠落があります（ベクトルが返りませんでした）")
-    if norm(ordered[0]) == 0.0:
-        raise MeasureError(
-            "応答のベクトルの大きさが 0 です（コサイン類似度を測れません）"
-        )
     return ordered[0]
 
 
@@ -319,7 +331,7 @@ def validate_document(document, path: Path) -> list:
         if not isinstance(run, dict):
             raise MeasureError(f"{label} が object ではありません")
         provider = run.get("provider")
-        if provider not in PROFILES:
+        if not isinstance(provider, str) or provider not in PROFILES:
             raise MeasureError(f"{label} の provider {provider!r} が不明です")
         model, prefix, dim = run.get("model"), run.get("prefix"), run.get("dim")
         if not isinstance(model, str) or not isinstance(prefix, str):
@@ -336,12 +348,11 @@ def validate_document(document, path: Path) -> list:
                 not isinstance(vector, list)
                 or len(vector) != dim
                 or not all(map(is_number, vector))
-                or not all(math.isfinite(v) for v in vector)
-                or norm(vector) == 0.0
             ):
                 raise MeasureError(
-                    f"{label} に、次元数 {dim} の有限で大きさが 0 でないベクトルでないものがあります"
+                    f"{label} に、次元数 {dim} の数値ベクトルでないものがあります"
                 )
+            fingerprint_f32(vector, f"{label} のベクトル")
         current = (model, prefix, dim)
         first = identity.setdefault(provider, (current, number))
         if first[0] != current:
@@ -401,9 +412,8 @@ def write_document(path: Path, document: dict) -> None:
 # ---------------------------------------------------------------- measure / report
 
 
-def measure(provider: str, base_url: str, path: Path, environ, out) -> int:
+def load_matching_document(path: Path, provider: str) -> dict:
     profile = PROFILES[provider]
-    # 既存の記録を先に確かめる（壊れていれば、要求を送らずに失敗する）
     document = load_document(path, missing_ok=True)
     for run in document["runs"]:
         if run["provider"] == provider and (
@@ -420,6 +430,31 @@ def measure(provider: str, base_url: str, path: Path, environ, out) -> int:
                 f"（記録: {(run['model'], run['prefix'], run['dim'])!r}、今回: "
                 f"{(profile.model, profile.prefix, profile.dim)!r}）。別のファイルに記録してください"
             )
+    return document
+
+
+def append_run(path: Path, provider: str, run: dict) -> int:
+    # 置き換わる JSON ではなく、親ディレクトリの inode をロックする。
+    # 測定自体は並行でき、同じディレクトリの保存だけを短時間直列化する。
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            fcntl.flock(directory, fcntl.LOCK_EX)
+            document = load_matching_document(path, provider)
+            document["runs"].append(run)
+            write_document(path, document)
+            return sum(1 for entry in document["runs"] if entry["provider"] == provider)
+        finally:
+            os.close(directory)
+    except OSError as error:
+        raise MeasureError(f"{path} に書けません: {error}") from None
+
+
+def measure(provider: str, base_url: str, path: Path, environ, out) -> int:
+    profile = PROFILES[provider]
+    # 既存の記録を先に確かめる（壊れていれば、要求を送らずに失敗する）。
+    load_matching_document(path, provider)
     api_key = None
     if provider == "openai":
         api_key = select_api_key(environ)
@@ -445,7 +480,9 @@ def measure(provider: str, base_url: str, path: Path, environ, out) -> int:
             raise MeasureError(
                 f"{number} 回目の Embedding に失敗しました: {error}。記録は書いていません"
             ) from None
-    document["runs"].append(
+    runs = append_run(
+        path,
+        provider,
         {
             "provider": provider,
             "model": profile.model,
@@ -454,13 +491,8 @@ def measure(provider: str, base_url: str, path: Path, environ, out) -> int:
             "base_url": base_url,
             "measured_at": measured_at,
             "vectors": vectors,
-        }
+        },
     )
-    try:
-        write_document(path, document)
-    except OSError as error:
-        raise MeasureError(f"{path} に書けません: {error}") from None
-    runs = sum(1 for run in document["runs"] if run["provider"] == provider)
     print(
         f"記録しました: provider {provider}・model {profile.model}・{VECTORS_PER_RUN} 本"
         f"（この provider の {runs} 回目の実行）→ {path}",
@@ -514,7 +546,11 @@ def report(path: Path, out) -> int:
         mine = [run for run in runs if run["provider"] == provider]
         if not mine:
             continue
-        vectors = [vector for run in mine for vector in run["vectors"]]
+        vectors = [
+            fingerprint_f32(vector, "記録内のベクトル")
+            for run in mine
+            for vector in run["vectors"]
+        ]
         smallest, mean, pairs = similarity_stats(vectors)
         first = mine[0]
         print(f"provider: {provider}", file=out)
@@ -557,7 +593,7 @@ def parse_args(argv):
     measure_parser.add_argument(
         "--base-url",
         help="接続先（既定: local は http://127.0.0.1:8080、openai は https://api.openai.com。"
-        "local は loopback の http だけ、openai は https か loopback の http だけ）",
+        "local は loopback の http だけ、openai は https://api.openai.com だけ）",
     )
     measure_parser.add_argument("json", type=Path, help="記録を追記する JSON ファイル")
     report_parser = sub.add_parser(

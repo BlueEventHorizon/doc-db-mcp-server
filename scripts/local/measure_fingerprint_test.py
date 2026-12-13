@@ -2,9 +2,9 @@
 """指紋の揺れの測定 `measure_fingerprint.py` の回帰テスト（APP-004 EMB-406・TBD-403・SEC-403、DES-004 §6.9）。
 
 外部（OpenAI・Hugging Face）へは接続しない。127.0.0.1 の空いた port に `/v1/embeddings` の stub を
-スレッドで立て、script は子のプロセスとして、環境変数を明示して（利用者の API キー・プロキシに依らず）
-起動する。stub は受けた要求（パス・本文・Authorization）を記録し、決まったベクトルに要求ごとに
-小さな揺れを加えて返す。
+スレッドで立てる。local の CLI は環境を分離して子プロセスで実行し、openai の通信は
+テスト内で stub への通信に差し替える。stub は受けた要求（パス・本文・Authorization）
+を記録し、決まったベクトルに要求ごとに小さな揺れを加えて返す。
 """
 
 import ast
@@ -18,8 +18,11 @@ import sys
 import tempfile
 import threading
 import unittest
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 SCRIPT = HERE / "measure_fingerprint.py"
@@ -177,6 +180,36 @@ class MeasureFingerprintTest(unittest.TestCase):
         return completed.returncode, completed.stdout, completed.stderr
 
     def measure(self, provider: str, env=None, base_url=None):
+        if provider == "openai" and base_url is None:
+            opener = urllib.request.build_opener(
+                urllib.request.ProxyHandler({}), mf._NoRedirect()
+            )
+
+            def open_stub(request, timeout):
+                self.assertEqual(
+                    request.full_url, "https://api.openai.com/v1/embeddings"
+                )
+                return opener.open(
+                    urllib.request.Request(
+                        f"{self.stub.url}/v1/embeddings",
+                        data=request.data,
+                        headers=dict(request.header_items()),
+                        method=request.get_method(),
+                    ),
+                    timeout=timeout,
+                )
+
+            out, err = io.StringIO(), io.StringIO()
+            with mock.patch.object(
+                mf, "build_opener", return_value=mock.Mock(open=open_stub)
+            ):
+                code = mf.main(
+                    ["measure", "--provider", provider, str(self.json)],
+                    environ=env or {},
+                    out=out,
+                    err=err,
+                )
+            return code, out.getvalue(), err.getvalue()
         return self.run_cli(
             "measure",
             "--provider",
@@ -289,7 +322,7 @@ class MeasureFingerprintTest(unittest.TestCase):
         code, out, err = self.measure("openai", {"OPENAI_API_DOCDB_KEY": FAKE_KEY})
         self.assertEqual(code, 1)
         self.assertIn("HTTP 401", err)
-        self.assertIn(self.stub.url, err)
+        self.assertIn("https://api.openai.com/v1/embeddings", err)
         self.assertFalse(self.json.exists(), "失敗したら記録を書かない")
         self.assertEqual(len(self.stub.requests), 1)
         self.assert_no_key(out, err)
@@ -384,7 +417,50 @@ class MeasureFingerprintTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("記録がありません", err)
 
-    # local の接続先は loopback の http だけ。openai は https か loopback の http だけ
+    def test_invalid_provider_type_is_reported_without_changing_records(self):
+        self.json.parent.mkdir(parents=True)
+        for value in ([], {}):
+            with self.subTest(value=value):
+                document = mf.new_document()
+                document["runs"] = [{"provider": value}]
+                self.json.write_text(json.dumps(document), encoding="utf-8")
+                before = self.json.read_bytes()
+                for code, _, err in (
+                    self.run_cli("report", str(self.json)),
+                    self.measure("local"),
+                ):
+                    self.assertEqual(code, mf.EXIT_FAIL)
+                    self.assertIn("1 番目の記録 の provider", err)
+                    self.assertNotIn("Traceback", err)
+                self.assertEqual(self.json.read_bytes(), before)
+        self.assertEqual(self.stub.requests, [])
+
+    def test_overlapping_measurements_both_append_a_run(self):
+        begin = threading.Barrier(2)
+        calls = threading.local()
+        profile = mf.PROFILES["local"]
+        response = json.dumps(
+            {"data": [{"index": 0, "embedding": [1.0] + [0.0] * (profile.dim - 1)}]}
+        ).encode()
+
+        def fake_post(*args):
+            if not getattr(calls, "started", False):
+                begin.wait(timeout=5)
+                calls.started = True
+            return response
+
+        def run():
+            return mf.measure("local", self.stub.url, self.json, {}, io.StringIO())
+
+        with (
+            mock.patch.object(mf, "post_embedding", side_effect=fake_post),
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            futures = [pool.submit(run) for _ in range(2)]
+            self.assertEqual([f.result(timeout=10) for f in futures], [0, 0])
+        self.assertEqual(len(self.document()["runs"]), 2)
+
+    # local は loopback の HTTP、OpenAI は公式の HTTPS origin に限定する。
     def test_base_url_is_restricted(self):
         for provider, url in (
             ("local", "http://192.0.2.1:8080"),
@@ -394,10 +470,16 @@ class MeasureFingerprintTest(unittest.TestCase):
             ("openai", "http://example.com"),
             ("openai", "http://192.0.2.1:8080"),
             ("openai", "ftp://127.0.0.1"),
+            ("openai", self.stub.url),
+            ("openai", "https://example.com/"),
+            ("openai", "https://api.openai.com:444/"),
         ):
-            code, _, err = self.measure(provider, {}, base_url=url)
+            code, _, err = self.measure(
+                provider, {"OPENAI_API_DOCDB_KEY": FAKE_KEY}, base_url=url
+            )
             self.assertEqual(code, 2, (provider, url))
-            self.assertIn("loopback", err)
+            self.assertIn("loopback" if provider == "local" else "api.openai.com", err)
+            self.assert_no_key(err)
         self.assertEqual(self.stub.requests, [])
         self.assertFalse(self.json.exists())
         # 既定の接続先と、受け付ける形
@@ -412,8 +494,8 @@ class MeasureFingerprintTest(unittest.TestCase):
         for provider, url in (
             ("local", "http://localhost:8080"),
             ("local", "http://[::1]:8080"),
-            ("openai", "https://example.com/"),
-            ("openai", "http://127.0.0.1:1"),
+            ("openai", "https://api.openai.com/"),
+            ("openai", "https://api.openai.com:443/"),
         ):
             self.assertEqual(
                 mf.parse_args(
@@ -473,6 +555,18 @@ class MeasureFingerprintTest(unittest.TestCase):
 
 
 class SimilarityTest(unittest.TestCase):
+    def test_embedding_is_rounded_to_runtime_precision(self):
+        body = lambda value: json.dumps(
+            {"data": [{"index": 0, "embedding": [value]}]}
+        ).encode()
+        self.assertEqual(mf.parse_embedding(body(1.0 + 2.0**-25), 1), [1.0])
+        for value, reason in ((1e39, "有限範囲外"), (1e-50, "大きさが 0")):
+            with (
+                self.subTest(value=value),
+                self.assertRaisesRegex(mf.MeasureError, reason),
+            ):
+                mf.parse_embedding(body(value), 1)
+
     def test_similarity_stats_matches_independent_calculation(self):
         vectors = [[1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.5, 0.2, 0.9]]
         smallest, mean, pairs = mf.similarity_stats(vectors)

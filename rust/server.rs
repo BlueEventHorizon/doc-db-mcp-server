@@ -766,9 +766,11 @@ impl Server {
             .iter()
             .map(Document::file_id_or_path)
             .collect::<HashSet<_>>();
+        let mut all_documents_succeeded = true;
         for doc in input.documents {
             self.upsert_into(&input.key, &input.series, doc, &mut result)
                 .await;
+            all_documents_succeeded &= result.errors.is_empty();
             self.update_job(id, |job| {
                 job.processed = result.processed;
                 job.skipped = result.skipped;
@@ -788,7 +790,15 @@ impl Server {
         let marked = self
             .0
             .store
-            .run(move |db| store::sync_file_ids(db, &input.key, &input.series, &desired))
+            .run(move |db| {
+                store::sync_file_ids(
+                    db,
+                    &input.key,
+                    &input.series,
+                    &desired,
+                    all_documents_succeeded,
+                )
+            })
             .await?;
         self.update_job(id, |job| job.deleted_paths_marked = marked)
     }
@@ -894,7 +904,7 @@ impl Server {
             let synced = self
                 .0
                 .store
-                .read(move |db| store::last_updated_at(db, &key))
+                .read(move |db| store::last_synced_at(db, &key))
                 .await;
             let synced = match synced {
                 Ok(Some(time)) => time,

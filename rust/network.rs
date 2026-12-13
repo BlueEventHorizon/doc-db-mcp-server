@@ -738,7 +738,7 @@ impl Inference {
                     Purpose::Document,
                     batch,
                     self.embedder.endpoint().timeout,
-                    3,
+                    false,
                 )
                 .await
             {
@@ -762,7 +762,12 @@ impl Inference {
     /// 検索の文の Embedding。
     pub async fn embed_query(&self, text: &str) -> Result<Vec<f32>> {
         let vectors = self
-            .embed_as(Purpose::Query, &[text], self.embedder.endpoint().timeout, 3)
+            .embed_as(
+                Purpose::Query,
+                &[text],
+                self.embedder.endpoint().timeout,
+                false,
+            )
             .await?;
         vectors
             .into_iter()
@@ -773,7 +778,7 @@ impl Inference {
     /// 動作テスト（PRV-03）。決まった文を文書として Embedding し、指紋として返す。
     pub async fn probe(&self, timeout: Duration) -> Result<Vec<f32>> {
         let vectors = self
-            .embed_as(Purpose::Document, &[PROBE_TEXT], timeout, 3)
+            .embed_as(Purpose::Document, &[PROBE_TEXT], timeout, true)
             .await?;
         vectors
             .into_iter()
@@ -786,18 +791,23 @@ impl Inference {
         purpose: Purpose,
         texts: &[&str],
         timeout: Duration,
-        attempts: u32,
+        fingerprint_probe: bool,
     ) -> Result<Vec<Vec<f32>>> {
         let prefix = self.embedder.prefix(purpose);
         let input: Vec<String> = texts.iter().map(|text| format!("{prefix}{text}")).collect();
         let payload =
             json!({"model": self.embedder.model(), "input": input, "encoding_format": "float"});
         let mut last_error = None;
-        for attempt in 0..attempts {
+        for attempt in 0..3 {
             if attempt > 0 {
                 tokio::time::sleep(Duration::from_secs(1 << (attempt - 1))).await;
             }
             match self.embed_once(&payload, texts.len(), timeout).await {
+                Ok(vectors) if fingerprint_probe && vectors[0].iter().all(|v| *v == 0.0) => {
+                    last_error = Some(anyhow::anyhow!(
+                        "動作テストの Embedding がゼロベクトルのため指紋として照合できません"
+                    ));
+                }
                 Ok(vectors) => return Ok(vectors),
                 Err(error) => last_error = Some(error),
             }

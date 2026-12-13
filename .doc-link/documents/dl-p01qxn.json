@@ -1,27 +1,26 @@
 {
-  "applied_hash": "75b010f7017eb5e380d82af8cd0063fc7857c4e37a6986ce1dbc657a0885f2c8",
-  "content_hash": "",
+  "applied_hash": "07d4a6effc57e14771ec30c2bb091e83da89277f2ed9c736b707fd9004836209",
+  "content_hash": "07d4a6effc57e14771ec30c2bb091e83da89277f2ed9c736b707fd9004836209",
   "doc_link_id": "dl-p01qxn",
-  "keywords": [],
+  "keywords": [
+    "ローカル推論",
+    "Embedding",
+    "Rerank",
+    "provider.select",
+    "model_identity",
+    "モデルの指紋",
+    "cross-encoder",
+    "LoopbackDns",
+    "provision_models.py",
+    "run_eval.py"
+  ],
   "last_check": {
     "result": "success"
   },
   "path": "docs/specs/local-embedding/design/DES-004_local_inference_design.md",
-  "purpose": "",
+  "purpose": "APP-004 を満たすため、doc-db が起動時に OpenAI またはローカル推論を選び、共通の推論窓口から Embedding と Rerank を利用するための実装・配布・評価を設計する。",
   "references": [],
   "sections": [
-    {
-      "content_hash": "009207997940d4cca0a915ee272caa53c4937c42dcfd7de4da7129755a9e73c1",
-      "heading": "DES-004 ローカル推論（Embedding / Rerank）設計書",
-      "position": 0,
-      "section_id": "dl-0fz34e"
-    },
-    {
-      "content_hash": "03bacb84602702e5a470c7b6d6159612f86594ed5280e194adb71e2f2bcf0840",
-      "heading": "5.2 モジュール表",
-      "position": 13,
-      "section_id": "dl-wpk3n9"
-    },
     {
       "content_hash": "0636c9881ab64df7bc13da50a5144dd1ef1fdfc592220b36683598de839d12bd",
       "heading": "4.5 S7 動作環境の確認",
@@ -45,6 +44,12 @@
       "heading": "6.7 起動の順序（INS-402）",
       "position": 21,
       "section_id": "dl-1tryem"
+    },
+    {
+      "content_hash": "1b498687975955f604e029a7e4a9e6f8a0ed637e426629fc175930fa5a1dcf25",
+      "heading": "5.2 モジュール表",
+      "position": 13,
+      "section_id": "dl-wpk3n9"
     },
     {
       "content_hash": "1f8b0111ed4daadadc363dd71a0d83b8b48c0b7444773e11ad1396d983448728",
@@ -77,10 +82,22 @@
       "section_id": "dl-nznq1b"
     },
     {
+      "content_hash": "3452ded2c965d5b4a3c0ec5f34d9ea13c9d87886969bb9559a0ce42c74e9fad3",
+      "heading": "6. 詳細設計",
+      "position": 14,
+      "section_id": "dl-2p0r12"
+    },
+    {
       "content_hash": "387fce436e74a1639dba6e44fb61331e9bc8f50b2d6608ba81c5ae8fbabf1e6a",
       "heading": "4.1 S1 起動",
       "position": 5,
       "section_id": "dl-5n1vsb"
+    },
+    {
+      "content_hash": "3b8a583069668c00f02f431ecedcd2fa19674bfe1a79cde80bf5796a32b64c0f",
+      "heading": "DES-004 ローカル推論（Embedding / Rerank）設計書",
+      "position": 0,
+      "section_id": "dl-0fz34e"
     },
     {
       "content_hash": "605b893724b2a9cc74ab2954c39de20086efce7e94129dae7ca689d76fb132c8",
@@ -107,12 +124,6 @@
       "section_id": "dl-5shq0k"
     },
     {
-      "content_hash": "7f1f98e361ab39f67c5d9f047f5a18be2ab2e1e67c23429a8ab3a53e13551d9d",
-      "heading": "5. 契約",
-      "position": 11,
-      "section_id": "dl-zdm4ke"
-    },
-    {
       "content_hash": "880af81a943205917a5a681518611b921da52aa4f444f4e3bb5edd70c66baff4",
       "heading": "4.2 S2・S3・S4 登録と検索",
       "position": 6,
@@ -131,6 +142,12 @@
       "section_id": "dl-aq1r3s"
     },
     {
+      "content_hash": "b6c30cdd48769f498c7d233d52a0eed518e8c5eaac30ae703bddbb84530f395c",
+      "heading": "5. 契約",
+      "position": 11,
+      "section_id": "dl-zdm4ke"
+    },
+    {
       "content_hash": "bb3caadb4f02b3ea7a9eb0fb165e6c1b8b947ab1f43f5ad4799822e31cb65036",
       "heading": "6.9 配布（INS-401・INS-403・ENV-401・PRP）",
       "position": 23,
@@ -143,13 +160,7 @@
       "section_id": "dl-qttj43"
     },
     {
-      "content_hash": "dbfebe55b1c2be6c83656171d4b3fa744a9febfc095b5d254a6b56ef8588f300",
-      "heading": "6. 詳細設計",
-      "position": 14,
-      "section_id": "dl-2p0r12"
-    },
-    {
-      "content_hash": "e8feb58bed3cb5979f20a00ce7fe0cef33be5c85ee7ab638be0df610a2b83cf0",
+      "content_hash": "d81f3ec8db7d46f43c032daf796a644aa2b7a077e3944436eda5b20713fe1320",
       "heading": "6.6 検索の結果（PRV-07・CMP-401）",
       "position": 20,
       "section_id": "dl-fj6431"
@@ -173,7 +184,22 @@
       "section_id": "dl-daddwg"
     }
   ],
-  "summary": [],
-  "tasks": [],
+  "summary": [
+    "provider.select の openai・local・auto による起動時の選択、Embedding の動作テスト、auto での切り替えと起動中止の条件を定める。",
+    "provider ごとに SQLite DB を分離し、model_identity に記録したモデル情報と動作テストの指紋を待受前に照合する。指紋のコサイン類似度の閾値は 0.999。",
+    "Inference を登録と検索の共通窓口とし、ローカル Embedding の文書・検索別の接頭辞とバッチ処理を定める。",
+    "LLM と cross-encoder の Rerank、OpenAI 側で失敗した場合の条件付きローカル予備、予備も使えない場合の候補順維持を定める。",
+    "ローカル推論の接続先を loopback に限り、接続時にも名前解決結果を検査する。環境変数のプロキシとリダイレクトを使わない。",
+    "検索結果に provider を追加し、auto で OpenAI の動作テストに失敗して切り替えた場合に KEY の最終同期時刻を含む警告を返す。",
+    "固定 revision のモデルファイルの取得とハッシュ照合、macOS・Apple Silicon での動作環境確認、Homebrew Formula のテストを設計する。",
+    "固定コミットのコーパスと一時環境を使い、指定した provider の検索品質を再現率と返却チャンク数で評価する。"
+  ],
+  "tasks": [
+    "起動時の provider 選択、設定スキーマ、CLI の処理順を実装・検証する。",
+    "provider 別 DB、モデル識別子、指紋照合を実装・検証する。",
+    "Embedding と Rerank を登録・検索に組み込み、縮退・警告・接続制約を検証する。",
+    "モデル準備、動作環境の測定、Homebrew 配布テストを実装・確認する。",
+    "固定コーパスを用いた provider 別の品質評価を実行・見直しする。"
+  ],
   "title": "DES-004 ローカル推論（Embedding / Rerank）設計書"
 }
