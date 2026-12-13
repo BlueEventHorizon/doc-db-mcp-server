@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## プロジェクト概要
 
-Markdown ドキュメントの **ハイブリッド検索 MCP サーバー**（Rust / SQLite / OpenAI Embedding + BM25 + 全文 GREP + LLM Rerank）。
+Markdown ドキュメントの **ハイブリッド検索 MCP サーバー**（Rust / SQLite / Embedding + BM25 + 全文 GREP + Rerank）。推論には OpenAI またはローカル TEI を使う。
 Streamable HTTP transport で MCP 2025-03 プロトコルを話す。単一バイナリで配布し、
 Homebrew 自家 tap (`blueeventhorizon/doc-db`) からインストールする。
 
@@ -49,7 +49,7 @@ LLM Rerank は **ranking 最適化オプション**であり、recall を広げ�
 rust/main.rs      CLI、MCP 待受、定期回収ワーカー
 rust/server.rs    MCP ツールハンドラ（11 種）、KEY 単位の排他制御、同期ジョブ
 rust/search.rs    3 signal 検索パイプライン（emb / lex / grep / rerank）
-rust/network.rs   OpenAI API、URL 取得、ローカルファイル読み取り
+rust/network.rs   OpenAI / ローカル TEI、URL 取得、ローカルファイル読み取り
 rust/chunker.rs   Markdown → 見出し境界チャンク分割
 rust/store.rs     SQLite、WAL、差分登録・削除予約のトランザクション
 rust/config.rs    YAML 設定ローダー（~/.doc-db/doc-db.yaml）
@@ -69,7 +69,7 @@ rust/config.rs    YAML 設定ローダー（~/.doc-db/doc-db.yaml）
 **同一 `key + path` で内容が SHA-256 一致するファイルは Embedding を再計算しない。**
 既存 record の `series_keys` に新 series を追記して skip 扱いする。
 
-このため branch を切り替えて再 upsert しても、内容不変ならば API 課金ゼロ。
+このため同じ provider の DB で branch を切り替えて再 upsert しても、内容不変ならば Embedding を再実行しない。OpenAI を使う場合は API 課金も発生しない。
 テストで常時検証されている:
 
 - `internal/store/store_test.go::TestAppendAndCleanSeries_DIF02` — Store 層の series 追記 + 空 record 物理削除
@@ -94,7 +94,8 @@ rust/config.rs    YAML 設定ローダー（~/.doc-db/doc-db.yaml）
 ## 設定と起動
 
 - **設定ファイル**: `~/.doc-db/doc-db.yaml`（固定パス、fail-fast、未知キー禁止 = CFG-01 / CFG-03）
-- **API キー**: `OPENAI_API_DOCDB_KEY` 環境変数（YAML には書かない）
+- **推論**: `provider.select: openai | local | auto`（既定 `auto`）。起動時に決定し、`openai` では OpenAI API、`local` では別プロセスのローカル TEI を使う。DB は provider ごとに分ける
+- **API キー**: OpenAI を使う場合だけ `OPENAI_API_DOCDB_KEY`（未設定なら `OPENAI_API_KEY`）環境変数で渡す。YAML には書かない
 - **サンプル**: `doc-db.yaml.example`（同梱、Formula が `share/doc-db/` にインストール）
 - **db_path**: `~/` プレフィックスは v0.1.10+ で `$HOME` に展開される
 

@@ -52,7 +52,8 @@ stderr に `brew upgrade doc-db` の案内が出る):
        mkdir -p ~/.doc-db
        cp /opt/homebrew/opt/doc-db/share/doc-db/doc-db.yaml.example ~/.doc-db/doc-db.yaml
 
-  3. API キー export:
+  3. doc-db.yaml の provider.select を選ぶ (openai / local / auto)。
+     local では先にローカル TEI を起動する。OpenAI を使う場合のみ、環境変数でキーを渡す:
        export OPENAI_API_DOCDB_KEY=sk-...
 
   4. サーバ起動 (別ターミナル or launchd):
@@ -92,7 +93,7 @@ python3 .claude/skills/build-doc-db/scripts/docdb_client.py sync-status --job-id
   `sync-status` を呼べば確認でき、再実行しても DIF-02 により冪等に収束する
 
 **注**: doc-db は SHA-256 ハッシュで変更を検出し、同一内容の再 embedding をスキップする
-(DIF-02)。manifest 全体を毎回送っても課金は「変更されたファイル分の embedding」のみ。
+(DIF-02)。manifest 全体を毎回送っても Embedding は未登録・変更分だけを処理する。
 
 ### Step 4: 完了レポート
 
