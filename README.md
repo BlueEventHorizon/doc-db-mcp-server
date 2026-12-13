@@ -145,10 +145,30 @@ flowchart LR
 brew tap blueeventhorizon/doc-db https://github.com/BlueEventHorizon/doc-db-mcp-server
 brew install blueeventhorizon/doc-db/doc-db
 doc-db --version
-brew test blueeventhorizon/doc-db/doc-db
 ```
 
-`brew test` はバイナリのバージョンと同梱の設定ファイルを検証します。Rust 版では、一時データベースを使った MCP 初期化も確認します。
+#### ローカル推論で初回起動する（Apple Silicon Mac）
+
+`brew install` で入るのは doc-db、設定例、モデル取得スクリプトです。TEI 本体とモデルは別途、初回だけ準備します。TEI を手で起動する必要はありません。Python 3 が利用できない場合は `brew install python` で用意してください。
+
+```bash
+# 1. 設定例を配置する（既存の設定は上書きしない）
+mkdir -p ~/.doc-db
+cp -n "$(brew --prefix doc-db)/share/doc-db/doc-db.yaml.example" ~/.doc-db/doc-db.yaml
+
+# 2. TEI 本体をインストールし、ローカル推論に切り替える
+brew install text-embeddings-inference
+doc-db provider set local
+
+# 3. モデルの取得・照合が成功したら起動する
+python3 "$(brew --prefix doc-db)/share/doc-db/provision_models.py" download && doc-db
+```
+
+取得中は進捗が表示されます。モデルの既定の保存先は `~/.doc-db/models/` です。doc-db が Embedding と Rerank の両方を起動し、準備ができると `http://localhost:58080/mcp` で接続を受け付けます。2回目以降は `doc-db` を起動するだけです。既存の LaunchAgent で動かす場合は `doc-db` の代わりに [再起動手順](#macos-での自動起動任意) を使います。
+
+**OpenAI を使う場合**は、上記の設定配置だけを行い、TEI のインストールとモデル取得はスキップします。`doc-db provider set openai` で切り替え、[API キーを環境変数で設定](#2-推論方式の選択)してから `doc-db` を起動します。
+
+インストールを検証したい場合は `brew test blueeventhorizon/doc-db/doc-db` で、バージョン、設定例、一時データベースでの MCP 初期化を確認できます。
 
 #### アップデート（Homebrew）
 
@@ -197,7 +217,7 @@ server:
 provider:
   select: auto # openai | local | auto
 local:
-  base_url: "http://127.0.0.1:8080"
+  manage_tei: true
   # db_path を省略すると、server.db_path の拡張子の前に .local を入れたパスを使う
 embedding:
   model: "text-embedding-3-large" # 変更時は DB 再構築が必要
@@ -242,7 +262,7 @@ YAML を直接編集せずに、`doc-db provider get` で設定値を確認し�
 
 検証した構成は **macOS・Apple Silicon（Metal）、Text Embeddings Inference（TEI）1.10.0** です。必要メモリは **32GB** としていますが、実測は **64GB の Mac のみ**で、それより少ない Mac での動作は未検証です。64GB 機の起動途中には Embedding 側が一時的に 53〜56GB を確保しました。
 
-[TEI](https://github.com/huggingface/text-embeddings-inference/tree/v1.10.0) の `text-embeddings-router` を用意し、Python 3 で固定 revision のモデルを取得します。取得時は Hugging Face に接続します。
+[TEI](https://github.com/huggingface/text-embeddings-inference/tree/v1.10.0) の `text-embeddings-router` を `brew install text-embeddings-inference` で用意し、Python 3 で固定 revision のモデルを取得します。取得時は Hugging Face に接続します。
 
 ```bash
 python3 "$(brew --prefix doc-db)/share/doc-db/provision_models.py" download
