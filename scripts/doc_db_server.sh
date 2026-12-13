@@ -20,8 +20,8 @@
 #   DOCDB_LAUNCH_DIR    plist を探すディレクトリ（既定: ~/Library/LaunchAgents）
 #   DOCDB_BIN           インストール済みの doc-db（既定: /opt/homebrew/bin/doc-db）
 #
-# plist には API キーが含まれるため、この script は plist の Label と ProgramArguments[0] の 2 つのキーだけを
-# plutil で取り出す（EnvironmentVariables など、他のキーは読まない）。
+# plist から取り出すのは Label、ProgramArguments[0]、StandardOutPath だけ
+# （API キーを含む EnvironmentVariables などは読まない）。
 # LaunchAgent が管理していない doc-db プロセスは、表示するだけで止めない（止める場合は kill <PID>）。
 
 set -Eeuo pipefail
@@ -38,6 +38,11 @@ AMBIGUOUS=0
 CANDIDATES=""  # 検出した plist のパス（改行区切り。bash 3.2 でも動くよう、配列は使わない）
 DOMAIN="gui/$(id -u)"
 DRY_RUN=0
+STARTUP_LOG=""
+STARTUP_LOG_INODE=""
+STARTUP_LOG_OFFSET=0
+STARTUP_LOG_SIZE=0
+STARTUP_LOG_SEEN=0
 
 usage() {
 	sed -n '2,/^[^#]/{/^#/p;}' "$0" | sed 's/^# \{0,1\}//'
@@ -223,18 +228,61 @@ check_models_dir() {
 	return 1
 }
 
+# 起動操作前の標準出力ログの末尾を記録する。
+begin_startup_progress() {
+	[[ $DRY_RUN -eq 0 ]] || return 0
+	STARTUP_LOG="$(plist_key "$PLIST" StandardOutPath)"
+	STARTUP_LOG_INODE=""
+	STARTUP_LOG_OFFSET=0
+	STARTUP_LOG_SIZE=0
+	STARTUP_LOG_SEEN=0
+	if [[ -f $STARTUP_LOG ]]; then
+		read -r STARTUP_LOG_INODE STARTUP_LOG_OFFSET < <(stat -f '%i %z' "$STARTUP_LOG" 2>/dev/null) || true
+		STARTUP_LOG_SIZE=$STARTUP_LOG_OFFSET
+	fi
+}
+
+# 操作後に書かれた doc-db の起動通知だけを表示する。古い版やログ設定が無い場合は時間表示だけにする。
+show_startup_progress() {
+	local inode size phase
+	[[ -f $STARTUP_LOG ]] || return 0
+	read -r inode size < <(stat -f '%i %z' "$STARTUP_LOG" 2>/dev/null) || return 0
+	if [[ $inode != "$STARTUP_LOG_INODE" || $size -lt $STARTUP_LOG_SIZE ]]; then
+		STARTUP_LOG_INODE=$inode
+		STARTUP_LOG_OFFSET=0
+		STARTUP_LOG_SEEN=0
+	elif [[ $size -eq $STARTUP_LOG_SIZE ]]; then
+		return 0
+	fi
+	STARTUP_LOG_SIZE=$size
+	while IFS= read -r phase; do
+		printf '起動進捗: %s\n' "$phase"
+		STARTUP_LOG_SEEN=$((STARTUP_LOG_SEEN + 1))
+	done < <(tail -c "+$((STARTUP_LOG_OFFSET + 1))" "$STARTUP_LOG" 2>/dev/null |
+		awk -v seen="$STARTUP_LOG_SEEN" 'BEGIN { prefix = "doc-db[startup] " } index($0, prefix) == 1 && ++n > seen { print substr($0, length(prefix) + 1) }')
+}
+
 # ポートの待受を待つ。old_pid を渡すと、それとは別のプロセスが待受するまで待つ（再起動の確認）。
 wait_listening() {
-	local port="$1" old_pid="${2:-}" pid limit deadline
+	local port="$1" old_pid="${2:-}" pid limit started deadline next_update now
+	local update_interval=5
 	[[ $DRY_RUN -eq 1 ]] && return 0
 	limit="$(listen_timeout_seconds)"
 	echo "待受の開始を待っています（ポート ${port}、最長 ${limit} 秒。起動時の動作テストに時間がかかることがあります）"
-	deadline=$((SECONDS + limit))
+	started=$SECONDS
+	deadline=$((started + limit))
+	next_update=$((started + update_interval))
 	while [[ $SECONDS -lt $deadline ]]; do
 		pid="$(pid_on_port "$port")"
+		show_startup_progress
 		if [[ -n $pid && $pid != "$old_pid" ]]; then
 			echo "OK: ポート $port で待受中です（PID ${pid}）"
 			return 0
+		fi
+		now=$SECONDS
+		if [[ $now -ge $next_update && $now -lt $deadline ]]; then
+			echo "待受確認中: $((now - started)) 秒経過（ポート ${port} はまだ待受していません）"
+			next_update=$((now + update_interval))
 		fi
 		sleep 0.2
 	done
@@ -268,6 +316,7 @@ cmd_start() {
 		return 0
 	fi
 	check_models_dir || exit 1
+	begin_startup_progress
 	run launchctl bootstrap "$DOMAIN" "$PLIST"
 	wait_listening "$(configured_port)"
 }
@@ -278,6 +327,7 @@ cmd_restart() {
 	local port old_pid
 	port="$(configured_port)"
 	old_pid="$(pid_on_port "$port")"
+	begin_startup_progress
 	if registered; then
 		# kickstart -k: 動いているプロセスを止めて、すぐ起動し直す（plist は読み直されない）。
 		run launchctl kickstart -k "$DOMAIN/$LABEL"

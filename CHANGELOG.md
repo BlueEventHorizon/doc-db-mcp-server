@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- 起動時に Embedding・Rerank の応答、推論の動作テスト、DB 照合、MCP 待受などの段階を表示します。LaunchAgent の待受確認中も、経過時間と、標準出力ログに届いた今回の起動段階を表示します。
+
 ## [0.6.1] - 2026-12-13
 
 ### Added

@@ -1073,6 +1073,7 @@ pub(crate) async fn select_with(
             "provider.select が openai ですが、OPENAI_API_DOCDB_KEY も OPENAI_API_KEY もありません。provider.select を local か auto にすると、ローカル推論サーバーで動きます"
         ),
         (config::Select::Openai, Some(key)) => {
+            crate::startup::report("OpenAI の動作テスト中です");
             let inference = Inference::openai(cfg, key, openai_url, "explicit".to_owned())?;
             let fingerprint = inference.probe(probe_timeout).await.context(
                 "OpenAI の動作テストに合格しません。provider.select を local か auto にすると、ローカル推論サーバーで動きます",
@@ -1086,6 +1087,7 @@ pub(crate) async fn select_with(
         (config::Select::Local, _) => select_local(cfg, "explicit".to_owned(), false).await,
         (config::Select::Auto, None) => select_local(cfg, "no_api_key".to_owned(), false).await,
         (config::Select::Auto, Some(key)) => {
+            crate::startup::report("OpenAI の動作テスト中です");
             let inference = Inference::openai(cfg, key, openai_url, "probe_passed".to_owned())?;
             match inference.probe(probe_timeout).await {
                 Ok(fingerprint) => {
@@ -1097,6 +1099,9 @@ pub(crate) async fn select_with(
                 }
                 Err(error) => {
                     tracing::warn!(error = %format!("{error:#}"), "OpenAI の動作テストに合格しないため、local に切り替えます");
+                    crate::startup::report(
+                        "OpenAI の動作テストに失敗しました。ローカル推論に切り替えます",
+                    );
                     // DES-004 §6.3: local も使えないときは、OpenAI の原因も並べて報告する。
                     select_local(cfg, format!("probe_failed: {error:#}"), true)
                         .await
@@ -1141,6 +1146,7 @@ async fn select_local(cfg: &config::Config, reason: String, switched: bool) -> R
     );
     let inference = Inference::local(cfg, reason, switched, managed)?;
     let timeout = Duration::from_secs(cfg.provider.probe_timeout_seconds);
+    crate::startup::report("ローカル推論の動作テスト中です");
     let fingerprint = inference.probe(timeout).await.with_context(|| {
         let remedy = if cfg.local.managed_tei() {
             "doc-db が起動した TEI のログと local.models_dir を確認してください"

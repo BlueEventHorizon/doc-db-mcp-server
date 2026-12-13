@@ -78,6 +78,9 @@ impl ManagedTei {
             rerank_url: format!("http://127.0.0.1:{b}"),
         };
         tracing::info!(embedding = %tei.embedding_url, rerank = %tei.rerank_url, "ローカル TEI の起動を待ちます");
+        crate::startup::report(
+            "Embedding と Rerank を起動しました。モデルの読み込みを待っています",
+        );
         let wait = Duration::from_secs(local.tei_startup_timeout_seconds);
         tokio::time::timeout(wait, tei.ready())
             .await
@@ -93,13 +96,22 @@ impl ManagedTei {
             .build()?;
         let a = format!("{}/health", self.embedding_url);
         let b = format!("{}/health", self.rerank_url);
+        let mut embedding_reported = false;
+        let mut rerank_reported = false;
         loop {
             self.check()?;
             let (embed, rerank) = tokio::join!(client.get(&a).send(), client.get(&b).send());
-            if [embed, rerank]
-                .into_iter()
-                .all(|r| r.is_ok_and(|r| r.status().is_success()))
-            {
+            let embedding_ready = embed.is_ok_and(|r| r.status().is_success());
+            let rerank_ready = rerank.is_ok_and(|r| r.status().is_success());
+            if embedding_ready && !embedding_reported {
+                crate::startup::report("Embedding のモデルが応答しました");
+                embedding_reported = true;
+            }
+            if rerank_ready && !rerank_reported {
+                crate::startup::report("Rerank のモデルが応答しました");
+                rerank_reported = true;
+            }
+            if embedding_ready && rerank_ready {
                 self.check()?;
                 return Ok(());
             }

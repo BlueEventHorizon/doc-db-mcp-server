@@ -407,6 +407,9 @@ impl Server {
             inference,
             fingerprint,
         } = network::select(&config).await?;
+        crate::startup::report(
+            "推論の動作テストが完了しました。DB とモデルの識別子を照合しています",
+        );
         let server = Self::with_inference(config, inference)?;
         let identity = server.0.inference.identity();
         let recorded = server
