@@ -208,6 +208,21 @@ listen_timeout_seconds() {
 	echo $((6 * t + 6 + STARTUP_MARGIN_SECONDS + tei))
 }
 
+# local の自動管理ではモデル保存先が無いと起動できない。再起動で既存プロセスを
+# 止める前に確認する。auto は OpenAI で起動できる可能性があるため対象外。
+check_models_dir() {
+	local config dir
+	[[ $DRY_RUN -eq 0 && -x $BIN ]] || return 0
+	config="$("$BIN" --show-config 2>/dev/null)" || return 0
+	config=$'\n'"$config"$'\n'
+	[[ $config == *$'\n'"provider.select: local"$'\n'* && $config == *$'\n'"local.manage_tei: true"$'\n'* ]] || return 0
+	dir="$(printf '%s\n' "$config" | sed -n 's/^local\.models_dir:[[:space:]]*//p')"
+	[[ -n $dir && ! -d $dir ]] || return 0
+	printf 'エラー: モデルの保存先がありません: %s\n' "$dir" >&2
+	printf '起動時にダウンロードは行いません。先にモデルを取得してください:\n  python3 scripts/local/provision_models.py download %q\n' "$dir" >&2
+	return 1
+}
+
 # ポートの待受を待つ。old_pid を渡すと、それとは別のプロセスが待受するまで待つ（再起動の確認）。
 wait_listening() {
 	local port="$1" old_pid="${2:-}" pid limit deadline
@@ -252,12 +267,14 @@ cmd_start() {
 		echo "起動: $LABEL はすでに登録されています。再起動するなら restart を使ってください"
 		return 0
 	fi
+	check_models_dir || exit 1
 	run launchctl bootstrap "$DOMAIN" "$PLIST"
 	wait_listening "$(configured_port)"
 }
 
 cmd_restart() {
 	need_plist
+	check_models_dir || exit 1
 	local port old_pid
 	port="$(configured_port)"
 	old_pid="$(pid_on_port "$port")"

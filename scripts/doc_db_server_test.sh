@@ -159,6 +159,9 @@ case "${1:-}" in
 esac
 if [[ ${1:-} == --show-config && ${TEST_MANAGED_TEI:-} == 1 ]]; then
 	printf 'provider.select: %s\nlocal.manage_tei: true\nlocal.tei_startup_timeout_seconds: 120\n' "${TEST_PROVIDER:-auto}"
+	if [[ -n ${TEST_MODELS_DIR:-} ]]; then
+		printf 'local.models_dir: %s\n' "$TEST_MODELS_DIR"
+	fi
 fi
 EOF
 chmod +x "$TMP/bin-probe/doc-db"
@@ -172,6 +175,21 @@ check "auto の待ち時間に TEI の準備時間を加える" $?
 limit="$(TEST_MANAGED_TEI=1 TEST_PROVIDER=openai DOCDB_BIN="$TMP/bin-probe/doc-db" bash -c 'source "$1"; listen_timeout_seconds' _ "$SCRIPT")"
 [[ $limit -eq $base_limit ]]
 check "openai 明示時は TEI の準備時間を加えない" $?
+
+# local のモデル保存先が無ければ、起動・再起動とも既存プロセスに触らず即座に失敗を返す。
+for action in start restart; do
+	out="$(TEST_MANAGED_TEI=1 TEST_PROVIDER=local TEST_MODELS_DIR="$TMP/no models" DOCDB_BIN="$TMP/bin-probe/doc-db" \
+		bash -c 'source "$1"; action="$2"; registered() { [[ $action == restart ]]; }; run() { echo "unexpected launchctl"; return 1; }; main "$action"' _ "$SCRIPT" "$action" \
+		2>&1)"
+	rc=$?
+	[[ $rc -eq 1 && $out == *"モデルの保存先がありません"* && $out == *"provision_models.py download"* && $out != *"unexpected launchctl"* && $out != *"待受の開始を待っています"* && $out != *"行目で失敗"* ]]
+	check "$action: local のモデル保存先が無いときは待たずに取得方法を表示する" $?
+done
+for provider in auto openai; do
+	TEST_MANAGED_TEI=1 TEST_PROVIDER="$provider" TEST_MODELS_DIR="$TMP/no models" DOCDB_BIN="$TMP/bin-probe/doc-db" \
+		bash -c 'source "$1"; check_models_dir' _ "$SCRIPT"
+	check "$provider: ローカルのモデル保存先がなくても起動を妨げない" $?
+done
 
 # 15. server-start: 待受の開始が旧の上限（10 秒）より遅れても、待ち続けて成功を報告する。
 #     偽の launchctl（print は未登録、bootstrap は 11 秒後に loopback で待受を始める）を PATH の先頭に置く。実機の launchctl は呼ばない。

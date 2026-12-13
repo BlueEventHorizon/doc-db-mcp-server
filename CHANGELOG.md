@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- ローカルの Embedding・Rerank モデルの取得中に、ファイルごとの受信量と、総量が分かる場合は進捗率を表示します。
+
+### Fixed
+
+- ローカル TEI のモデル保存先が無い場合、`make server-start` / `make server-restart` は待受を待たず、モデルの取得方法を表示します。
+
 ## [0.6.0] - 2026-12-13
 
 ### Breaking

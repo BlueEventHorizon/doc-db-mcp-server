@@ -249,6 +249,8 @@ python3 "$(brew --prefix doc-db)/share/doc-db/provision_models.py" download
 # ソースからビルドした場合: python3 scripts/local/provision_models.py download
 ```
 
+モデルの取得中は、ファイルごとに受信済みのバイト数を表示します。総量が分かる場合は割合も表示し、受信後はハッシュを照合します。
+
 モデルの既定の保存先は `~/.doc-db/models/` です。別の場所を使う場合は `download <保存先>` と `local.models_dir` に同じ場所を指定します。旧手順で `~/.cache/doc-db/models` に取得済みなら、`local.models_dir` でその場所を指定でき、再取得は不要です。
 
 ```bash

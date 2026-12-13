@@ -17,6 +17,7 @@ import unittest
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -45,6 +46,7 @@ class HubStub:
         self.tree_status = {}  # repo -> HTTP status
         self.resolve_status = {}  # (repo, path) -> HTTP status
         self.resolve_override = {}  # (repo, path) -> 期待値と違う中身
+        self.resolve_without_length = set()  # (repo, path): 接続を閉じて受信完了を示す
         self.tree_truncated = set()  # repo: 一覧を Content-Length より短く返して閉じる
         self.resolve_broken = {}  # (repo, path) -> "chunked"（途中で切る）/ "status"（壊れた状態行）
         self.requests = []
@@ -155,6 +157,11 @@ class HubStub:
                     return self.send(handler, 200, self.resolve_override[(repo, name)])
                 if name not in files:
                     return self.send(handler, 404, b"not found")
+                if (repo, name) in self.resolve_without_length:
+                    handler.send_response(200)
+                    handler.end_headers()
+                    handler.wfile.write(files[name])
+                    return None
                 return self.send(handler, 200, files[name])
         self.send(handler, 404, b"not found")
 
@@ -198,6 +205,28 @@ class ProvisionTest(unittest.TestCase):
                 path = self.target(model, name)
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(fake_content(model, name))
+
+    def test_download_progress_reports_received_bytes_with_or_without_length(self):
+        name = "model.safetensors"
+        self.hub.resolve_without_length.add((RR.repo, name))
+        for model in pm.MODELS:
+            self.hub.files[(model.repo, model.revision)][name] = b"x" * 2048
+        # 途中経過を待ち時間なしで検証する。
+        with patch.multiple(pm, CHUNK_BYTES=1024, PROGRESS_INTERVAL_SECONDS=0):
+            code, out, err = self.run_cli("download")
+        self.assertEqual(code, 0, err)
+        for model in pm.MODELS:
+            self.assertIn(f"取得対象を確認中: {model.repo}\n", err)
+            self.assertIn(f"取得: {model.repo}@{model.revision} {name}\n", out)
+        self.assertIn(f"受信中: {name} — 1,024 / 2,048 バイト (50%)\n", err)
+        self.assertIn(f"受信中: {name} — 1,024 バイト\n", err)
+        self.assertIn(f"受信完了・照合中: {name} — 2,048 バイト\n", err)
+        code, _, err = self.run_cli("download")
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("受信", err)  # 照合済みなら再取得しない
+        code, _, err = self.run_cli("verify")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(err, "")
 
     # (a) 一致 → 0
     def test_download_fetches_every_required_file_and_then_verify_passes(self):
