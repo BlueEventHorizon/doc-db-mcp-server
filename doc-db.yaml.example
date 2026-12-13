@@ -19,8 +19,9 @@
 #   - bm25.b（省略時 0.75）
 #   - fetcher.enabled（省略時 false。URL 取得は既定で無効）
 #   - fetcher.allow_private（省略時 false）
-# OpenAI API キーは provider openai を使うときだけ要る（APP-004 PRE-401・SEC-403）。
-# 設定ファイルではなく環境変数 OPENAI_API_DOCDB_KEY（または OPENAI_API_KEY）で渡す。
+# OpenAI の経路だけが API キーを使う（APP-004 PRE-401・SEC-403）。
+# キーは YAML に書かず、OPENAI_API_DOCDB_KEY（または OPENAI_API_KEY）で渡す。
+# local を選ぶ場合は、README の手順で Embedding と Rerank のサーバーを先に起動する。
 
 server:
   port: 58080                      # HTTP ポート（1〜65535）。dynamic range から選定して他 dev server との衝突を回避
@@ -30,6 +31,7 @@ server:
 provider:
   select: auto                     # openai | local | auto（省略時 auto）。auto は起動時に 1 回決める:
                                    #   API キーが無ければ local、あれば OpenAI の動作テストに合格で openai・不合格で local（PRV-02）
+                                   #   稼働中に provider は切り替わらない。既存の OpenAI DB を使う場合は openai を明示できる。
   probe_timeout_seconds: 10        # 動作テストの 1 回の制限時間（秒。省略時 10。PRV-03）
 
 # provider openai の Embedding の値。節ごと、および各項目を省略できる（APP-004 CFG-403）。
@@ -64,6 +66,7 @@ local:
   # db_path: "~/.doc-db/docdb.local.sqlite"
   #                                  provider local の DB。省略時は server.db_path の拡張子の前に .local を入れた場所（PDB-01・PDB-02）。
   #                                  server.db_path と同じパスは指定できない（起動を中止する）
+  #                                  OpenAI のインデックスは流用せず、local の DB に再同期する。
 
 chunker:
   max_chunk_size: 1500             # チャンクあたり最大文字数（CHK-03 確定値）

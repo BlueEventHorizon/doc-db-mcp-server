@@ -3,7 +3,7 @@
 [![License MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Markdown ドキュメントを **Embedding + BM25 + 全文 GREP** の 3 signal で横断検索し、
-必要に応じて **LLM Rerank** で並べ替える汎用 MCP サーバー（Streamable HTTP transport）。
+必要に応じて **Rerank** で並べ替える汎用 MCP サーバー（Streamable HTTP transport）。推論には OpenAI またはローカル TEI を使えます。
 
 AI アシスタント（Claude Code 等）が、プロジェクトの仕様書・設計書・ルールから、作業に必要な文書を**取りこぼさず**見つけられるようにする。単一バイナリで配布し、Homebrew で導入できる（現バージョンは `VERSION` / `CHANGELOG.md` が canonical）。
 
@@ -59,7 +59,7 @@ LLM Rerank は **ranking 最適化のためのオプション**であり、recal
 - **日本語**: 日本語は語の区切りがないので、BM25 は、字種の切れ目（漢字 2 文字以上・カタカナ 3 文字以上の連続）で語に分け、長い連続は 2 文字ずつの語も数える。ひらがな（助詞など）は語にしない。質問は、日本語・英語のどんな文章でもよい。そのものを探したい語句（ひらがなを含む固有の語句など）は、質問の中で `「」` や `` ` `` で囲むと、全文 GREP で探す。
 - **ID・ファイル名・識別子**: 質問の中に、`FNC-001`、`design_token.md`、`max_chunk_size`、`StreamManager` のような語があれば、サーバーが形で見分けて GREP する。多数のチャンクに出る語（一致が `max(top_n × 3, 30)` 件を超える語）は、GREP の対象から外し、BM25 に任せる。形では見分けられない固有名（日本語の固有名詞など）は、呼び出し側が `literals` に追加する。
 - **候補の集め方**: emb と lex は、チャンクの上位 `top_n` 件に加えて、上位 `top_n` 件の文書それぞれの最良のチャンクを候補にする。チャンクを多数持つ文書が上位を占めても、ほかの文書が押し出されない。
-- **失敗したとき**: 質問の Embedding に失敗すると、既定では `EMBEDDING_FAILED` のエラーを返す（呼び出し側が、OpenAI の失敗を見落とさないため）。`lexical_fallback: true` を指定した呼び出し側には、`all` / `rerank` が、BM25 と GREP の結果を返し、`warnings` に知らせる。Rerank に失敗したら、並べ替えずに合算した順序で返し、`warnings` に知らせる。
+- **失敗したとき**: 質問の Embedding に失敗すると、既定では `EMBEDDING_FAILED` のエラーを返す（呼び出し側が、推論プロバイダーの失敗を見落とさないため）。`lexical_fallback: true` を指定した呼び出し側には、`all` / `rerank` が、BM25 と GREP の結果を返し、`warnings` に知らせる。Rerank に失敗したら、並べ替えずに合算した順序で返し、`warnings` に知らせる。
 - **最終判定**: 本サーバーは、取りこぼしのない候補を返すことに責任を持つ。必要な文書かどうかの判定は、呼び出し側の AI が、`origin_signals`・見出し・本文を見て行う。
 
 ## 主な特徴
@@ -89,7 +89,7 @@ flowchart TD
     subgraph "MCP Server (rmcp) — 11 tools"
         Tools["upsert_documents / delete_documents / delete_series<br/>query / list_indexes / trash_index / list_trashed_indexes / restore_index<br/>sync_documents / get_sync_status / schedule_delete_series"]
         Chunker["Chunker<br/>(見出し境界チャンク分割)"]
-        Embedder["Embedder<br/>(OpenAI Embedding API)"]
+        Embedder["Embedder<br/>(OpenAI / ローカル TEI)"]
         SearchPipeline["Search Pipeline<br/>emb + lex + grep 並列"]
         Reranker["Reranker<br/>(LLM Rerank)"]
         Store["Store (SQLite)<br/>WAL / chunks / embeddings"]
@@ -125,15 +125,15 @@ flowchart LR
 
 ### レイヤー構成
 
-| モジュール        | 責務                                              |
-| ----------------- | ------------------------------------------------- |
-| `rust/main.rs`    | CLI、MCP 待受、定期回収ワーカー                   |
-| `rust/server.rs`  | MCP ツール、KEY 単位の排他制御、同期ジョブ        |
-| `rust/search.rs`  | Embedding / BM25 / 全文 GREP / LLM Rerank         |
-| `rust/chunker.rs` | Markdown の見出し境界チャンク分割                 |
-| `rust/network.rs` | OpenAI API、URL 取得、ローカルファイルの読み取り  |
-| `rust/store.rs`   | SQLite、WAL、差分登録と削除予約のトランザクション |
-| `rust/config.rs`  | YAML 設定（`~/.doc-db/doc-db.yaml`）              |
+| モジュール        | 責務                                                        |
+| ----------------- | ----------------------------------------------------------- |
+| `rust/main.rs`    | CLI、MCP 待受、定期回収ワーカー                             |
+| `rust/server.rs`  | MCP ツール、KEY 単位の排他制御、同期ジョブ                  |
+| `rust/search.rs`  | Embedding / BM25 / 全文 GREP / LLM Rerank                   |
+| `rust/chunker.rs` | Markdown の見出し境界チャンク分割                           |
+| `rust/network.rs` | OpenAI / ローカル TEI、URL 取得、ローカルファイルの読み取り |
+| `rust/store.rs`   | SQLite、WAL、差分登録と削除予約のトランザクション           |
+| `rust/config.rs`  | YAML 設定（`~/.doc-db/doc-db.yaml`）                        |
 
 上位レイヤーのみが下位を参照する。循環依存なし。
 
@@ -161,7 +161,7 @@ doc-db --version                               # インストールされた版�
 - `brew upgrade` が入れ替えるのはバイナリだけです。**動いている doc-db は、起動した時点の古い版のままです。** アップデート後に再起動してください。
   - LaunchAgent で自動起動している場合: [macOS での自動起動](#macos-での自動起動任意)の「アップデート後の再起動」を参照。
   - 手動で起動している場合: プロセスを止めて、`doc-db` を起動し直す。
-- `brew upgrade` は `~/.doc-db/` 配下（設定ファイル・SQLite・ログ）を変更しません（Formula が配置するのはバイナリと設定例だけです）。
+- `brew upgrade` は `~/.doc-db/` 配下（設定ファイル・SQLite・ログ）を変更しません。Formula はバイナリ、設定例、モデル準備スクリプトを配置します。
 - 設定項目の追加や DB の再構築が必要な変更は、[CHANGELOG.md](CHANGELOG.md) に書かれます。アップデート前に確認してください。
 
 ### ソースからビルド
@@ -184,16 +184,21 @@ doc-db は **`~/.doc-db/doc-db.yaml`**（固定パス）から起動時に設定
 
 ```bash
 mkdir -p ~/.doc-db
-cp doc-db.yaml.example ~/.doc-db/doc-db.yaml
-# 必要に応じて編集
+cp -n "$(brew --prefix doc-db)/share/doc-db/doc-db.yaml.example" ~/.doc-db/doc-db.yaml
+# ソースからビルドした場合は、このリポジトリの doc-db.yaml.example を使う
 ```
 
-設定例（`doc-db.yaml.example` と同内容）:
+設定例の抜粋（全項目と既定値は [doc-db.yaml.example](doc-db.yaml.example) を参照）:
 
 ```yaml
 server:
   port: 58080
   db_path: "~/.doc-db/docdb.sqlite" # `~/` は $HOME に展開される（v0.1.10+）
+provider:
+  select: auto # openai | local | auto
+local:
+  base_url: "http://127.0.0.1:8080"
+  # db_path を省略すると、server.db_path の拡張子の前に .local を入れたパスを使う
 embedding:
   model: "text-embedding-3-large" # 変更時は DB 再構築が必要
   dim: 3072 # -3-large=3072 / -3-small=1536
@@ -219,17 +224,51 @@ log:
   level: "info" # debug/info/warn/error
 ```
 
-原則として全項目必須・未知キー禁止・値域外で fail-fast（CFG-03）。**例外（省略可）**:
-`log` セクション（省略時は `path: ~/.doc-db/doc-db.log` / `level: info` が適用される。v0.1.12+）、
-`bm25.b`（省略時 0.75）、`fetcher.enabled`（省略時 false。URL 取得は既定で無効）、`fetcher.allow_private`（省略時 false）、`trash` セクション
-（省略時は `retention_days: 3` / `interval_seconds: 3600`）。
+サンプル全体をコピーして編集してください。未知のキー・不正な値・必須項目の欠落があると起動しません。
 
-### 2. API キー設定と起動
+### 2. 推論方式の選択
+
+`provider.select` で推論方式を選びます。
+
+- `openai`: 起動時に OpenAI への動作テストが必要。API キーは `OPENAI_API_DOCDB_KEY`（未設定なら `OPENAI_API_KEY`）で渡し、YAML には書きません。
+- `local`: API キーは不要。先にローカルの Embedding・Rerank サーバーを起動します。
+- `auto`（既定）: キーがなければ `local`。キーがあれば OpenAI を動作テストし、失敗した場合は `local` で起動を試みます。決定は起動時の1回で、ログで確認できます。
+
+`openai` と `local` は別の DB を使います。既存の OpenAI インデックスは `server.db_path` に残ります。`local` に移る場合は別の DB に各 KEY・series を同期し直してください。OpenAI のベクトルをローカル DB にコピーしては使えません。
+
+#### ローカル推論サーバーを準備する
+
+検証した構成は **macOS・Apple Silicon（Metal）、Text Embeddings Inference（TEI）1.10.0** です。必要メモリは **32GB** としていますが、実測は **64GB の Mac のみ**で、それより少ない Mac での動作は未検証です。64GB 機の起動途中には Embedding 側が一時的に 53〜56GB を確保しました。
+
+[TEI](https://github.com/huggingface/text-embeddings-inference/tree/v1.10.0) の `text-embeddings-router` を用意し、Python 3 で固定 revision のモデルを取得します。取得時は Hugging Face に接続します。
 
 ```bash
-export OPENAI_API_DOCDB_KEY=sk-...   # または OPENAI_API_KEY
-doc-db
+MODEL_DIR="$HOME/.cache/doc-db/models"
+python3 "$(brew --prefix doc-db)/share/doc-db/provision_models.py" download "$MODEL_DIR"
+# ソースからビルドした場合: python3 scripts/local/provision_models.py download "$MODEL_DIR"
 ```
+
+取得後は別々のターミナルで実行します。起動時は Hugging Face へ接続せず、ローカルのファイルだけを使います。
+
+```bash
+MODEL_DIR="$HOME/.cache/doc-db/models"
+HF_HUB_OFFLINE=1 text-embeddings-router \
+  --model-id "$MODEL_DIR/models--cl-nagoya--ruri-v3-310m/snapshots/18b60fb8c2b9df296fb4212bb7d23ef94e579cd3" \
+  --hostname 127.0.0.1 --port 8080
+```
+
+```bash
+MODEL_DIR="$HOME/.cache/doc-db/models"
+HF_HUB_OFFLINE=1 text-embeddings-router \
+  --model-id "$MODEL_DIR/models--cl-nagoya--ruri-v3-reranker-310m/snapshots/bb46934ee9ed09f850b9fcff17501b3ef7ddb2b3" \
+  --hostname 127.0.0.1 --port 8081
+```
+
+`local.base_url` と `local.rerank_base_url` は、それぞれ既定で `http://127.0.0.1:8080` と `http://127.0.0.1:8081` です。接続先はループバックに限られます。`provider.select: local` に設定すると OpenAI を試さずに起動します。
+
+### 3. doc-db を起動する
+
+選択した推論方式の準備ができたら `doc-db` を起動します。`doc-db --show-config` は解決した設定を表示しますが、通信はせず、実際に選ばれた provider は表示しません。
 
 **ログはサーバー自身が `log.path` を開いて書き込む**（v0.1.12+）。従来のような
 `doc-db > /tmp/doc-db.log 2>&1 &` というシェルリダイレクトは不要:
@@ -248,7 +287,7 @@ Rust 版は `127.0.0.1` で待ち受けます。同じマシン上の信頼で�
 ### macOS での自動起動（任意）
 
 Mac へのログイン時に doc-db を自動起動する場合は、LaunchAgent を設定する。
-API キーの渡し方、起動確認、設定変更・停止の手順は、
+provider の選択、API キーの渡し方、起動確認、設定変更・停止の手順は、
 [macOS 自動起動手順](docs/doc-db-mac-autostart.md)を参照。
 
 手順書の plist は、ラベルを `com.local.doc-db` としています。これは**例示名**です。別のラベル
@@ -373,7 +412,7 @@ key: "myrepo"
 
 同一 `key + path` に対して、**内容が完全一致 (SHA-256 ハッシュ一致) するファイルは
 Embedding を再計算しない**。既存 record の `series_keys` に新しい series 名だけを
-追記して終わる (OpenAI API 呼び出しゼロ、課金ゼロ)。
+追記して終わる（推論プロバイダーへの Embedding 呼び出しゼロ）。
 
 具体的な挙動:
 

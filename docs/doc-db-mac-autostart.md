@@ -1,6 +1,6 @@
 # doc-dbをMacへのログイン時に自動起動する方法
 
-`/opt/homebrew/bin/doc-db` を、LaunchAgent（launchd）を使ってログイン時に自動起動します。Homebrewでインストール済みのdoc-db 0.3.3（Apple Silicon Mac）を対象とします。以下は本人のログイン中のターミナルで実行し、`sudo` は使いません。
+`/opt/homebrew/bin/doc-db` を、LaunchAgent（launchd）を使ってログイン時に自動起動します。Homebrew でインストール済みの doc-db（Apple Silicon Mac）を対象とします。以下は本人のログイン中のターミナルで実行し、`sudo` は使いません。
 
 ## 0. doc-db本体と必須設定を確認する
 
@@ -28,7 +28,11 @@ nano ~/.doc-db/doc-db.yaml
 | Embedding次元数 | `3072`                   |
 | 通常ログ        | `~/.doc-db/doc-db.log`   |
 
-サンプル全体を使ってください。`log` 以外のセクションは必須で、未知の設定キーや不正値も起動エラーになります。DBとログの保存先は、自分が書き込める場所を指定します。
+サンプル全体を使ってください。必須項目の欠落や、未知の設定キー、不正値は起動エラーになります。DB とログの保存先は、自分が書き込める場所を指定します。
+
+`provider.select` で `openai` / `local` / `auto`（既定）を選びます。`local` の場合は [README のモデル準備と TEI の起動手順](../README.md#ローカル推論サーバーを準備する)を先に済ませ、下の plist から API キーの2行を削除します。LaunchAgent は doc-db だけを起動し、TEI は起動しません。
+
+`auto` ではキーがない場合やキーがあっても OpenAI の動作テストが失敗した場合に `local` を試します。ログイン直後にネットワークがまだ使えない場合も `local` に切り替わり、OpenAI が後から使えるようになってもそのプロセス内では戻りません。既存の OpenAI DB を確実に使う運用なら `openai` を明示してください。その場合は通信が回復するまで正常に起動できません。
 
 サーバーを起動せずに設定を読み込み、保存先とポートを確認できます。APIキーは表示されません。
 
@@ -97,11 +101,11 @@ nano ~/Library/LaunchAgents/com.local.doc-db.plist
 - `KeepAlive`：終了した場合に再起動します。単発処理のコマンドなら、このキーと直後の `<true/>` を削除してください。
 - `PATH`：launchdは通常のシェル設定（`.zshrc`など）を読まないため、実行ファイルの検索先を明示します。
 
-### APIキーの渡し方
+### OpenAI を使う場合の API キーの渡し方
 
 上記の `EnvironmentVariables` にある `OPENAI_API_DOCDB_KEY` の値を、実際のOpenAI APIキーに置き換えてください。プレースホルダーのままでは利用できません。
 
-インストール済みのdoc-db 0.3.3のREADMEと付属の設定例では、APIキーは環境変数 `OPENAI_API_DOCDB_KEY` または `OPENAI_API_KEY` で渡す仕様です。実装では `OPENAI_API_DOCDB_KEY` が優先され、未設定なら `OPENAI_API_KEY` が使用されます。
+API キーは `OPENAI_API_DOCDB_KEY` が優先され、未設定なら `OPENAI_API_KEY` が使用されます。
 
 ターミナルや `.zshrc` で `export` しただけでは、このLaunchAgentに同じ値が渡るとは限りません。自動起動用の設定には、上記のように環境変数を明示します。APIキーはdoc-dbのYAML設定ファイルではなく、環境変数で渡します。
 
@@ -183,7 +187,7 @@ claude mcp add --transport http -s user doc-db http://localhost:58080/mcp
 
 登録済みなら、既存接続先が正しいか確認してください。他のクライアントは、そのクライアントのHTTP MCP接続設定を使います。
 
-接続後はツール一覧や `list_indexes` を確認します。これは接続確認であり、OpenAI APIキーの有効性の確認にはなりません。起動時はキーが空でないことを確認するだけなので、APIキーの有効性は既存インデックスに対して `mode=emb` の検索などを実行し、成功することを別途確認します。Embeddingによる検索にはOpenAI APIへのネットワーク接続が必要です。
+起動時は Embedding の動作テストと DB の指紋照合を終えてから待ち受けるため、起動に時間がかかることがあります。選ばれた provider と理由は通常ログで確認できます。接続後は `list_indexes` や、利用する KEY に対する `mode=emb` の検索で、意図した DB と推論方式を使っていることを確認します。
 
 ## 4. 設定を変更した場合
 
@@ -238,6 +242,7 @@ make server-start     # 登録して起動する
 ```
 
 - **`brew upgrade` の後は `make server-restart` が必要です。** 動いているプロセスは、起動した時点のバイナリのままです。`make server-status` は、起動後にインストールが更新されている場合に警告します。
+- `make server-start` / `make server-restart` は動作テストの設定と `auto` の切り替えを見込んで待ちます。既定の待ち時間は96秒で、`provider.probe_timeout_seconds` を増やすと延長されます。
 - **plist（APIキーや環境変数）を変えた場合は、`restart` ではなく `server-stop` → `server-start` を使います。** `restart` は plist を読み直しません（「4. 設定を変更した場合」と同じ扱いです）。
 - `make server-stop` は、ラベルが未登録でも、設定のポートで `doc-db` が動いていれば、警告して失敗（終了コード 1）にします。別のラベルで登録されている可能性があるためです。
 - LaunchAgent が管理していない `doc-db` のプロセス（別のポートや、リポジトリのビルドを直接起動したもの）は、`make server-status` が「管理外」と表示するだけで、止めません。止める場合は、表示された PID に `kill <PID>` を実行します。
@@ -249,13 +254,12 @@ make server-start     # 登録して起動する
 - `/opt/homebrew/bin/doc-db` をターミナルから直接実行できるか確認します。
 - `/opt/homebrew/bin/doc-db --show-config` で必須設定を読み込めるか確認します。
 - `/tmp/doc-db.err` と、設定された通常ログの両方を確認します。
-- `address already in use` はポートの重複、APIキー未設定エラーはplistの環境変数設定を確認します。
+- `address already in use` はポートの重複を確認します。`openai` の API キーエラーは plist の環境変数設定、`local` の接続エラーは TEI の起動と接続先を確認します。
 - Homebrew版doc-dbは単体バイナリなので、この手順ではmiseの初期化やPython・Nodeの設定は不要です。
 - DB・ログには絶対パスかdoc-dbが展開する `~/` を使います。plistのパス指定では `~` や `$HOME` のシェル展開を前提にせず、絶対パスを使います。
 - すでに登録済みの場合、`bootstrap` が失敗することがあります。「4. 設定を変更した場合」の手順で再登録します。
 - 過去に `launchctl disable` で無効化した場合は、`launchctl enable gui/$(id -u)/com.local.doc-db` で有効にしてから登録します。
 - `KeepAlive` があるため、起動に失敗すると再試行が続きます。修正作業中は「5. 停止する・自動起動をやめる」の `bootout` で停止してください。
-- `--help` はこのバージョンのソースではヘルプ表示用に処理されず、通常起動に進みます。確認用途には `--version` または `--show-config` を使ってください。
 
 ## 最後の確認
 
