@@ -5,6 +5,7 @@ mod original;
 mod provider_cli;
 mod search;
 mod server;
+mod startup;
 mod store;
 mod tei;
 #[cfg(test)]
@@ -173,6 +174,7 @@ async fn run_with(arguments: &[String]) -> Result<()> {
     }
 
     configure_logging(&cfg.log)?;
+    startup::report("設定を読み込みました。推論方式を確認しています");
     let addr = (Ipv4Addr::LOCALHOST, cfg.server.port);
     let interval = Duration::from_secs(cfg.trash.interval_seconds);
     let mut interrupt = signal(SignalKind::interrupt())?;
@@ -182,11 +184,13 @@ async fn run_with(arguments: &[String]) -> Result<()> {
         _ = interrupt.recv() => return Ok(()),
         _ = terminate.recv() => return Ok(()),
     };
+    startup::report("DB の照合が完了しました。起動時の回収処理を確認しています");
     server.sweep(false).await;
     // 待受は、provider の決定・動作テスト・DB を開く・モデルの識別子の照合（Server::start）が通り、
     // 期限切れの削除予約を回収した（GC-03）後に始める（APP-004 PRV-02・EMB-404・PRV-06、DES-004 §4.1・§5.2 M-16 の
     // 事前条件「M-6 が通った」）。照合に失敗して中止する起動では、ポートを一度も待受にしない。
     // local_path を持つサーバーを利用者のネットワークへ公開しない。
+    startup::report("MCP の待受を開始しています");
     let listener = TcpListener::bind(addr)
         .await
         .context("MCP の待受を開始できません")?;

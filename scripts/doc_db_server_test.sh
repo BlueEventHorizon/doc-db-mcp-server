@@ -191,14 +191,17 @@ for provider in auto openai; do
 	check "$provider: ローカルのモデル保存先がなくても起動を妨げない" $?
 done
 
-# 15. server-start: 待受の開始が旧の上限（10 秒）より遅れても、待ち続けて成功を報告する。
+# 15. server-start: 待受の開始が旧の上限（10 秒）より遅れても、途中経過を表示して成功を報告する。
 #     偽の launchctl（print は未登録、bootstrap は 11 秒後に loopback で待受を始める）を PATH の先頭に置く。実機の launchctl は呼ばない。
 mkdir -p "$TMP/fakebin"
+printf 'doc-db[startup] 過去の通知\n' >"$TMP/launchd.out.log"
+plutil -insert StandardOutPath -string "$TMP/launchd.out.log" "$TMP/one/com.example.doc-db.plist"
 cat >"$TMP/fakebin/launchctl" <<EOF
 #!/usr/bin/env bash
 case "\${1:-}" in
 print) exit 1 ;;
 bootstrap)
+	printf '%s\n' 'doc-db[startup] Embedding のモデルが応答しました' '未選別の通常ログ' >>"$TMP/launchd.out.log"
 	(sleep 11; exec python3 -m http.server 59995 --bind 127.0.0.1) >/dev/null 2>&1 &
 	echo \$! >"$TMP/delayed.pid"
 	;;
@@ -213,6 +216,11 @@ elapsed=$((SECONDS - started_at))
 LISTENER_PID="$(cat "$TMP/delayed.pid" 2>/dev/null || true)"
 [[ $rc -eq 0 && $out == *"待受の開始を待っています"* && $out == *"OK: ポート 59995 で待受中です"* && $elapsed -ge 10 ]]
 check "server-start: 待受の開始が 10 秒より遅れても成功を報告する（${elapsed} 秒）" $?
+[[ $out == *"待受の開始を待っています"*"待受確認中:"*"秒経過"*"待受確認中:"*"秒経過"*"OK: ポート 59995"* ]]
+check "server-start: 待受が始まる前に経過時間を繰り返し表示する" $?
+phase="起動進捗: Embedding のモデルが応答しました"
+[[ $out == *"$phase"*"OK: ポート 59995"* && $out != *"$phase"*"$phase"* && $out != *"過去の通知"* && $out != *"未選別の通常ログ"* ]]
+check "server-start: 今回の起動段階だけを一度表示し、過去の通知と通常ログを出さない" $?
 [[ -z $LISTENER_PID ]] || { kill "$LISTENER_PID" 2>/dev/null; wait "$LISTENER_PID" 2>/dev/null; }
 LISTENER_PID=""
 
