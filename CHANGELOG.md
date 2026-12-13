@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+- **推論プロバイダーの既定が `auto` になりました。** 従来の OpenAI インデックスを引き続き使う場合は、`doc-db.yaml` に `provider.select: openai` を設定し、既存の `server.db_path` と API キーを維持してください。`auto` ではキーがないとき、または OpenAI の起動時テストに失敗したときに、ローカル TEI とその別 DB を選びます。
+- ローカルへ移行する場合は、固定モデルの TEI を起動し、`provider.select: local` を設定して元の文書を再同期してください。`local.db_path` を省略すると `server.db_path` から `.local` を付けた別のパスが使われます。既存の OpenAI DB や Embedding ベクトルはローカル用に流用できません。手順は [README](README.md) を参照してください。
+
+### Added
+
+- 設定に `provider` と `local` の節を追加しました。起動時の動作テストで Embedding を取得し、DB に保存したモデルの識別子と指紋を照合します。識別子や指紋が記録されていない既存 DB には初回起動時に記録します。`local` では OpenAI API キーは不要です。
+- 検索結果に `provider` を追加しました。`auto` が OpenAI の失敗でローカルへ切り替わった場合は、警告に切替理由と対象 KEY の最後の成功した同期時刻が載ります。
+- 固定モデルの取得・検証、ローカル動作環境の測定、モデル指紋の測定を行うスクリプトを追加しました。Homebrew 配布にはモデルの準備スクリプトを同梱します。
+- `scripts/eval/run_eval.py --provider openai|local` と `make eval EVAL_PROVIDER=local` で、固定コーパスを使って各 provider の検索品質を評価できます。
+
 ## [0.5.3] - 2026-12-04
 
 ### Changed
