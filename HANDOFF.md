@@ -1,6 +1,6 @@
 # 引き継ぎ: local-embedding（Embedding と Rerank をローカル推論サーバーへ移す）
 
-次にこの作業を続ける AI への引き継ぎの入口。2026-12-13 時点で更新（初版は 2026-12-12）。前の環境（64GB の Mac）では、もうローカル推論サーバーを動かせない。
+次にこの作業を続ける AI への引き継ぎの入口。2026-12-13 時点で更新（初版は 2026-12-12）。
 
 > このファイルと `handoff/` は作業の引き継ぎのための一時の資料である。main へ merge する前に削除する（§7）。
 
@@ -35,15 +35,15 @@
 
 計画書のタスク（2026-12-13 時点）:
 
-| タスク             | 状態            | 内容                                                                                    |
-| ------------------ | --------------- | --------------------------------------------------------------------------------------- |
-| TASK-001〜013, 020 | completed       | 実装・テスト・準備の script・評価の `--provider`・実物での確認（TASK-008）              |
-| **TASK-014**       | **in_progress** | 決定した値の反映は実装・コミット済み（`bda78ad`）。レビューと計画書の更新の途中（§4.3） |
-| TASK-015           | pending         | Formula の test を stub に置き換え、caveats を直す                                      |
-| TASK-016           | pending         | README と常駐の案内、設定のサンプルのコメント                                           |
-| TASK-017           | pending         | CLAUDE.md・AI_INTEGRATION_GUIDE・同梱 SKILL の OpenAI 前提の記述                        |
-| TASK-018           | pending         | CHANGELOG の `[Unreleased]`                                                             |
-| TASK-019           | pending         | リリースの前の条件をそろえて確かめる                                                    |
+| タスク             | 状態        | 内容                                                                                                                              |
+| ------------------ | ----------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| TASK-001〜013, 020 | completed   | 実装・テスト・準備の script・評価の `--provider`・実物での確認（TASK-008）                                                        |
+| TASK-014           | completed   | 測定条件・計画書・レビュー所見を反映（`a22577d`）                                                                                 |
+| TASK-015           | in_progress | Formula を更新（`e4985bd`）。隔離 HOME とビルド済みバイナリでテスト本体は合格。実際の `brew install` / `brew test` は未完         |
+| TASK-016           | pending     | README・常駐手順・設定コメントの変更はコミット済み（`54cb2d9`）。計画上は TASK-015 の完了待ち                                     |
+| TASK-017           | pending     | エージェント向け文書はコミット済み（`4ef63e8`）。管理用クライアントだけに従来から専用コマンドがあり、8 本同一の受け入れ基準は未達 |
+| TASK-018           | pending     | `[Unreleased]` と移行手順はコミット済み（`a3030c1`）。計画上は依存タスクの完了待ち                                                |
+| TASK-019           | pending     | 自動検証を実施。実 TEI での評価の再実行待ち                                                                                       |
 
 TASK-014 の決定の反映は `bda78ad`（`feat(local-embedding): 利用者が決めた必要なメモリ 32GB と指紋の許容差 0.999 を反映し、引き継ぎを更新する`）でコミットした。最新は `git log` で確かめる。
 
@@ -75,9 +75,9 @@ TASK-014 の決定の反映は `bda78ad`（`feat(local-embedding): 利用者が�
 | openai の指紋の 2・3 回目      | **行わない**。許容差は local の 3 回の測定で決めた                                                                                                                                                        |
 | メモリを減らす起動の方法       | 効果を確かめていないため要件にしない                                                                                                                                                                      |
 
-### 4.3 現在の状態（途中の作業）
+### 4.3 TASK-014 を閉じるまでの経緯
 
-決定の反映は実装し、`bda78ad` でコミットした（TASK-014 はまだ in_progress。レビューと計画書の更新が残る）。変更したもの:
+決定の反映は `bda78ad`、レビューと計画書の更新は `a22577d` でコミットし、TASK-014 を閉じた。以下は `bda78ad` で変更したもの:
 
 - `docs/specs/local-embedding/requirements/APP-004_local_embedding_spec.md`: EMB-406・ENV-401・ENV-403・未確定事項（「なし」にし、2 つの確定を利用者の判断として記録）
 - `docs/specs/local-embedding/design/DES-004_local_inference_design.md`: §6.4（確定の根拠・値の意味・照合の費用）、§6.9（(4) は 32GB、`measure_fingerprint.py` の記述）、M-11、§8（「なし」）
@@ -90,7 +90,7 @@ TASK-014 の決定の反映は `bda78ad`（`feat(local-embedding): 利用者が�
 
 確認済み: `cargo test --locked` 全件成功（234 件 + 境界のテスト）、`make test-scripts` 成功、`dprint check` 成功。
 
-途中の作業:
+`bda78ad` の時点で残っていた作業（以下は履歴であり、再実行は不要）:
 
 1. **TASK-014 のレビュー**（review_id `345e840e9ddd4517b12dcb2952c74d6a`、ラウンド 3 まで）
    - ラウンド 1〜3 の所見は直した。残りは「計画書（plan.json）が決定と食い違う」（TASK-014 の (b)(c) と受け入れ基準「(a)〜(d) の結果が記録されている」、TASK-019 の「ENV-403 の合格の記録」、要件の対応表の ENV-403 の題名）
@@ -144,7 +144,11 @@ python3 scripts/local/measure_fingerprint.py report .temp/measure-local/results/
 
 詳細は [measure/PROCEDURE.md](handoff/local-embedding/measure/PROCEDURE.md) の §5。
 
-## 7. TASK-014 の後
+## 7. リリースまでの残件
+
+- Homebrew の実検証は試験用 tap で `homebrew/core` の取得が始まったため未完。Formula の test ブロック自体は、仮の HOME・ビルド済み Rust バイナリ・ループバック stub で成功。実際の `brew install --build-from-source` と `brew test` の代替として合格扱いしない。
+- この環境では TEI 1.10.0 と固定モデルを確認済み。保存先は `.temp/measure-local/models`。利用者が §5 の 2 プロセスを起動した後、`make eval EVAL_PROVIDER=local` を実行する。§4.1 の値は過去の実測であり、この再実行の結果ではない。
+- APP-001 / DES-001 と APP-002 / DES-002 の整合、設定テスト名の変更・対応表再生成は `2180b83`。APP-004 / DES-004 と用語集、計画一式の後始末および最終索引の更新は未完。評価スクリプトで起動ログを閉じる修正は `ccecbae`。
 
 1. TASK-015〜019 を `/forge:start-implement local-embedding` で順に行う（計画書の依存のとおり。TASK-019 でリリースの前の条件を確かめ、`make eval EVAL_PROVIDER=local` を回す）
    - 利用者の指示: README・CHANGELOG など、やっていないことは全部、急いで行う。推奨案で進める
