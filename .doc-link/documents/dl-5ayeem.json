@@ -1,5 +1,5 @@
 {
-  "applied_hash": "e6481b23cae821784c16c4563fed6b47dcf1f1953227f711364677172e8e9303",
+  "applied_hash": "93d0c0dd3f2acf507ebde714bee806a0de39b8c44ee9da860948ef91a49a169e",
   "content_hash": "e6481b23cae821784c16c4563fed6b47dcf1f1953227f711364677172e8e9303",
   "doc_link_id": "dl-5ayeem",
   "keywords": [
@@ -46,28 +46,10 @@
       "section_id": "dl-rxr58p"
     },
     {
-      "content_hash": "1493bf1c2f4683022258d21d9ca6e8d028af6d504ed7db2e174aaf6c5982999f",
-      "heading": "FNC-103 バージョン整合性",
-      "position": 6,
-      "section_id": "dl-jktpys"
-    },
-    {
-      "content_hash": "1886ac32663ba8f8eace9e861a3b39a8e8f8197eb616df7d9918e57bffccc05e",
-      "heading": "要件一覧",
-      "position": 3,
-      "section_id": "dl-a4df5w"
-    },
-    {
       "content_hash": "1d2458721e7f9799afe286fffe8de7a5983ef40b5226590539c6a617dacfd6bc",
       "heading": "変更履歴",
       "position": 13,
       "section_id": "dl-z5zmkz"
-    },
-    {
-      "content_hash": "290dc6a8da4d84cdaf0551f68509507da6ae8a244c0becd452a0a6c37e39a389",
-      "heading": "APP-002 doc-db MCP Server インストール要件定義書",
-      "position": 0,
-      "section_id": "dl-txq2p9"
     },
     {
       "content_hash": "2de856e9475e378f84460f0b3b0994139e4f98df207a682c19d5697a461b0f1a",
@@ -76,10 +58,10 @@
       "section_id": "dl-4reetf"
     },
     {
-      "content_hash": "3fed2a89054c311f4ea7bc35c53bdada38b8a5b4eba600b6086501a3c1aba8d7",
-      "heading": "FNC-102 Formula の動作要件",
-      "position": 5,
-      "section_id": "dl-j3b2ah"
+      "content_hash": "3aea24d0eb3425b52799b4f6fe0b3470906be056292dce89ffb007db20a719c8",
+      "heading": "APP-002 doc-db MCP Server インストール要件定義書",
+      "position": 0,
+      "section_id": "dl-txq2p9"
     },
     {
       "content_hash": "480974c0f86d662789b4a074a8e77d2e7bea6c96c4104a42ef0c1a16a041fea8",
@@ -88,10 +70,10 @@
       "section_id": "dl-a1akrf"
     },
     {
-      "content_hash": "7e6eed397f60e245ba622a4512b3a75febc4594b51448e0e8d6c41a44841a27f",
-      "heading": "前提条件",
-      "position": 2,
-      "section_id": "dl-tyfy5z"
+      "content_hash": "7b522e3eb50c9045a8b536ea09bda97152a503bb229a42198b11af4b18ae28e3",
+      "heading": "要件一覧",
+      "position": 3,
+      "section_id": "dl-a4df5w"
     },
     {
       "content_hash": "8df50b1992353f6a139eabbd0c4a88ab7a0d56fe44fdd08e39561562df0d8f89",
@@ -100,10 +82,28 @@
       "section_id": "dl-xvga9f"
     },
     {
+      "content_hash": "a79ba8f12c85431927ed6d6754ebae67828fb2c4e9dbd2421d8bd2405939f279",
+      "heading": "FNC-102 Formula の動作要件",
+      "position": 5,
+      "section_id": "dl-j3b2ah"
+    },
+    {
+      "content_hash": "b2d7d61de798789f2d2473aec0d7b8dc6e3c582f491f44b76380f48395d9534a",
+      "heading": "FNC-103 バージョン整合性",
+      "position": 6,
+      "section_id": "dl-jktpys"
+    },
+    {
       "content_hash": "ba210cb6c6d5ce8bfa13edf655cd89b7825666224b09b94fe57ebbef7708ccc0",
       "heading": "エラーケース",
       "position": 8,
       "section_id": "dl-e60mwr"
+    },
+    {
+      "content_hash": "e9f2b330e4ab9135c364b8b19d8dd547a3fe55058cfca1ed270f20f93417c4a0",
+      "heading": "前提条件",
+      "position": 2,
+      "section_id": "dl-tyfy5z"
     }
   ],
   "summary": [

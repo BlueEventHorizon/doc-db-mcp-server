@@ -3,7 +3,7 @@
 [![License MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Markdown ドキュメントを **Embedding + BM25 + 全文 GREP** の 3 signal で横断検索し、
-必要に応じて **Rerank** で並べ替える汎用 MCP サーバー（Streamable HTTP transport）。Embedding と Rerank の推論は、**OpenAI の API** でも、**自分の Mac 上のローカル推論（TEI + 日本語モデル `ruri-v3`）** でも動かせます。ローカルなら API キーは要らず、動かしている間は、文書も質問も Mac の外へ出ません（モデルの初回取得だけ、Hugging Face に接続します）。
+必要に応じて **Rerank** で並べ替える汎用 MCP サーバー（Streamable HTTP transport）。Embedding と Rerank の推論は、**OpenAI の API** でも、**自分の Mac 上のローカル推論（TEI［Hugging Face の Text Embeddings Inference］+ 日本語モデル `ruri-v3`）** でも動かせます。ローカルなら API キーは要らず、動かしている間は、文書も質問も Mac の外へ出ません（モデルの初回取得だけ、Hugging Face に接続します）。
 
 AI アシスタント（Claude Code 等）が、プロジェクトの仕様書・設計書・ルールから、作業に必要な文書を**取りこぼさず**見つけられるようにする。単一バイナリで配布し、Homebrew で導入できる（現バージョンは `VERSION` / `CHANGELOG.md` が canonical）。
 

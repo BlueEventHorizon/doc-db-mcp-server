@@ -1,0 +1,145 @@
+{
+  "applied_hash": "2a9205f66012ab18cb044a3e9144b10e3bb74fe98eb3f13bb1bd5f9b28e05d66",
+  "content_hash": "",
+  "doc_link_id": "dl-badszx",
+  "keywords": [],
+  "last_check": {
+    "result": "success"
+  },
+  "path": "docs/specs/local-embedding/adr/ADR-005_local_embedding.md",
+  "purpose": "",
+  "references": [
+    {
+      "check": {
+        "found_path": "docs/specs/local-embedding/design/DES-004_local_inference_design.md",
+        "result": "match",
+        "scope": "docs/specs/local-embedding/design"
+      },
+      "kind": "section",
+      "position": 6,
+      "recorded_path": "../design/DES-004_local_inference_design.md#62-推論の窓口networkrs-dl-4jhag3",
+      "source_section_id": null,
+      "target_doc_id": "dl-p01qxn",
+      "target_section_id": "dl-4jhag3"
+    },
+    {
+      "check": {
+        "found_path": "docs/specs/local-embedding/requirements/APP-004_local_embedding_spec.md",
+        "result": "match",
+        "scope": "docs/specs/local-embedding/requirements"
+      },
+      "kind": "document",
+      "position": 0,
+      "recorded_path": "../requirements/APP-004_local_embedding_spec.md",
+      "source_section_id": null,
+      "target_doc_id": "dl-jxy5ch",
+      "target_section_id": null
+    },
+    {
+      "check": {
+        "found_path": "docs/specs/local-embedding/requirements/APP-004_local_embedding_spec.md",
+        "result": "match",
+        "scope": "docs/specs/local-embedding/requirements"
+      },
+      "kind": "section",
+      "position": 1,
+      "recorded_path": "../requirements/APP-004_local_embedding_spec.md#fnc-403-embedding-dl-1th94w",
+      "source_section_id": null,
+      "target_doc_id": "dl-jxy5ch",
+      "target_section_id": "dl-1th94w"
+    },
+    {
+      "check": {
+        "found_path": "docs/specs/local-embedding/requirements/APP-004_local_embedding_spec.md",
+        "result": "match",
+        "scope": "docs/specs/local-embedding/requirements"
+      },
+      "kind": "section",
+      "position": 2,
+      "recorded_path": "../requirements/APP-004_local_embedding_spec.md#fnc-404-rerank-dl-3kfw8e",
+      "source_section_id": null,
+      "target_doc_id": "dl-jxy5ch",
+      "target_section_id": "dl-3kfw8e"
+    },
+    {
+      "check": {
+        "found_path": "docs/specs/local-embedding/requirements/APP-004_local_embedding_spec.md",
+        "result": "match",
+        "scope": "docs/specs/local-embedding/requirements"
+      },
+      "kind": "section",
+      "position": 3,
+      "recorded_path": "../requirements/APP-004_local_embedding_spec.md#fnc-405-準備の手順-dl-2qa5fd",
+      "source_section_id": null,
+      "target_doc_id": "dl-jxy5ch",
+      "target_section_id": "dl-2qa5fd"
+    },
+    {
+      "check": {
+        "found_path": "docs/specs/local-embedding/requirements/APP-004_local_embedding_spec.md",
+        "result": "match",
+        "scope": "docs/specs/local-embedding/requirements"
+      },
+      "kind": "section",
+      "position": 4,
+      "recorded_path": "../requirements/APP-004_local_embedding_spec.md#fnc-406-動作環境の確認-dl-h4x5tt",
+      "source_section_id": null,
+      "target_doc_id": "dl-jxy5ch",
+      "target_section_id": "dl-h4x5tt"
+    },
+    {
+      "check": {
+        "found_path": "docs/specs/local-embedding/requirements/APP-004_local_embedding_spec.md",
+        "result": "match",
+        "scope": "docs/specs/local-embedding/requirements"
+      },
+      "kind": "section",
+      "position": 5,
+      "recorded_path": "../requirements/APP-004_local_embedding_spec.md#fnc-407-セキュリティ-dl-z8hszw",
+      "source_section_id": null,
+      "target_doc_id": "dl-jxy5ch",
+      "target_section_id": "dl-z8hszw"
+    }
+  ],
+  "sections": [
+    {
+      "content_hash": "076672574312676fff6d94f3e57a7866aa04d6af65b38ed18881a4c91d3bb139",
+      "heading": "1.2 決定",
+      "position": 3,
+      "section_id": "dl-pt0v09"
+    },
+    {
+      "content_hash": "17d93866a4f1d1147a4337359250f3d7c11a11a84791b52cf14a3aacd27e5008",
+      "heading": "1.3 検討した代替案",
+      "position": 4,
+      "section_id": "dl-jb54x9"
+    },
+    {
+      "content_hash": "4ae249fd4f54bdd869541ffe50548012a1e28b4a4eaa3facc9e88d75a03a9c5c",
+      "heading": "1. ローカル推論サーバーに Text Embeddings Inference（TEI）を使う",
+      "position": 1,
+      "section_id": "dl-0chgs1"
+    },
+    {
+      "content_hash": "5359642ea49f23a3074db4588a141308b76fcf18a9ce3687f8dcd996696d401f",
+      "heading": "1.1 コンテキスト",
+      "position": 2,
+      "section_id": "dl-ka3n3h"
+    },
+    {
+      "content_hash": "8919d1b142253d5757069b61381b53f578d8c62fd2110593079f313397c4c103",
+      "heading": "ADR-005 local-embedding の決定記録",
+      "position": 0,
+      "section_id": "dl-gay83x"
+    },
+    {
+      "content_hash": "cf54865d06cea2faeca7ef25d0d936a4ce17171cdb4e6b2f7b8ace4663dc5290",
+      "heading": "1.4 影響",
+      "position": 5,
+      "section_id": "dl-scamv4"
+    }
+  ],
+  "summary": [],
+  "tasks": [],
+  "title": "ADR-005 local-embedding の決定記録"
+}

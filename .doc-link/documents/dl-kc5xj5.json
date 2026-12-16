@@ -1,5 +1,5 @@
 {
-  "applied_hash": "74f90eed411818c2182881be6a2561ebb62e1aac0bf0619f016424ae8e5f870b",
+  "applied_hash": "c330d44f50cfecb70792004f8da8fe7b8ce0cd8f4230057f5c5eff6d2ce3a146",
   "content_hash": "74f90eed411818c2182881be6a2561ebb62e1aac0bf0619f016424ae8e5f870b",
   "doc_link_id": "dl-kc5xj5",
   "keywords": [
@@ -52,12 +52,6 @@
       "section_id": "dl-fc4bsq"
     },
     {
-      "content_hash": "25acc6f4433834a241f5a5ebcd727d116a4a2d4ed77f1d26202f38d10590aba8",
-      "heading": "DES-002 doc-db MCP Server インストール設計書",
-      "position": 0,
-      "section_id": "dl-0ynxd9"
-    },
-    {
       "content_hash": "295964d0dafc2aad6d6ef271cd5239d1c25800901915803ed47696543914cd42",
       "heading": "1. 概要",
       "position": 2,
@@ -68,6 +62,12 @@
       "heading": "3.4 Formula コメント言語規約",
       "position": 9,
       "section_id": "dl-0688t0"
+    },
+    {
+      "content_hash": "46293af5b5d6c5f2eea5f9faad6757c9ab6e2013ca043a31ef1184ca50c63b9c",
+      "heading": "DES-002 doc-db MCP Server インストール設計書",
+      "position": 0,
+      "section_id": "dl-0ynxd9"
     },
     {
       "content_hash": "584346972c7db6b01405f284075f3d97576da82706a630183c1174963bf5039a",
@@ -94,10 +94,28 @@
       "section_id": "dl-qfbmjj"
     },
     {
+      "content_hash": "7556bd65f5b51e4de3c94b97241e548c67af9b7cefebb58afd0bd5f5c79848a1",
+      "heading": "5.2 設定ファイルサンプルの同梱",
+      "position": 20,
+      "section_id": "dl-d7mdhw"
+    },
+    {
+      "content_hash": "7c390caf23df143a01490af394bb9c451f467e775da36abf7e3070a138bfd046",
+      "heading": "5. ユーザー体験設計（caveats）",
+      "position": 18,
+      "section_id": "dl-tqdvsv"
+    },
+    {
       "content_hash": "7e5e571b51e6116eac7f5ac78014ea4dcb3089a879aeb80216ce1a34a945e5d9",
       "heading": "3.3 Formula の必須記述項目",
       "position": 8,
       "section_id": "dl-hrh0cx"
+    },
+    {
+      "content_hash": "83b1c442c991bc337aa187a11a55fa3f81deb292aaa46307f70dcce236abb887",
+      "heading": "5.1 ユースケース別の caveats メッセージ",
+      "position": 19,
+      "section_id": "dl-vkdkbr"
     },
     {
       "content_hash": "859fbf261594e62d59adf2efa3f32abf7521a01dee9dea7941142407d1edb848",
@@ -118,10 +136,10 @@
       "section_id": "dl-y7ez59"
     },
     {
-      "content_hash": "a9b3acada69f23c71177462ab01744a10a642e6685a385f5b59a0d25032513ad",
-      "heading": "5. ユーザー体験設計（caveats）",
-      "position": 18,
-      "section_id": "dl-tqdvsv"
+      "content_hash": "a0560b6a79e0164705461cec2a4040a9be469543244890a405fc09b61ce74b8f",
+      "heading": "7. テスト設計",
+      "position": 23,
+      "section_id": "dl-m0d8k0"
     },
     {
       "content_hash": "a9be6ab8a46b741989ce4845cccc94ca8462e22e3d14918480a2bc21dccb1a24",
@@ -154,40 +172,22 @@
       "section_id": "dl-qgzbma"
     },
     {
-      "content_hash": "bc4046c03b055477d954ec975b209c5ab9a9b3b5175a57570bc74ef036145936",
-      "heading": "5.2 設定ファイルサンプルの同梱",
-      "position": 20,
-      "section_id": "dl-d7mdhw"
-    },
-    {
-      "content_hash": "d0b2132d02473a229e69a7d3c26f7cdd890b98e86283f45b4608884debdd7cf2",
-      "heading": "7.1 Formula の test",
-      "position": 24,
-      "section_id": "dl-8jp96x"
-    },
-    {
       "content_hash": "e31c04264df0aaf6a403ee1af1f9ab2398a51a30a2a8555ed62f5ff9a2b2cd9e",
       "heading": "3.1 ファイル配置",
       "position": 6,
       "section_id": "dl-exnem9"
     },
     {
-      "content_hash": "e3e7d0f7e6ad5c72d810af10af312e46c21a9c04fadaf4196bd9d04e88f3b04a",
-      "heading": "5.1 ユースケース別の caveats メッセージ",
-      "position": 19,
-      "section_id": "dl-vkdkbr"
+      "content_hash": "e6f3f2c4afe1f73326787210c24b16831b2ebde8154da2ffc04e66d28319cbfc",
+      "heading": "7.1 Formula の test",
+      "position": 24,
+      "section_id": "dl-8jp96x"
     },
     {
       "content_hash": "e7ff463ff36c52b95f3072d29f9158976ad8ce639d4ca988aa7b6f3b5466a85d",
       "heading": "6. アンインストール設計",
       "position": 22,
       "section_id": "dl-q6h7kx"
-    },
-    {
-      "content_hash": "ee3acd400c11a9f3105cfe44f94e98bfc87244e41226f755db331e327ab6f3bb",
-      "heading": "7. テスト設計",
-      "position": 23,
-      "section_id": "dl-m0d8k0"
     },
     {
       "content_hash": "f972164537f75a2b85df5284f54bc8fce070885c11290d415642f31898873641",
