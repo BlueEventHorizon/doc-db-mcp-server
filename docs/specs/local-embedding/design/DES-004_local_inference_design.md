@@ -398,7 +398,7 @@ local: # 節ごと省略できる
 
 ### 6.3 [provider の決め方]と[動作テスト]（PRV-01〜06） dl-1e6y64
 
-`local` が選ばれた場合、既定では doc-db が `PATH` 上の TEI を子プロセスとして2つ起動する。モデルの既定先は `~/.doc-db/models/`（`local.models_dir` で変更可能）。起動には取得済みの固定スナップショットと空きループバックポートを使い、外部取得しない。両方の `/health` の成功を `local.tei_startup_timeout_seconds`（既定600秒）まで待つ。子プロセスは起動失敗・起動中の中断・終了時に停止する。`local.manage_tei: false` では外部管理の TEI に接続し、停止しない。
+`local` が選ばれた場合、既定では doc-db が `PATH` 上の TEI を子プロセスとして2つ起動する。モデルの既定先は `~/.doc-db/models/`（`local.models_dir` で変更可能）。起動には取得済みの固定スナップショットと空きループバックポートを使い、外部取得しない。両方の `/health` の成功を `local.tei_startup_timeout_seconds`（既定600秒）まで待つ。子プロセスは起動失敗・起動中の中断・終了時に停止する。`local.manage_tei: false` では外部管理の TEI に接続し、停止しない。TEI を使う理由と、検討した代替案は [ADR-005][adr-005] に記録している。
 
 - [動作テスト]の文は固定の `doc-db の動作テストと、モデルの指紋に使う決まった文です。` とし、用途は文書（`local` は文書の接頭辞を付ける）とする。返ったベクトルを指紋として照合係に渡す（[動作テスト]と EMB-406 で、外部への要求を 1 回で済ませる）
 - 3 回試す。1 回ごとの制限時間は `probe_timeout_seconds`。間の待ちは 1 秒・2 秒
@@ -505,7 +505,8 @@ local: # 節ごと省略できる
 
 なし。[APP-004][app-004] の TBD-401（必要なメモリ 32GB。§6.9）と TBD-403（指紋の許容差 0.999。§6.4）は、2026-12-13 に利用者の判断で確定した。
 
-[gls-001]: ../glossary/GLS-001_local_embedding_glossary.md
-[app-004]: ../requirements/APP-004_local_embedding_spec.md
-[des-001]: ../../base/design/DES-001_doc_db_mcp_server_design.md
-[des-002]: ../../install/design/DES-002_install_design.md
+[gls-001]: ../glossary/GLS-001_local_embedding_glossary.md "f947b6b390fa dl-f7rb85"
+[app-004]: ../requirements/APP-004_local_embedding_spec.md "02b76d2ac368 dl-jxy5ch"
+[des-001]: ../../base/design/DES-001_doc_db_mcp_server_design.md "0b8b653befba dl-1k1nt8"
+[des-002]: ../../install/design/DES-002_install_design.md "c330d44f50cf dl-kc5xj5"
+[adr-005]: ../adr/ADR-005_local_embedding.md "2a9205f66012 dl-badszx"

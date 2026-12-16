@@ -3,6 +3,7 @@
     "dl-1k1nt8",
     "dl-5ayeem",
     "dl-6j8e4c",
+    "dl-badszx",
     "dl-f7rb85",
     "dl-jxy5ch",
     "dl-kc5xj5",
@@ -10,9 +11,101 @@
     "dl-nbjhmp",
     "dl-p01qxn"
   ],
-  "reverse_references": [],
+  "reverse_references": [
+    {
+      "source_doc_id": "dl-badszx",
+      "source_section_id": null,
+      "target_doc_id": "dl-jxy5ch",
+      "target_section_id": "dl-1th94w"
+    },
+    {
+      "source_doc_id": "dl-badszx",
+      "source_section_id": null,
+      "target_doc_id": "dl-jxy5ch",
+      "target_section_id": "dl-2qa5fd"
+    },
+    {
+      "source_doc_id": "dl-badszx",
+      "source_section_id": null,
+      "target_doc_id": "dl-jxy5ch",
+      "target_section_id": "dl-3kfw8e"
+    },
+    {
+      "source_doc_id": "dl-badszx",
+      "source_section_id": null,
+      "target_doc_id": "dl-jxy5ch",
+      "target_section_id": "dl-h4x5tt"
+    },
+    {
+      "source_doc_id": "dl-badszx",
+      "source_section_id": null,
+      "target_doc_id": "dl-jxy5ch",
+      "target_section_id": "dl-z8hszw"
+    },
+    {
+      "source_doc_id": "dl-badszx",
+      "source_section_id": null,
+      "target_doc_id": "dl-jxy5ch",
+      "target_section_id": null
+    },
+    {
+      "source_doc_id": "dl-badszx",
+      "source_section_id": null,
+      "target_doc_id": "dl-p01qxn",
+      "target_section_id": "dl-4jhag3"
+    },
+    {
+      "source_doc_id": "dl-jxy5ch",
+      "source_section_id": null,
+      "target_doc_id": "dl-5ayeem",
+      "target_section_id": null
+    },
+    {
+      "source_doc_id": "dl-jxy5ch",
+      "source_section_id": null,
+      "target_doc_id": "dl-f7rb85",
+      "target_section_id": null
+    },
+    {
+      "source_doc_id": "dl-jxy5ch",
+      "source_section_id": null,
+      "target_doc_id": "dl-nbjhmp",
+      "target_section_id": null
+    },
+    {
+      "source_doc_id": "dl-p01qxn",
+      "source_section_id": null,
+      "target_doc_id": "dl-1k1nt8",
+      "target_section_id": null
+    },
+    {
+      "source_doc_id": "dl-p01qxn",
+      "source_section_id": null,
+      "target_doc_id": "dl-badszx",
+      "target_section_id": null
+    },
+    {
+      "source_doc_id": "dl-p01qxn",
+      "source_section_id": null,
+      "target_doc_id": "dl-f7rb85",
+      "target_section_id": null
+    },
+    {
+      "source_doc_id": "dl-p01qxn",
+      "source_section_id": null,
+      "target_doc_id": "dl-jxy5ch",
+      "target_section_id": null
+    },
+    {
+      "source_doc_id": "dl-p01qxn",
+      "source_section_id": null,
+      "target_doc_id": "dl-kc5xj5",
+      "target_section_id": null
+    }
+  ],
   "target_spec": {
     "dirs": [
+      "docs/specs/**/adr",
       "docs/specs/**/design",
       "docs/specs/**/glossary",
       "docs/specs/**/plan",
@@ -26,5 +119,5 @@
     "paths": []
   },
   "toc_key": "specs",
-  "version": 7
+  "version": 9
 }
