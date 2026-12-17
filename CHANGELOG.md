@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.4] - 2026-12-17
+
+### Changed
+
+- README を英語版と日本語版に分け、言語切り替えリンク、MCP バッジ、各言語の図を用意しました。
+
+### Fixed
+
+- 既定のローカルモデルがない場合、Homebrew 版・ソース版それぞれで実行できる取得コマンドと、取得後の起動手順を表示します。
+
+### Security
+
+- `serde_json` を 1.0.157 に更新し、RustSec の指摘3件（RUSTSEC-2026-0649・0650・0659）に対応しました。配布元が取り下げた `serde` 系と `pin-project-lite` の固定バージョンも更新しました。
+
 ## [0.6.3] - 2026-12-17
 
 ### Added
@@ -906,7 +920,8 @@ v0.1.2 後の詳細監査で発見した reference (`reference/doc-db/scripts/*.
 - CJK regex を `[^\x00-\x7F]+` に修正（Go RE2 の `\W` は ASCII 専用のため）
 - bm25_df の DF 計算: `termSet` + `df -= 1` に統一（DF はレコード単位、DES-001 §6.2）
 
-[Unreleased]: https://github.com/BlueEventHorizon/doc-db-mcp-server/compare/v0.6.3...HEAD
+[Unreleased]: https://github.com/BlueEventHorizon/doc-db-mcp-server/compare/v0.6.4...HEAD
+[0.6.4]: https://github.com/BlueEventHorizon/doc-db-mcp-server/releases/tag/v0.6.4
 [0.6.3]: https://github.com/BlueEventHorizon/doc-db-mcp-server/releases/tag/v0.6.3
 [0.6.2]: https://github.com/BlueEventHorizon/doc-db-mcp-server/releases/tag/v0.6.2
 [0.6.1]: https://github.com/BlueEventHorizon/doc-db-mcp-server/releases/tag/v0.6.1
