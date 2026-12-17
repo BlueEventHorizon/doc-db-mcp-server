@@ -76,7 +76,7 @@ GitHub リポジトリそのものを Homebrew tap として使用できる形�
 | `brew install` 時に macOS バージョンが PRE-03 未満      | Formula の `depends_on macos: :ventura` により Homebrew が install を拒否する                                                        |
 | Formula の `revision` と git tag の commit SHA が不一致 | `brew install` がエラーメッセージ「`<version>` tag should be `<X>` but is actually `<Y>`」で失敗する。リリース前に VER-06 検証で防ぐ |
 | Go toolchain が未導入                                   | Formula の `depends_on "go" => :build` により Homebrew が自動的に Go を導入する                                                      |
-| `~/.doc-db/doc-db.yaml` 未配置の状態で `doc-db` を起動  | base 仕様（DES-001 §9 CFG-01）に従い fail-fast でサーバーを終了する。caveats で配置を案内済み                                        |
+| `~/.doc-db/doc-db.yaml` 未配置の状態で `doc-db` を起動  | Rust 版は base 仕様（DES-001 §9 CFG-01）に従い、既定設定を作成して起動処理を続ける。推論の準備は別途必要                             |
 
 ## 外部依存 dl-5w4f3e
 

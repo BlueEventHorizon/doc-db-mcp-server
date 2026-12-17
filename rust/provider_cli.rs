@@ -12,6 +12,10 @@ use std::{
 pub(crate) fn set(select: Select) -> Result<()> {
     let home = std::env::home_dir().context("ホームディレクトリを解決できません")?;
     let config = home.join(".doc-db/doc-db.yaml");
+    if matches!(fs::symlink_metadata(&config), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
+    {
+        Config::load(true)?;
+    }
     let path = config
         .canonicalize()
         .with_context(|| format!("設定ファイルを開けません: {}", config.display()))?;

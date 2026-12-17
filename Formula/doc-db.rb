@@ -102,7 +102,9 @@ class DocDb < Formula
       doc-db speaks MCP over Streamable HTTP (DES-001 §1). You must start
       the server before any MCP client can connect to it.
 
-      1) Prepare the configuration file (required, fail-fast if missing):
+      1) Configuration is stored in ~/.doc-db/doc-db.yaml.
+         Versions that support automatic setup create it at first startup.
+         For older versions, or to edit defaults before startup:
            mkdir -p ~/.doc-db
            if [ ! -e ~/.doc-db/doc-db.yaml ] && [ ! -L ~/.doc-db/doc-db.yaml ]; then
              cp #{share}/doc-db/doc-db.yaml.example ~/.doc-db/doc-db.yaml

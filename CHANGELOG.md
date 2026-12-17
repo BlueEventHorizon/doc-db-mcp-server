@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Rust 版は初回起動または `doc-db provider set` の実行時、設定が未配置なら `~/.doc-db/doc-db.yaml` に既定設定を作成します。既存の設定は上書きしません。
+
 ## [0.6.2] - 2026-12-13
 
 ### Added

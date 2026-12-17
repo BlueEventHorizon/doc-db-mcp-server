@@ -216,21 +216,17 @@ doc-db --version
 `brew install` で入るのは doc-db、設定例、モデル取得スクリプトです。TEI 本体とモデルは別途、初回だけ準備します。TEI を手で起動する必要はありません。Python 3 が利用できない場合は `brew install python` で用意してください。
 
 ```bash
-# 1. 設定例を配置する（既存の設定は上書きしない）
-mkdir -p ~/.doc-db
-cp -n "$(brew --prefix doc-db)/share/doc-db/doc-db.yaml.example" ~/.doc-db/doc-db.yaml
-
-# 2. TEI 本体をインストールし、ローカル推論に切り替える
+# 1. TEI 本体をインストールし、ローカル推論に切り替える
 brew install text-embeddings-inference
-doc-db provider set local
+doc-db provider set local  # 設定ファイルがなければ自動作成
 
-# 3. モデルの取得・照合が成功したら起動する
+# 2. モデルの取得・照合が成功したら起動する
 python3 "$(brew --prefix doc-db)/share/doc-db/provision_models.py" download && doc-db
 ```
 
 取得中は進捗が表示されます。モデルの既定の保存先は `~/.doc-db/models/` です。doc-db が Embedding と Rerank の両方を起動し、準備ができると `http://localhost:58080/mcp` で接続を受け付けます。2回目以降は `doc-db` を起動するだけです。既存の LaunchAgent で動かす場合は `doc-db` の代わりに [再起動手順](#macos-での自動起動任意) を使います。
 
-**OpenAI を使う場合**は、上記の設定配置だけを行い、TEI のインストールとモデル取得はスキップします。`doc-db provider set openai` で切り替え、[API キーを環境変数で設定](#2-推論方式の選択)してから `doc-db` を起動します。
+**OpenAI を使う場合**は、TEI のインストールとモデル取得は不要です。`doc-db provider set openai` で切り替え、[API キーを環境変数で設定](#2-推論方式の選択)してから `doc-db` を起動します。
 
 インストールを検証したい場合は `brew test blueeventhorizon/doc-db/doc-db` で、バージョン、設定例、一時データベースでの MCP 初期化を確認できます。
 
@@ -263,8 +259,9 @@ make build            # Cargo.lock に固定された依存関係でビルド
 
 ### 1. 設定ファイル配置
 
-doc-db は **`~/.doc-db/doc-db.yaml`**（固定パス）から起動時に設定を読む。
-ファイルが無い場合は fail-fast で終了する（CFG-01）。
+Rust 版の doc-db は **`~/.doc-db/doc-db.yaml`**（固定パス）を使います。ファイルがなければ、初回起動時または `doc-db provider set` の実行時に、同梱の設定例から自動作成します。既存の設定は上書きせず、不正な設定はエラーにします。`doc-db --show-config` はファイルがなくても既定値を表示し、ファイルは作成しません。
+
+旧版を使っている場合や、初回起動の前に設定を手で編集したい場合は、設定例を手動で配置できます。
 
 ```bash
 mkdir -p ~/.doc-db
@@ -308,7 +305,7 @@ log:
   level: "info" # debug/info/warn/error
 ```
 
-サンプル全体をコピーして編集してください。未知のキー・不正な値・必須項目の欠落があると起動しません。
+設定を変える場合は、作成された設定ファイルを編集してください。未知のキー・不正な値・必須項目の欠落があると起動しません。
 
 ### 2. 推論方式の選択
 

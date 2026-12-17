@@ -130,7 +130,7 @@ async fn run_with(arguments: &[String]) -> Result<()> {
         );
         return Ok(());
     }
-    let (path, cfg) = config::Config::load()?;
+    let (path, cfg) = config::Config::load(command == Command::Serve)?;
     if command == Command::ProviderGet {
         println!("{}", cfg.provider.select.as_str());
         return Ok(());

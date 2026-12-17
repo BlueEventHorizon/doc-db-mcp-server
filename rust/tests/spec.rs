@@ -1869,7 +1869,7 @@ fn api_key_is_required_at_startup_with_the_documented_fallback() {
     );
 }
 
-/// `missing_config_file_fails_startup_and_present_one_loads` の子プロセス側。単独で実行したときは何もしない。
+/// `missing_config_file_is_created_and_existing_one_is_preserved` の子プロセス側。
 #[test]
 fn child_config_load() {
     let Some(case) = child_case() else {
@@ -1877,28 +1877,38 @@ fn child_config_load() {
     };
     match case.as_str() {
         "missing" => {
-            let error = Config::load()
-                .err()
-                .expect("設定ファイルが無いのに起動できた");
-            assert!(
-                format!("{error:#}").contains("設定を読み込めません"),
-                "{error:#}"
-            );
+            let (path, cfg) = Config::load(false).unwrap();
+            assert!(!path.parent().unwrap().exists());
+            assert_eq!(cfg.server.port, 58080);
+            let (created, _) = Config::load(true).unwrap();
+            assert_eq!(created, path);
+            assert_eq!(fs::read(path).unwrap(), example_yaml().as_bytes());
         }
         "present" => {
-            let (path, cfg) = Config::load().unwrap();
+            let (path, cfg) = Config::load(true).unwrap();
             assert!(path.ends_with(".doc-db/doc-db.yaml"));
             let home = std::env::var("HOME").unwrap();
             assert_eq!(cfg.server.db_path, format!("{home}/.doc-db/docdb.sqlite"));
+            assert_eq!(cfg.server.port, 58081);
+        }
+        "invalid" | "dangling" => {
+            assert!(Config::load(false).is_err());
+            assert!(Config::load(true).is_err());
+        }
+        "provider_set" => {
+            crate::provider_cli::set(crate::config::Select::Local).unwrap();
+            let (_, cfg) = Config::load(false).unwrap();
+            assert_eq!(cfg.provider.select.as_str(), "local");
+            assert_eq!(cfg.server.port, 58080);
         }
         other => panic!("未知のケース: {other}"),
     }
     println!("CHILD-OK");
 }
 
-/// CFG-01 / DES §9.1: 設定ファイルは `$HOME/.doc-db/doc-db.yaml` に固定。無ければ起動を中止し、あれば読み込む。
+/// CFG-01 / DES §9.1: 未配置なら既定設定を作り、既存の設定やリンクは上書きしない。
 #[test]
-fn missing_config_file_fails_startup_and_present_one_loads() {
+fn missing_config_file_is_created_and_existing_one_is_preserved() {
     let workspace = Workspace::new();
     let base = std::env::current_dir()
         .unwrap()
@@ -1909,7 +1919,9 @@ fn missing_config_file_fails_startup_and_present_one_loads() {
     fs::create_dir(&empty_home).unwrap();
     let home = base.join("home");
     fs::create_dir_all(home.join(".doc-db")).unwrap();
-    fs::write(home.join(".doc-db/doc-db.yaml"), example_yaml()).unwrap();
+    let path = home.join(".doc-db/doc-db.yaml");
+    let custom = example_yaml().replace("58080", "58081");
+    fs::write(&path, &custom).unwrap();
 
     let test = "tests::spec::child_config_load";
     run_child(
@@ -1918,7 +1930,25 @@ fn missing_config_file_fails_startup_and_present_one_loads() {
         &[("HOME", empty_home.to_str().unwrap())],
         &[],
     );
+    let provider_home = base.join("provider-home");
+    fs::create_dir(&provider_home).unwrap();
+    run_child(
+        test,
+        "provider_set",
+        &[("HOME", provider_home.to_str().unwrap())],
+        &[],
+    );
     run_child(test, "present", &[("HOME", home.to_str().unwrap())], &[]);
+    assert_eq!(fs::read_to_string(&path).unwrap(), custom);
+    fs::write(&path, "server: [").unwrap();
+    run_child(test, "invalid", &[("HOME", home.to_str().unwrap())], &[]);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "server: [");
+    fs::remove_file(&path).unwrap();
+    let target = home.join("missing.yaml");
+    std::os::unix::fs::symlink(&target, &path).unwrap();
+    run_child(test, "dangling", &[("HOME", home.to_str().unwrap())], &[]);
+    assert_eq!(fs::read_link(path).unwrap(), target);
+    assert!(!target.exists());
 }
 
 // ---- 同時実行（SYN-08）とシャットダウン（GC-05） ----
