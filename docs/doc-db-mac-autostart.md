@@ -30,7 +30,7 @@ nano ~/.doc-db/doc-db.yaml
 
 サンプル全体を使ってください。必須項目の欠落や、未知の設定キー、不正値は起動エラーになります。DB とログの保存先は、自分が書き込める場所を指定します。
 
-`provider.select` で `openai` / `local` / `auto`（既定）を選びます。`local` の場合は [README の TEI とモデルの準備手順](../README.md#ローカル推論サーバーを準備する)を先に済ませ、下の plist から API キーの2行を削除します。LaunchAgent は doc-db を起動し、doc-db が必要な TEI を起動・停止します。固定モデルの既定の保存先は `~/.doc-db/models/` です。
+`provider.select` で `openai` / `local` / `auto`（既定）を選びます。`local` の場合は [README の TEI とモデルの準備手順](../ja/README.ja.md#ローカル推論サーバーを準備する)を先に済ませ、下の plist から API キーの2行を削除します。LaunchAgent は doc-db を起動し、doc-db が必要な TEI を起動・停止します。固定モデルの既定の保存先は `~/.doc-db/models/` です。
 
 `auto` ではキーがない場合やキーがあっても OpenAI の動作テストが失敗した場合に `local` を試します。ログイン直後にネットワークがまだ使えない場合も `local` に切り替わり、OpenAI が後から使えるようになってもそのプロセス内では戻りません。既存の OpenAI DB を確実に使う運用なら `openai` を明示してください。その場合は通信が回復するまで正常に起動できません。
 

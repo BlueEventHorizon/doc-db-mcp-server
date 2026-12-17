@@ -1,209 +1,23 @@
+English | [日本語](ja/README.ja.md)
+
 # doc-db MCP Server
 
 [![License MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![MCP](https://img.shields.io/badge/MCP-Compatible-green.svg)](https://modelcontextprotocol.io/)
 
-Markdown ドキュメントを **Embedding + BM25 + 全文 GREP** の 3 signal で横断検索し、
-必要に応じて **Rerank** で並べ替える汎用 MCP サーバー（Streamable HTTP transport）。Embedding と Rerank の推論は、**OpenAI の API** でも、**自分の Mac 上のローカル推論（TEI［Hugging Face の Text Embeddings Inference］+ 日本語モデル `ruri-v3`）** でも動かせます。ローカルなら API キーは要らず、動かしている間は、文書も質問も Mac の外へ出ません（モデルの初回取得だけ、Hugging Face に接続します）。
+doc-db is a general-purpose MCP server that searches Markdown with **embeddings, BM25, and full-text GREP** and optionally reranks the results. It uses Streamable HTTP and ships as a single Rust binary with SQLite bundled. See [VERSION](VERSION) and [CHANGELOG.md](CHANGELOG.md) for the canonical version and release history.
 
-AI アシスタント（Claude Code 等）が、プロジェクトの仕様書・設計書・ルールから、作業に必要な文書を**取りこぼさず**見つけられるようにする。単一バイナリで配布し、Homebrew で導入できる（現バージョンは `VERSION` / `CHANGELOG.md` が canonical）。
+AI assistants such as Claude Code read project specifications, designs, and rules as they work. As the number of files grows, it gets harder to tell which ones to read. Loading them all can exceed the context limit, while searching only for exact keywords can miss relevant documents. doc-db searches pre-indexed Markdown for natural-language questions in English or Japanese, IDs, filenames, identifiers, and arbitrary terms.
 
-## 特長
+Inference for embeddings and reranking can run through the **OpenAI API** or locally on an **Apple Silicon Mac** with Hugging Face's Text Embeddings Inference (TEI) and the Japanese `ruri-v3` models. Local inference needs no API key and keeps documents and questions on your Mac while it runs. The first model download connects to Hugging Face. The default `auto` setting chooses local inference if there is no API key.
 
-- 質問は、日本語・英語のどんな自然な文章でもよい。ID・ファイル名・識別子を含んでいても探せる
-- 意味（Embedding）・用語（BM25）・文字列（GREP）の 3 つの方法を並行して使い、候補を取りこぼさない
-- 推論は、OpenAI とローカル（Apple Silicon Mac 上の TEI）から選べる。ローカルは API キー不要で、動かしている間は、文書も質問も Mac の外へ出ない。既定の `auto` は、キーが無ければローカルを選ぶ
-- 同じ内容の文書は Embedding を共有する。branch を切り替えても、再計算の費用は差分だけ
-- 文書の一覧を渡して同期するだけで、削除したファイルにも追従する
+Unchanged files share embeddings across branches, so only changed files incur recomputation costs. Syncing a complete file list also removes deleted files from the series being synced.
 
-![二層の設計。AI が質問を送り、doc-db が候補を漏れなく返し、AI が本文を読んで必要な文書を選ぶ](docs/images/two-layer.svg)
+![Two-layer search: The AI sends a question, doc-db returns a broad set of candidates, and the AI reads the text to decide which documents it needs.](docs/images/two-layer.en.svg)
 
-## 何の問題を解決するのか
+## Installation
 
-AI アシスタント（Claude Code 等）は、プロジェクトの仕様書・設計書・ルールドキュメントを
-「その都度読んで」作業する。ファイル数が増えると:
-
-- どのドキュメントが関連するか判断できない
-- すべて読み込むとコンテキスト上限を超える
-- キーワードが一致しないと関連文書が見つからない
-
-**doc-db** は MCP ツールとしてこれを解決する。事前にインデックスした Markdown を、
-自然言語クエリ・ID 文字列・自由語のいずれからでも取り出せるようにする。
-
-## 設計思想（PHIL-01 二層アーキ）
-
-doc-db は「関連文書の**候補**を漏れなく返す」ことに責任を持ち、
-「本当に必要な文書か」の最終判定は **上位 AI agent 側**に委ねる二層構成を取る。
-
-- **Layer 1（本サーバー）**: Embedding + BM25 + GREP を並列実行し **over-recall**
-  な候補プールを返す。取りこぼしを最重要視する。
-- **Layer 2（AI agent）**: 返された chunk の `origin_signals` / `heading_path` /
-  本文を見て、本文まで読むべき文書を選定する。
-
-LLM Rerank は **ranking 最適化のためのオプション**であり、recall を広げる手段では
-ない（PHIL-02）。
-
-詳細: [`docs/AI_INTEGRATION_GUIDE.md`](docs/AI_INTEGRATION_GUIDE.md)
-
-## 検索の仕組み（どの技術が何を担当するか）
-
-1 回の `query` で、次の方法を**並行して**使い、見つかった候補を 1 つにまとめて返す。どの方法で見つけたかは、各チャンクの `origin_signals` に入る。
-
-![検索の仕組み。質問を、意味・用語・文字列の 3 つの方法で並行して探し、見つけた方法を添えて 1 つにまとめて返す](docs/images/search-signals.svg)
-
-| 方法                          | 何をするか                                                                                       | 得意                                     | 苦手                         | 使う入力                                   |
-| ----------------------------- | ------------------------------------------------------------------------------------------------ | ---------------------------------------- | ---------------------------- | ------------------------------------------ |
-| Embedding（`emb`）            | 質問とチャンクを、意味を表すベクトルにして、近さで探す                                           | 言い換え・自然な文章・英語と日本語の違い | ID・ファイル名・低頻度の語   | 質問の文章全体                             |
-| BM25（`lex`）                 | 質問の語が本文に出る回数で点を付ける（よく出る語は低く、珍しい語は高く）                         | 用語・名詞                               | 意味の言い換え               | 質問の文章（サーバーが語に分ける）         |
-| 全文 GREP（`grep`）           | 質問から自動検出した識別子らしい語や、明示された語句を、本文・見出し・文書パスから部分一致で探す | ID・ファイル名・識別子                   | 意味の近さ                   | 自動検出した語 + 引用した語句 + `literals` |
-| Rerank（`mode=rerank`、任意） | 集まった候補を、質問との関連度で並べ替える（OpenAI は LLM、ローカルは cross-encoder）            | 順位の精度                               | 候補を増やすこと（できない） | 候補の先頭 `top_n × rerank.factor` 件      |
-
-- **日本語**: 日本語は語の区切りがないので、BM25 は、字種の切れ目（漢字 2 文字以上・カタカナ 3 文字以上の連続）で語に分け、長い連続は 2 文字ずつの語も数える。ひらがな（助詞など）は語にしない。質問は、日本語・英語のどんな文章でもよい。そのものを探したい語句（ひらがなを含む固有の語句など）は、質問の中で `「」` や `` ` `` で囲むと、全文 GREP で探す。
-- **ID・ファイル名・識別子**: 質問の中に、`FNC-001`、`design_token.md`、`max_chunk_size`、`StreamManager` のような語があれば、サーバーが形で見分けて GREP する。多数のチャンクに出る語（一致が `max(top_n × 3, 30)` 件を超える語）は、GREP の対象から外し、BM25 に任せる。形では見分けられない固有名（日本語の固有名詞など）は、呼び出し側が `literals` に追加する。
-- **候補の集め方**: emb と lex は、チャンクの上位 `top_n` 件に加えて、上位 `top_n` 件の文書それぞれの最良のチャンクを候補にする。チャンクを多数持つ文書が上位を占めても、ほかの文書が押し出されない。
-- **失敗したとき**: 質問の Embedding に失敗すると、既定では `EMBEDDING_FAILED` のエラーを返す（呼び出し側が、推論プロバイダーの失敗を見落とさないため）。`lexical_fallback: true` を指定した呼び出し側には、`all` / `rerank` が、BM25 と GREP の結果を返し、`warnings` に知らせる。Rerank に失敗したら、並べ替えずに合算した順序で返し、`warnings` に知らせる。
-- **最終判定**: 本サーバーは、取りこぼしのない候補を返すことに責任を持つ。必要な文書かどうかの判定は、呼び出し側の AI が、`origin_signals`・見出し・本文を見て行う。
-
-### 各方法の中身（何を作って、どう探すか）
-
-**登録するとき: 文書を「チャンク」に分ける**
-
-- Markdown を、見出しの区切りで小さな単位（チャンク）に分けます。長い節は、さらに等分します。
-- 各チャンクは、親の見出しをたどった名前（見出し階層パス。例: `設計 > 検索 > BM25`）を持ちます。どの文書のどの節かが、検索結果で分かります。
-
-**Embedding: 意味の近さで探す**
-
-- チャンクの「見出し階層パス + 本文」を、AI モデルで「意味を表す数値の並び（ベクトル）」に変えて保存します。質問も同じ方法で変え、近いものを探します。
-- 言葉が違っても、意味が近ければ見つかります（「登録のやり方」と「追加手順」など）。
-- 内容が変わっていない文書は、再計算しません（[重複 Embedding 排除](#ハッシュベース-dedup-dif-02--embedding-は-series-間で共有される)）。
-
-**BM25: 用語の出現で探す。質問から「語」を作る**
-
-質問に出てくる語が、各チャンクに何回出るかで点を付けます。多くのチャンクに出る語は点が低く、珍しい語は点が高くなります。
-
-日本語は語の区切りがないので、辞書は使わず、文字の種類の切れ目で語を作ります。
-
-```
-質問: 「名刺の登録方法について教えて」
-  漢字が続く部分（名刺、登録方法）を語にする
-  長い語は、2 文字ずつにも分ける（登録、録方、方法）
-  ひらがな（の・について・て）は、語にしない
-  → 語: 名刺, 登録方法, 登録, 録方, 方法
-```
-
-英数字は、つながった部分を 1 語にします（`FNC-001` のような ID も 1 語）。比べる前に、全角・半角と大文字・小文字をそろえます。質問に `FNC-001` のような ID があれば、その ID を含むチャンクに加点します。ひらがなを含む語（「書き写しの誤り」など）は語にならないので、そのものを探すときは、次の GREP の仕組み（`「」` で囲む）を使います。
-
-**全文 GREP: 識別子らしい語や明示した語句を、その文字列で探す**
-
-既定の `mode: all` と `mode: rerank` では、doc-db 本体が質問文から**識別子らしい見た目の語だけ**を自動抽出します。Rust の正規表現などで文字の並びを判定しており、AI や辞書で専門用語かどうかを判断したり、同義語を追加したりはしません。
-
-| 見つける形                   | 例                                  |
-| ---------------------------- | ----------------------------------- |
-| ID・ハイフンでつないだ語     | `FNC-001`、`doc-db`                 |
-| 拡張子つきのファイル名・パス | `design_token.md`、`rust/search.rs` |
-| snake_case                   | `max_chunk_size`                    |
-| CamelCase                    | `StreamManager`                     |
-| 英字と数字が混ざった語       | `BM25`、`SHA256`、`v0.5.0`          |
-
-たとえば「LaunchAgent の再起動手順を教えて」なら、`LaunchAgent` は大文字・小文字の並びから自動検出されますが、`再起動手順` は自動では GREP しません。後者もその文字列で探すなら、質問を `LaunchAgent の「再起動手順」を教えて` と書くか、呼び出し側が `literals` に渡します。自動検出した語が多くのチャンクに一致する場合は除外しますが、引用や `literals` で明示した語句はこの制限を受けません。
-
-BM25 は質問を語に分けて、**見出しと本文**での出現から順位を付けます。GREP は正規化した文字列の**部分一致**を調べ、見出しと本文に加えて**文書パス**も探します。たとえば `design_token.md` が本文に書かれていなくても、ファイル名で拾えます。`mode: grep` を明示した場合は、自動抽出せず、質問欄の文字列全体を検索します。
-
-**候補をまとめる**
-
-- 3 つの方法の結果を合わせます。同じチャンクは 1 つにまとめ、見つけた方法を `origin_signals` に全部入れます。複数の方法で見つかったものを先に並べます。
-- 1 つの文書が上位を占めて、ほかの文書を押し出さないよう、上位の文書は、その文書の最良のチャンクも必ず候補に入れます。
-
-**Rerank: 並べ替えの精度を上げる（任意）**
-
-- `mode=rerank` のとき、候補の上位について、質問との関連度を AI モデルに採点させて並べ替えます。OpenAI では LLM、ローカルでは、質問と候補を組にして採点する専用モデル（cross-encoder）を使います。
-- 並べ替えるだけで、候補は増えません。失敗したときは、並べ替えずに返し、`warnings` で知らせます。OpenAI の Rerank が失敗しても、ローカルの接続先（`local.rerank_base_url`）を設定してあれば、ローカルで再試行します。
-
-**さらに詳しく知りたい方へ**
-
-- 設計の詳細（語の作り方の評価、各しきい値の根拠、返す項目）: [DES-001 §6 検索パイプライン詳細](docs/specs/base/design/DES-001_doc_db_mcp_server_design.md)
-- 検索技術の一般的な解説（lexical / dense / hybrid / reranking の違い）: [要件定義書・設計書を見落とさないための検索技術](docs/要件定義書・設計書を見落とさないための検索技術.md)
-
-## 主な特徴
-
-| 特徴                    | 説明                                                                                                                                                    |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **3 signal 並列検索**   | Embedding / BM25 / 全文 GREP を並列実行し `origin_signals` を各 chunk に付与（GREP は、質問から検出した特殊な語と `literals` の語を探す）               |
-| **ID・ファイル名対応**  | `FNC-001` のような ID、`design_token.md` のようなファイル名、`StreamManager` のような識別子は、質問の文章から自動で検出して GREP する（文書パスも対象） |
-| **Rerank（任意）**      | 3 signal で集めた候補を、OpenAI の LLM またはローカルの cross-encoder で再ランク（`mode=rerank`）                                                       |
-| **local_path 経路**     | 大容量 Markdown は本文送信なしでサーバー側から絶対パスで読み込み可（v0.1.8+）                                                                           |
-| **重複 Embedding 排除** | 同一内容は hash で検出し Embedding を共有。branch/series を低コストで多重管理                                                                           |
-| **series 削除**         | branch 単位で `delete_series` により record から除去（v0.1.9+）                                                                                         |
-| **desired-state 同期**  | `sync_documents` で削除ファイルにも追従（欠落 path を即時切り離し。v0.2.0+）                                                                            |
-| **シングルバイナリ**    | Rust と同梱 SQLite。Homebrew tap で 1 コマンド導入                                                                                                      |
-| **ゴミ箱経由の削除**    | KEY 削除は即時物理削除せずゴミ箱投入。保持期間（デフォルト 3 日）経過後に自動最終処分。期間内は復活可能                                                 |
-| **SSRF 防御**           | URL 登録（既定は無効）は、プライベート IP を既定で拒否                                                                                                  |
-
-## アーキテクチャ
-
-MCP クライアントから見た全体構成:
-
-```mermaid
-flowchart TD
-    Client["MCP クライアント<br/>(Claude Code / Desktop 等)"]
-    Client -->|"Streamable HTTP (MCP 2025-03)<br/>http://localhost:58080/mcp"| Tools
-
-    subgraph "MCP Server (rmcp) — 11 tools"
-        Tools["upsert_documents / delete_documents / delete_series<br/>query / list_indexes / trash_index / list_trashed_indexes / restore_index<br/>sync_documents / get_sync_status / schedule_delete_series"]
-        Chunker["Chunker<br/>(見出し境界チャンク分割)"]
-        Embedder["Embedder<br/>(OpenAI / ローカル TEI)"]
-        SearchPipeline["Search Pipeline<br/>emb + lex + grep 並列"]
-        Reranker["Reranker<br/>(LLM / cross-encoder)"]
-        Store["Store (SQLite)<br/>WAL / chunks / embeddings"]
-
-        Tools --> Chunker
-        Tools --> Embedder
-        Tools --> SearchPipeline
-        SearchPipeline --> Reranker
-        Chunker --> Store
-        Embedder --> Store
-        SearchPipeline --> Store
-    end
-
-    Trash["Trash Worker<br/>(ゴミ箱の自動最終処分)"] -.->|"保持期間超過分を物理削除"| Store
-```
-
-`query` 内部の 3 signal 検索パイプライン（PHIL-01 の詳細）:
-
-```mermaid
-flowchart LR
-    Query(["クエリ"]) --> Emb["Embedding 検索<br/>(ベクトル類似度)"]
-    Query --> Lex["BM25 検索<br/>(語彙頻度)"]
-    Query -->|"特殊な語 + literals"| Grep["全文 GREP<br/>(literal 一致)"]
-
-    Emb --> Merge["候補プール統合<br/>(origin_signals 付与)"]
-    Lex --> Merge
-    Grep --> Merge
-
-    Merge -->|"mode=rerank のみ"| Rerank["Rerank<br/>(ranking 最適化)"]
-    Merge -->|"mode=all (デフォルト)"| Result(["検索結果"])
-    Rerank --> Result
-```
-
-### レイヤー構成
-
-| モジュール             | 責務                                                        |
-| ---------------------- | ----------------------------------------------------------- |
-| `rust/main.rs`         | CLI、MCP 待受、定期回収ワーカー                             |
-| `rust/server.rs`       | MCP ツール、KEY 単位の排他制御、同期ジョブ                  |
-| `rust/search.rs`       | Embedding / BM25 / 全文 GREP / LLM Rerank                   |
-| `rust/chunker.rs`      | Markdown の見出し境界チャンク分割                           |
-| `rust/network.rs`      | OpenAI / ローカル TEI、URL 取得、ローカルファイルの読み取り |
-| `rust/tei.rs`          | ローカル推論（TEI）の子プロセスの起動と停止                 |
-| `rust/original.rs`     | `local_path` の文書の本文を、検索のときに実ファイルから復元 |
-| `rust/provider_cli.rs` | `doc-db provider get/set`                                   |
-| `rust/store.rs`        | SQLite、WAL、差分登録と削除予約のトランザクション           |
-| `rust/config.rs`       | YAML 設定（`~/.doc-db/doc-db.yaml`）                        |
-
-上位レイヤーのみが下位を参照する。循環依存なし。
-
-## インストール
-
-### Homebrew（推奨）
+### Homebrew (recommended)
 
 ```bash
 brew tap blueeventhorizon/doc-db https://github.com/BlueEventHorizon/doc-db-mcp-server
@@ -211,77 +25,73 @@ brew install blueeventhorizon/doc-db/doc-db
 doc-db --version
 ```
 
-#### ローカル推論で初回起動する（Apple Silicon Mac）
+#### First launch with local inference (Apple Silicon Mac)
 
-`brew install` で入るのは doc-db、設定例、モデル取得スクリプトです。TEI 本体とモデルは別途、初回だけ準備します。TEI を手で起動する必要はありません。Python 3 が利用できない場合は `brew install python` で用意してください。
-
-```bash
-# 1. TEI 本体をインストールし、ローカル推論に切り替える
-brew install text-embeddings-inference
-doc-db provider set local  # 設定ファイルがなければ自動作成
-
-# 2. モデルの取得・照合が成功したら起動する
-python3 "$(brew --prefix doc-db)/share/doc-db/provision_models.py" download && doc-db
-```
-
-取得中は進捗が表示されます。モデルの既定の保存先は `~/.doc-db/models/` です。doc-db が Embedding と Rerank の両方を起動し、準備ができると `http://localhost:58080/mcp` で接続を受け付けます。2回目以降は `doc-db` を起動するだけです。既存の LaunchAgent で動かす場合は `doc-db` の代わりに [再起動手順](#macos-での自動起動任意) を使います。
-
-**OpenAI を使う場合**は、TEI のインストールとモデル取得は不要です。`doc-db provider set openai` で切り替え、[API キーを環境変数で設定](#2-推論方式の選択)してから `doc-db` を起動します。
-
-インストールを検証したい場合は `brew test blueeventhorizon/doc-db/doc-db` で、バージョン、設定例、一時データベースでの MCP 初期化を確認できます。
-
-#### アップデート（Homebrew）
+After installing doc-db, paste the following commands together. They install TEI and Python, download and verify the models, and start doc-db only if those steps succeed. You don't need to edit the configuration file or start TEI yourself. See [Prepare local inference](#prepare-local-inference) for the tested setup and memory notes.
 
 ```bash
-brew update                                    # tap（Formula）を最新にする
-brew upgrade blueeventhorizon/doc-db/doc-db    # 新しい版をビルドして入れ替える
-doc-db --version                               # インストールされた版を確認
+brew install text-embeddings-inference python &&
+doc-db provider set local &&
+"$(brew --prefix)/bin/python3" "$(brew --prefix doc-db)/share/doc-db/provision_models.py" download &&
+doc-db
 ```
 
-- `brew upgrade` が入れ替えるのはバイナリだけです。**動いている doc-db は、起動した時点の古い版のままです。** アップデート後に再起動してください。
-  - LaunchAgent で自動起動している場合: [macOS での自動起動](#macos-での自動起動任意)の「アップデート後の再起動」を参照。
-  - 手動で起動している場合: プロセスを止めて、`doc-db` を起動し直す。
-- `brew upgrade` は `~/.doc-db/` 配下（設定ファイル・SQLite・ログ）を変更しません。Formula はバイナリ、設定例、モデル準備スクリプトを配置します。
-- 設定項目の追加や DB の再構築が必要な変更は、[CHANGELOG.md](CHANGELOG.md) に書かれます。アップデート前に確認してください。
+The first run downloads the models from Hugging Face, shows progress, and stores them in `~/.doc-db/models/` by default. doc-db starts both the embedding and reranking processes. When it prints `doc-db ... 起動 (127.0.0.1:58080)` (started), you can [register your MCP client](#4-register-your-mcp-client). On subsequent runs, just start `doc-db`. If you already run it as a LaunchAgent, follow the [restart instructions](#restart-after-an-upgrade) instead of running `doc-db` yourself.
 
-### ソースからビルド
+**Using OpenAI?** Skip the TEI installation and model download. Run `doc-db provider set openai`, [set your API key as an environment variable](#2-choose-an-inference-provider), and start `doc-db`.
 
-Rust の安定版ツールチェーン、C コンパイラ、CMake が必要です。
+To check the installed version, sample configuration, and MCP initialization against a temporary database, run `brew test blueeventhorizon/doc-db/doc-db`.
+
+#### Upgrade with Homebrew
+
+```bash
+brew update                                    # Refresh the tap and formula
+brew upgrade blueeventhorizon/doc-db/doc-db    # Build and install the new version
+doc-db --version                               # Check the installed version
+```
+
+`brew upgrade` replaces the binary on disk. **A running doc-db process keeps using the old version until you restart it.** If you started it by hand, stop the process and start `doc-db` again. If it runs as a LaunchAgent, see [Restart after an upgrade](#restart-after-an-upgrade).
+
+The upgrade leaves `~/.doc-db/` (configuration, SQLite database, and logs) untouched. The formula installs the binary, sample configuration, and model provisioning script. Check [CHANGELOG.md](CHANGELOG.md) before upgrading for new configuration fields or changes that require rebuilding the database.
+
+### Build from source
+
+You need the stable Rust toolchain, a C compiler, and CMake.
 
 ```bash
 git clone https://github.com/BlueEventHorizon/doc-db-mcp-server.git
 cd doc-db-mcp-server
-make build            # Cargo.lock に固定された依存関係でビルド
-./doc-db --version    # VERSION ファイルの値が表示される
+make build            # Build with dependencies locked in Cargo.lock
+./doc-db --version    # Print the value from VERSION
 ```
 
-## セットアップ
+## Setup
 
-### 1. 設定ファイル配置
+### 1. Configure doc-db
 
-Rust 版の doc-db は **`~/.doc-db/doc-db.yaml`**（固定パス）を使います。ファイルがなければ、初回起動時または `doc-db provider set` の実行時に、同梱の設定例から自動作成します。既存の設定は上書きせず、不正な設定はエラーにします。`doc-db --show-config` はファイルがなくても既定値を表示し、ファイルは作成しません。
+The Rust server uses **`~/.doc-db/doc-db.yaml`**. If the file is missing, the first startup or `doc-db provider set` creates it from the bundled example. Existing configuration is not overwritten, and invalid configuration causes an error. `doc-db --show-config` shows the defaults if the file is missing and does not create it.
 
-旧版を使っている場合や、初回起動の前に設定を手で編集したい場合は、設定例を手動で配置できます。
+If you're using an older release or want to edit the configuration before first startup, copy the example yourself:
 
 ```bash
 mkdir -p ~/.doc-db
 cp -n "$(brew --prefix doc-db)/share/doc-db/doc-db.yaml.example" ~/.doc-db/doc-db.yaml
-# ソースからビルドした場合は、このリポジトリの doc-db.yaml.example を使う
+# If you built from source, use doc-db.yaml.example from this repository.
 ```
 
-設定例の抜粋（全項目と既定値は [doc-db.yaml.example](doc-db.yaml.example) を参照）:
+Here's an excerpt. For all fields and defaults, see [doc-db.yaml.example](doc-db.yaml.example).
 
 ```yaml
 server:
   port: 58080
-  db_path: "~/.doc-db/docdb.sqlite" # `~/` は $HOME に展開される（v0.1.10+）
+  db_path: "~/.doc-db/docdb.sqlite" # `~/` expands to $HOME (v0.1.10+)
 provider:
   select: auto # openai | local | auto
 local:
   manage_tei: true
-  # db_path を省略すると、server.db_path の拡張子の前に .local を入れたパスを使う
+  # If db_path is omitted, doc-db inserts .local before the extension of server.db_path.
 embedding:
-  model: "text-embedding-3-large" # 変更時は DB 再構築が必要
+  model: "text-embedding-3-large" # Changing this requires rebuilding the DB.
   dim: 3072 # -3-large=3072 / -3-small=1536
   timeout_seconds: 60
 rerank:
@@ -294,112 +104,105 @@ bm25:
   k1: 1.5
   b: 0.75
 fetcher:
-  enabled: false # URL からの文書取得（url 指定）を有効にする。省略時は無効
+  enabled: false # Enable document ingestion via url; disabled if omitted.
   timeout_seconds: 30
   allow_private: false
 trash:
-  retention_days: 3 # ゴミ箱投入から自動最終処分までの保持日数
-  interval_seconds: 3600 # 自動最終処分ワーカーのチェック間隔
+  retention_days: 3 # Days to retain trashed indexes before automatic purging.
+  interval_seconds: 3600 # How often the purge worker checks for expired entries.
 log:
-  path: "~/.doc-db/doc-db.log" # 省略可（省略時デフォルト値と同じ）。"stdout"/"stderr" も指定可
+  path: "~/.doc-db/doc-db.log" # Optional; defaults to this path. Also accepts "stdout" or "stderr".
   level: "info" # debug/info/warn/error
 ```
 
-設定を変える場合は、作成された設定ファイルを編集してください。未知のキー・不正な値・必須項目の欠落があると起動しません。
+Edit the generated file to change these settings. Unknown keys, invalid values, or missing required fields prevent startup.
 
-### 2. 推論方式の選択
+### 2. Choose an inference provider
 
-`provider.select` で推論方式を選びます。
+Use `provider.select` to choose a provider. You can check the configured value with `doc-db provider get` and change it with `doc-db provider set local` (or `openai` / `auto`) without editing YAML. See `doc-db provider --help`. `set` only changes the configuration; restart doc-db to apply it and check the startup log to see which provider was selected.
 
-YAML を直接編集せずに、`doc-db provider get` で設定値を確認し、`doc-db provider set local`（または `openai` / `auto`）で変更できます。使い方は `doc-db provider --help` を参照してください。`set` は設定のみを変更します。反映には doc-db の再起動が必要で、再起動後に選ばれた方式は起動ログで確認できます。
+| Provider         | Startup behavior                                                                                                                                                                 |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `openai`         | Requires a successful OpenAI probe at startup. Set `OPENAI_API_DOCDB_KEY`, or `OPENAI_API_KEY` if the former is unset. Do not put the key in YAML.                               |
+| `local`          | No API key is needed. After one-time setup, doc-db starts TEI for embeddings and reranking.                                                                                      |
+| `auto` (default) | Without an API key, selects `local`. With a key, probes OpenAI and tries to start with `local` if the probe fails. The decision is made once at startup and recorded in the log. |
 
-- `openai`: 起動時に OpenAI への動作テストが必要。API キーは `OPENAI_API_DOCDB_KEY`（未設定なら `OPENAI_API_KEY`）で渡し、YAML には書きません。
-- `local`: API キーは不要。初回の準備後は、doc-db が Embedding・Rerank 用の TEI を起動します。
-- `auto`（既定）: キーがなければ `local`。キーがあれば OpenAI を動作テストし、失敗した場合は `local` で起動を試みます。決定は起動時の1回で、ログで確認できます。
+`openai` and `local` use separate databases. Your existing OpenAI index stays at `server.db_path`. When switching to local inference, sync each KEY and series again into the local database. OpenAI vectors cannot be reused in the local database.
 
-`openai` と `local` は別の DB を使います。既存の OpenAI インデックスは `server.db_path` に残ります。`local` に移る場合は別の DB に各 KEY・series を同期し直してください。OpenAI のベクトルをローカル DB にコピーしては使えません。
+#### Prepare local inference
 
-#### ローカル推論サーバーを準備する
+The tested setup is **macOS on Apple Silicon (Metal) with Text Embeddings Inference (TEI) 1.10.0**. The stated memory requirement is **32 GB**, but testing was done **only on a 64 GB Mac**; machines with less memory are unverified. On the 64 GB machine, the embedding process temporarily allocated 53–56 GB during startup.
 
-検証した構成は **macOS・Apple Silicon（Metal）、Text Embeddings Inference（TEI）1.10.0** です。必要メモリは **32GB** としていますが、実測は **64GB の Mac のみ**で、それより少ない Mac での動作は未検証です。64GB 機の起動途中には Embedding 側が一時的に 53〜56GB を確保しました。
-
-[TEI](https://github.com/huggingface/text-embeddings-inference/tree/v1.10.0) の `text-embeddings-router` を `brew install text-embeddings-inference` で用意し、Python 3 で固定 revision のモデルを取得します。取得時は Hugging Face に接続します。
+Install the [TEI](https://github.com/huggingface/text-embeddings-inference/tree/v1.10.0) `text-embeddings-router` with `brew install text-embeddings-inference`, then use Python 3 to download pinned model revisions from Hugging Face:
 
 ```bash
 python3 "$(brew --prefix doc-db)/share/doc-db/provision_models.py" download
-# ソースからビルドした場合: python3 scripts/local/provision_models.py download
+# If you built from source: python3 scripts/local/provision_models.py download
 ```
 
-モデルの取得中は、ファイルごとに受信済みのバイト数を表示します。総量が分かる場合は割合も表示し、受信後はハッシュを照合します。
+The script reports bytes received per file and the percentage when the total size is known. It verifies hashes after each download.
 
-モデルの既定の保存先は `~/.doc-db/models/` です。別の場所を使う場合は `download <保存先>` と `local.models_dir` に同じ場所を指定します。旧手順で `~/.cache/doc-db/models` に取得済みなら、`local.models_dir` でその場所を指定でき、再取得は不要です。
+Models go to `~/.doc-db/models/` by default. To use another directory, give the same path to `download <保存先>` (`<保存先>` is the destination) and `local.models_dir`. If you already downloaded the models to `~/.cache/doc-db/models` using the previous instructions, point `local.models_dir` there instead of downloading them again.
 
 ```bash
 doc-db provider set local
 ```
 
-`doc-db` は `PATH` 上の TEI を二つの空きループバックポートで起動し、両方の応答を待ってから MCP の待受を始めます。起動時にモデルはダウンロードしません。停止時は doc-db が起動した TEI も停止します。
+`doc-db` starts two TEI processes from `PATH` on available loopback ports and waits for both to respond before listening for MCP connections. It does not download models at startup. When doc-db stops, it also stops the TEI processes it started.
 
-別途管理する TEI を使う場合は `local.manage_tei: false` と接続先を指定します。既存のカスタム接続先を指定して `manage_tei` を省略した場合も、従来どおり外部管理の TEI に接続します。
+To use separately managed TEI, set `local.manage_tei: false` and provide the endpoints. If you have existing custom endpoints and omit `manage_tei`, doc-db continues to connect to the externally managed TEI.
 
-### 3. doc-db を起動する
+### 3. Start doc-db
 
-選択した推論方式の準備ができたら `doc-db` を起動します。`doc-db --show-config` は解決した設定を表示しますが、通信はせず、実際に選ばれた provider は表示しません。
+Once your provider is ready, start `doc-db`. `doc-db --show-config` prints the resolved settings without making network calls or reporting which provider would actually be selected.
 
-**ログはサーバー自身が `log.path` を開いて書き込む**（v0.1.12+）。従来のような
-`doc-db > /tmp/doc-db.log 2>&1 &` というシェルリダイレクトは不要:
+**The server opens and writes to `log.path` itself** (v0.1.12+), so you no longer need to redirect output with `doc-db > /tmp/doc-db.log 2>&1 &`.
 
 ```bash
-doc-db &                  # ログは ~/.doc-db/doc-db.log (デフォルト) に書き込まれる
-make show-log             # ログを tail -f で追跡
-make show-config          # 解決済みの config/log/db パスを確認
-doc-db --show-config      # 同上（make を経由しない直接呼び出し）
+doc-db &                  # Writes logs to ~/.doc-db/doc-db.log by default
+make show-log             # Follow the log with tail -f
+make show-config          # Show the resolved configuration, log, and database paths
+doc-db --show-config      # Same as above, without make
 ```
 
-Rust 版は `127.0.0.1` で待ち受けます。同じマシン上の信頼できるクライアントから `http://localhost:58080/mcp` に接続してください。ブラウザーからの Origin 付きリクエストは拒否します。`local_path` はサーバープロセスが読み取れる通常ファイルを参照できます。
+The Rust server listens on `127.0.0.1`. Connect from a trusted client on the same machine at `http://localhost:58080/mcp`. Requests with a browser Origin header are rejected. `local_path` can refer to regular files readable by the server process.
 
-既存の SQLite を引き継ぐときは、Go 版を停止してデータベースをバックアップしてから Rust 版を起動してください。
+If you're keeping an existing SQLite database, stop the Go server and back up the database before starting the Rust server.
 
-### macOS での自動起動（任意）
+#### Start automatically on macOS (optional)
 
-Mac へのログイン時に doc-db を自動起動する場合は、LaunchAgent を設定する。
-provider の選択、API キーの渡し方、起動確認、設定変更・停止の手順は、
-[macOS 自動起動手順](docs/doc-db-mac-autostart.md)を参照。
+To start doc-db at login, set up a LaunchAgent. The [macOS autostart guide](docs/doc-db-mac-autostart.md) covers provider selection, supplying the API key, checking startup, changing settings, and stopping the server.
 
-手順書の plist は、ラベルを `com.local.doc-db` としています。これは**例示名**です。別のラベル
-（例: `com.blueeventhorizon.doc-db`）で登録している場合は、以下のコマンドでそのラベルを指定します。
+The guide uses `com.local.doc-db` as an example plist label. If you run `launchctl` directly, use the label and plist path you actually registered.
 
-#### アップデート後の再起動
+##### Restart after an upgrade
 
-`brew upgrade` の後に、新しい版で動かし直します。
+After `brew upgrade`, restart doc-db to run the new version.
 
-- **このリポジトリを clone している場合**: 作業ディレクトリで `make` を使う（`scripts/doc_db_server.sh`）。
+- **If you cloned this repository**, run these commands from the working directory. They use `scripts/doc_db_server.sh`:
 
   ```bash
-  make server-status     # 動いているプロセス、待受ポート、インストール済みの版を表示（古い版のままなら警告）
-  make server-restart    # 再起動
-  make server-stop       # 登録を外して止める（kill だけでは KeepAlive で再起動してしまう）
-  make server-start      # 登録して起動する
+  make server-status     # Show the running process, listening port, and installed version; warn if the running version is older
+  make server-restart    # Restart the server
+  make server-stop       # Unregister and stop it (kill alone lets KeepAlive restart it)
+  make server-start      # Register and start it
   ```
 
-  ラベルが `com.local.doc-db` でない場合は、環境変数 `DOCDB_LAUNCH_LABEL` を付ける。plist のパスが
-  標準（`~/Library/LaunchAgents/<ラベル>.plist`）でない場合は `DOCDB_LAUNCH_PLIST` も付ける。
+  The script detects the LaunchAgent if it finds exactly one matching plist. If it cannot identify yours, set `DOCDB_LAUNCH_LABEL`. If the plist is not at `~/Library/LaunchAgents/<label>.plist`, also set `DOCDB_LAUNCH_PLIST`.
 
   ```bash
   DOCDB_LAUNCH_LABEL=com.blueeventhorizon.doc-db make server-restart
   ```
 
-  ラベルが違うと `エラー: plist がありません: ~/Library/LaunchAgents/com.local.doc-db.plist` で失敗します。
-  登録済みのラベルは、`launchctl list | grep -i doc-db` で確認できます。
+  If the label doesn't match, you may see `エラー: plist がありません: ~/Library/LaunchAgents/com.local.doc-db.plist` (plist not found). Check the registered label with `launchctl list | grep -i doc-db`.
 
-- **Homebrew だけで入れた場合**: `make` と `scripts/` は Homebrew で配布されません。手順書の
-  「4. 設定を変更した場合」の `launchctl bootout` → `launchctl bootstrap` で、登録し直してください。
+- **If you installed only through Homebrew**, the repository's Makefile and `scripts/` are not included. Re-register the agent with `launchctl bootout` followed by `launchctl bootstrap`, as shown under `4. 設定を変更した場合` (After changing settings) in the [macOS autostart guide](docs/doc-db-mac-autostart.md).
 
-### 4. MCP クライアントへの登録
+### 4. Register your MCP client
 
-Streamable HTTP transport のため **URL 形式**で登録する（subprocess `command` は使わない）。
+Register the server by **URL** for Streamable HTTP. Do not use a subprocess `command`.
 
-**Claude Code（user scope）**:
+**Claude Code (user scope):**
 
 ```bash
 claude mcp add --transport http -s user doc-db http://localhost:58080/mcp
@@ -417,181 +220,284 @@ claude mcp add --transport http -s user doc-db http://localhost:58080/mcp
 }
 ```
 
-## MCP ツール一覧
+## How search works
 
-| ツール                   | 説明                                                                                                                                                 |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `upsert_documents`       | ドキュメントを登録・更新。`content` / `url` / `local_path` の 3 経路（排他）                                                                         |
-| `delete_documents`       | 指定 series の特定 file_id（別名 path）のドキュメントを削除                                                                                          |
-| `delete_series`          | KEY 内の全 record から指定 series を一括除去（v0.1.9+、branch cleanup 用）                                                                           |
-| `query`                  | 3 signal 検索（Embedding + BM25 + GREP。GREP は特殊な語の自動検出と `literals`）＋任意 Rerank                                                        |
-| `list_indexes`           | 登録済み KEY 一覧を取得（chunk 数を含む。ゴミ箱状態の KEY は除外）                                                                                   |
-| `trash_index`            | KEY をゴミ箱投入（即時物理削除はしない。保持期間経過後に自動最終処分。`delete_index` を置換）                                                        |
-| `list_trashed_indexes`   | 現在ゴミ箱に入っている KEY 一覧と自動最終処分までの残り時間を取得                                                                                    |
-| `restore_index`          | ゴミ箱内の KEY を自動最終処分前に利用可能な状態へ戻す                                                                                                |
-| `sync_documents`         | desired-state 同期（v0.2.0+）。documents を完全な現在状態とみなし、一覧に無い既存 path を series から即時切り離す。job_id を即時返却する非同期ジョブ |
-| `get_sync_status`        | sync ジョブの進捗・完了・エラーを job_id でポーリング（v0.2.0+）                                                                                     |
-| `schedule_delete_series` | series 全体の削除予約（v0.2.0+）。即時削除せず起動時スイープと自動最終処分ワーカーの定期実行で物理削除。再 sync で取り消し可能                       |
+doc-db uses a two-layer architecture (PHIL-01):
 
-### `query` の mode
+1. **The server prioritizes recall.** It runs embedding search, BM25, and full-text GREP in parallel and returns a broad candidate pool (over-recall) to avoid missing relevant documents.
+2. **The AI agent makes the final decision.** It inspects each returned chunk's `origin_signals`, `heading_path`, and text to decide which documents warrant reading in full.
 
-| mode     | 説明                                                                                         |
-| -------- | -------------------------------------------------------------------------------------------- |
-| `all`    | **デフォルト（v0.1.5+）**。3 signal を並列実行し、合算した候補を `origin_signals` 付きで返す |
-| `rerank` | 3 signal で候補収集後、LLM で再ランク                                                        |
-| `emb`    | Embedding 類似度のみ                                                                         |
-| `lex`    | BM25 のみ（質問から作った語が、本文に何回出るか）                                            |
-| `grep`   | 全文 GREP（NFKC + lowercase substring）のみ。query 全体を探す                                |
-| `hybrid` | legacy 互換: Embedding + BM25 の RRF 融合（GREP なし）                                       |
+Reranking is an optional way to improve ranking. It doesn't increase recall (PHIL-02). See the [AI integration guide](docs/AI_INTEGRATION_GUIDE.md) for details.
 
-各 hit は `origin_signals: ["emb","lex","grep"]` を含み、どの signal で拾われたかを
-上位 agent が判定できる（QRY-OUT-03）。
+![Search by meaning, terms, and literal text in parallel. The merged results indicate which methods found each hit.](docs/images/search-signals.en.svg)
 
-`all` / `rerank` は、次のように候補を集めて合算する（仕組みの全体は「検索の仕組み」を参照）。
+| Method                           | How it works                                                                   | Good for                                                           | Weak at                       | Input                                                         |
+| -------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------ | ----------------------------- | ------------------------------------------------------------- |
+| Embedding (`emb`)                | Finds nearby vectors representing the meaning of the question and each chunk.  | Paraphrases, natural language, matches across English and Japanese | IDs, filenames, rare terms    | The full question                                             |
+| BM25 (`lex`)                     | Scores chunks by term frequency, weighting rare terms more than common ones.   | Terms and nouns                                                    | Paraphrases                   | Terms the server extracts from the question                   |
+| Full-text GREP (`grep`)          | Checks for substring matches in the text, headings, and document paths.        | IDs, filenames, identifiers                                        | Semantic similarity           | Automatically detected tokens, quoted phrases, and `literals` |
+| Rerank (`mode=rerank`, optional) | Reorders candidates by relevance using an OpenAI LLM or a local cross-encoder. | Ranking accuracy                                                   | Finding additional candidates | The first `top_n × rerank.factor` candidates                  |
 
-- emb と lex は、それぞれ「チャンクの上位 `top_n` 件」と「文書の順位が上位 `top_n` 件に入る文書の最良のチャンク」を集める。
-- GREP は、形から自動検出した識別子らしい語、質問内で引用した語句、`literals` で明示した語句に一致するチャンクを集める。一般語は自動では GREP しない。
-- 合算後は切らないので、**返却件数は `top_n` を超える**（合算後に切ると、1 文書が他の文書を押し出して取りこぼすため）。
+### Indexing: split Markdown into chunks
 
-### `upsert_documents` の 3 経路
+doc-db splits Markdown at heading boundaries and divides long sections into evenly sized pieces. Each chunk has a heading path that follows its parent headings, for example `設計 > 検索 > BM25` (Design > Search > BM25), so you can identify the section in the result.
 
-| 経路         | 用途                                                                                    |
-| ------------ | --------------------------------------------------------------------------------------- |
-| `content`    | 文字列を直接送る。小さいドキュメントや動的生成向け                                      |
-| `url`        | HTTP(S) から取得（SSRF 防御付き。`fetcher.enabled: true` のときだけ使える。既定は無効） |
-| `local_path` | サーバーが絶対パスから直接読む（大容量 Markdown 向け・payload 大幅削減。v0.1.8+）       |
+### Embeddings: search by meaning
 
-`local_path` は絶対パスのみ、`..` 要素を含むパスを reject、シンボリックリンク解決後の
-実パスも再検証、10MB 上限、regular file 限定。
+The model converts each chunk's heading path and text into a vector and stores it. At query time, doc-db embeds the question the same way and looks for nearby vectors. For example, “how do I register it?” can match “steps to add it” even when the words differ. doc-db [reuses embeddings](#hash-based-deduplication-dif-02) for unchanged documents.
 
-**`local_path` で登録した文書は、本文を DB にコピーしません**。DB に持つのは、ベクトル・見出し階層パス・
-チャンクのハッシュ・実ファイルの場所だけで、検索のたびに実ファイルを読んで本文を取り出します
-（`content` / `url` で登録した文書は、実ファイルが無いので、本文を DB に持ちます）。
-ブランチを切り替えても、同じ内容のファイルは Embedding を再計算しません。
-実ファイルが消えた・登録後に変わった文書は、検索結果から外れ、`warnings` に
-`original unavailable, skipped: ...` が出ます。再同期（doc-link が行う）で直ります。
-旧版で登録した文書は、そのまま検索できます（実ファイルの場所を持つ形にするには、`delete_series` してから同期し直します）。
+### BM25: search by terms
 
-### series による多バージョン管理
+BM25 ranks chunks by how often the question's terms occur in their headings and text. Terms that occur in many chunks get less weight. IDs such as `FNC-001` count as single terms and boost chunks in which they appear. Contiguous alphanumeric strings are kept together, and character width and case are normalized before matching.
 
-`key` はインデックスの名前空間、`series` は同一 KEY 内の複数バージョン識別子。
+Japanese text doesn't use spaces between words. Instead of a dictionary, the tokenizer uses runs of the same character type: at least two consecutive kanji or three consecutive katakana. It also counts overlapping two-character tokens in longer runs. Hiragana, including particles, does not become a term.
 
+```text
+Question: 「名刺の登録方法について教えて」 (How do I register a business card?)
+  Use the kanji runs (名刺, 登録方法) as terms.
+  Also split the longer run into overlapping pairs (登録, 録方, 方法).
+  Don't tokenize the hiragana (の, について, て).
+  → Terms: 名刺, 登録方法, 登録, 録方, 方法
 ```
+
+For literal phrases containing hiragana, such as `書き写しの誤り` (transcription error), use GREP by enclosing the phrase in `「」` or backticks.
+
+### Full-text GREP: search by literal text
+
+In the default `mode: all` and in `mode: rerank`, doc-db automatically extracts only tokens **shaped like identifiers**. It uses character patterns, including Rust regular expressions, not AI or a dictionary. It does not infer domain terms or add synonyms.
+
+| Pattern                            | Examples                            |
+| ---------------------------------- | ----------------------------------- |
+| IDs and hyphenated words           | `FNC-001`, `doc-db`                 |
+| Filenames or paths with extensions | `design_token.md`, `rust/search.rs` |
+| snake_case                         | `max_chunk_size`                    |
+| CamelCase                          | `StreamManager`                     |
+| Mixed letters and digits           | `BM25`, `SHA256`, `v0.5.0`          |
+
+In `LaunchAgent の再起動手順を教えて` (How do I restart a LaunchAgent?), the casing makes `LaunchAgent` detectable, but `再起動手順` (restart procedure) is not automatically searched as a literal. To search for that exact phrase, use `LaunchAgent の「再起動手順」を教えて` or pass the phrase in `literals`. This also works for proper nouns (such as Japanese names) that have no detectable identifier pattern.
+
+If an automatically extracted token matches more than `max(top_n × 3, 30)` chunks, GREP drops it and leaves it to BM25. This limit does not apply to quoted phrases or explicit `literals`.
+
+GREP looks for **normalized substring matches** in headings, text, and document paths. For example, it can find `design_token.md` by filename even when that string isn't in the document text. In explicit `mode: grep`, it searches for the entire query string without automatically extracting tokens.
+
+### Combine the results and optionally rerank
+
+For `all` and `rerank`, embeddings and BM25 each contribute their top `top_n` chunks and the best chunk from each of their top `min(top_n, 7)` documents. This keeps a document with many chunks from crowding out other relevant documents. GREP contributes chunks matching automatically detected tokens, quoted phrases, or explicit `literals`.
+
+The server deduplicates the chunks, records every matching signal in `origin_signals`, and places chunks found by multiple signals first. It does not truncate the merged pool, which can return **more than `top_n` hits**.
+
+With `mode=rerank`, the model scores the leading candidates against the question and reorders them without adding new ones. OpenAI uses an LLM; local inference uses a cross-encoder that scores each question–candidate pair. If OpenAI reranking fails and `local.rerank_base_url` is configured, doc-db retries locally. If reranking fails, the server returns the merged order and reports the failure in `warnings`.
+
+If query embedding fails, the default is to return `EMBEDDING_FAILED` so callers don't miss a provider failure. With `lexical_fallback: true`, `all` and `rerank` instead return the BM25 and GREP results and report the failure in `warnings`.
+
+For tokenization evaluation, threshold rationale, and output fields, see [DES-001 §6: Search pipeline](docs/specs/base/design/DES-001_doc_db_mcp_server_design.md). For an overview of lexical, dense, hybrid, and reranking methods, see [Search techniques for finding requirements and design documents][search-techniques].
+
+## Architecture
+
+From the MCP client's perspective:
+
+```mermaid
+flowchart TD
+    Client["MCP client<br/>(Claude Code, Claude Desktop, etc.)"]
+    Client -->|"Streamable HTTP (MCP 2025-03)<br/>http://localhost:58080/mcp"| Tools
+
+    subgraph "MCP Server (rmcp) — 11 tools"
+        Tools["upsert_documents / delete_documents / delete_series<br/>query / list_indexes / trash_index / list_trashed_indexes / restore_index<br/>sync_documents / get_sync_status / schedule_delete_series"]
+        Chunker["Chunker<br/>(splits at heading boundaries)"]
+        Embedder["Embedder<br/>(OpenAI / local TEI)"]
+        SearchPipeline["Search Pipeline<br/>emb + lex + grep in parallel"]
+        Reranker["Reranker<br/>(LLM / cross-encoder)"]
+        Store["Store (SQLite)<br/>WAL / chunks / embeddings"]
+
+        Tools --> Chunker
+        Tools --> Embedder
+        Tools --> SearchPipeline
+        SearchPipeline --> Reranker
+        Chunker --> Store
+        Embedder --> Store
+        SearchPipeline --> Store
+    end
+
+    Trash["Trash Worker<br/>(automatic purging)"] -.->|"Permanently deletes expired entries"| Store
+```
+
+The three-signal pipeline inside `query` (PHIL-01):
+
+```mermaid
+flowchart LR
+    Query(["Query"]) --> Emb["Embedding search<br/>(vector similarity)"]
+    Query --> Lex["BM25 search<br/>(term frequency)"]
+    Query -->|"Identifier-like tokens + literals"| Grep["Full-text GREP<br/>(literal matching)"]
+
+    Emb --> Merge["Merge candidate pools<br/>(attach origin_signals)"]
+    Lex --> Merge
+    Grep --> Merge
+
+    Merge -->|"mode=rerank only"| Rerank["Rerank<br/>(optimize ranking)"]
+    Merge -->|"mode=all (default)"| Result(["Search results"])
+    Rerank --> Result
+```
+
+### Layers
+
+Higher layers depend on lower layers only. There are no circular dependencies.
+
+| Module                 | Responsibility                                                                 |
+| ---------------------- | ------------------------------------------------------------------------------ |
+| `rust/main.rs`         | CLI, MCP listener, periodic cleanup worker                                     |
+| `rust/server.rs`       | MCP tools, per-KEY locking, sync jobs                                          |
+| `rust/search.rs`       | Embedding search, BM25, full-text GREP, LLM reranking                          |
+| `rust/chunker.rs`      | Markdown chunking at heading boundaries                                        |
+| `rust/network.rs`      | OpenAI and local TEI requests, URL fetching, local file reads                  |
+| `rust/tei.rs`          | Starts and stops local TEI child processes                                     |
+| `rust/original.rs`     | Reads the original files for `local_path` documents at query time              |
+| `rust/provider_cli.rs` | `doc-db provider get/set`                                                      |
+| `rust/store.rs`        | SQLite with WAL; transactions for incremental indexing and scheduled deletions |
+| `rust/config.rs`       | YAML configuration (`~/.doc-db/doc-db.yaml`)                                   |
+
+## MCP tools
+
+| Tool                     | Purpose                                                                                                                                                                                                                    |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `upsert_documents`       | Index or update documents using exactly one of `content`, `url`, or `local_path`.                                                                                                                                          |
+| `delete_documents`       | Delete documents with specified `file_id` values (also called `path`) from a series.                                                                                                                                       |
+| `delete_series`          | Remove a series from every record under a KEY (v0.1.9+). Use this to clean up a branch.                                                                                                                                    |
+| `query`                  | Search with embeddings, BM25, and GREP (automatically detected tokens and `literals`), with optional reranking.                                                                                                            |
+| `list_indexes`           | List indexed KEYs and their chunk counts, excluding trashed indexes.                                                                                                                                                       |
+| `trash_index`            | Move a KEY to the trash. Replaces `delete_index`; automatically purges the index after the retention period rather than deleting it immediately.                                                                           |
+| `list_trashed_indexes`   | List trashed KEYs and the time remaining before they are purged.                                                                                                                                                           |
+| `restore_index`          | Make a trashed KEY available again before it is purged.                                                                                                                                                                    |
+| `sync_documents`         | Desired-state sync (v0.2.0+). Treats `documents` as the complete current set and detaches omitted paths from the series without waiting for the retention period. Returns a `job_id` immediately for the asynchronous job. |
+| `get_sync_status`        | Poll sync progress, completion, and errors by `job_id` (v0.2.0+).                                                                                                                                                          |
+| `schedule_delete_series` | Schedule deletion of a whole series (v0.2.0+). A startup sweep or periodic purge removes it later; syncing again cancels the pending deletion.                                                                             |
+
+Trashed indexes are restorable during the retention period, which defaults to three days.
+
+### `query` modes
+
+| Mode     | Behavior                                                                                                                      |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `all`    | **Default (v0.1.5+).** Runs all three signals in parallel and returns merged candidates with `origin_signals`.                |
+| `rerank` | Collects candidates from all three signals, then reranks them using an OpenAI LLM or the local cross-encoder described above. |
+| `emb`    | Embedding similarity only.                                                                                                    |
+| `lex`    | BM25 only: scores occurrences of terms from the question in the text.                                                         |
+| `grep`   | Full-text GREP only: searches the entire query as a substring after NFKC normalization and lowercasing.                       |
+| `hybrid` | Legacy mode: combines embedding and BM25 rankings using RRF, without GREP.                                                    |
+
+Each hit includes `origin_signals` with the applicable values from `["emb","lex","grep"]` so the calling agent can see which signals found it (QRY-OUT-03). See [How search works](#how-search-works) for how `all` and `rerank` build and merge their candidate pools.
+
+### `upsert_documents` inputs
+
+| Input        | When to use it                                                                                                                                  |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `content`    | Send text directly. Useful for small or dynamically generated documents.                                                                        |
+| `url`        | Fetch over HTTP(S) with SSRF protection. Available only with `fetcher.enabled: true`; disabled by default. Private IPs are rejected by default. |
+| `local_path` | Read a file on the server by absolute path. Useful for large Markdown files without sending the text in the payload (v0.1.8+).                  |
+
+`local_path` accepts only absolute paths to regular files, rejects `..` path components, validates the path again after resolving symlinks, and has a 10 MB limit.
+
+**The database doesn't copy the body of a document indexed via `local_path`.** It stores vectors, heading paths, chunk hashes, and the original file location. Each search reads the original file to recover the text. Documents registered via `content` or `url` don't have an original file for the server to read, so the database stores their text.
+
+Switching branches does not recompute embeddings for unchanged files. If the original is gone or changed since indexing, doc-db excludes chunks it cannot restore and reports `original unavailable, skipped: ...` in `warnings`. Syncing again (as doc-link does) fixes this. Documents indexed by older versions remain searchable. To switch old records to storing file locations, run `delete_series` and then sync again.
+
+### Manage versions with series
+
+`key` is the index namespace. A `series` identifies a version within that KEY:
+
+```text
 key: "myrepo"
-  series: "main"      → main ブランチのスナップショット
-  series: "feature-x" → feature ブランチのスナップショット
+  series: "main"      → snapshot of the main branch
+  series: "feature-x" → snapshot of the feature branch
 ```
 
-#### ハッシュベース dedup (DIF-02) — Embedding は series 間で共有される
+#### Hash-based deduplication (DIF-02)
 
-![series と重複排除。main を同期して Embedding を作り、feature を同期しても同じ内容は再利用し、変えた文書だけ計算する](docs/images/series-dedup.svg)
+![Syncing main creates embeddings. Syncing feature reuses embeddings for identical content and computes them only for changed documents.](docs/images/series-dedup.en.svg)
 
-同一 `key + path` に対して、**内容が完全一致 (SHA-256 ハッシュ一致) するファイルは
-Embedding を再計算しない**。既存 record の `series_keys` に新しい series 名だけを
-追記して終わる（推論プロバイダーへの Embedding 呼び出しゼロ）。
+For the same `key + path`, **identical content (matching SHA-256 hashes) never triggers recomputation**. doc-db appends the new series name to the existing record's `series_keys` and skips the embedding call.
 
-具体的な挙動:
+| Scenario                                                       | What happens                                                                      |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Switch branches and upsert identical content                   | Append the new branch to `series_keys` and count the upsert as skipped.           |
+| Switch branches and upsert changed content (different SHA-256) | Create a new record and remove that series from the old record (DIF-03).          |
+| Delete a branch (`delete_series`)                              | Remove it from `series_keys`. Permanently delete the record if no series remains. |
+| A record is still referenced by other branches                 | Keep it.                                                                          |
 
-| シナリオ                                  | 挙動                                                            |
-| ----------------------------------------- | --------------------------------------------------------------- |
-| **branch 切替 → 同一内容を再 upsert**     | 既存 record に `series_keys += [新 branch]` するだけ。skip 扱い |
-| **branch 切替 → 内容変更 (SHA-256 変化)** | 新 record を作成し、旧 record からは当該 series を除去 (DIF-03) |
-| **branch 削除 (`delete_series`)**         | `series_keys` から除去。当該 record の series が空なら物理削除  |
-| **series が全て残る record**              | そのまま保持 (他 branch から参照されているため)                 |
+For example, with 600 files across 10 branches and only a few differences, embedding calls and API charges apply only to changed files, not to every file on every branch.
 
-コスト効果: 600 ファイル × 10 branch を管理しても、branch 間の差分がわずかなら
-実 Embedding 呼び出しは差分ファイル分のみ。API 課金は「全ファイル × 全 branch」に
-ならない。
+##### Test coverage
 
-#### テスト保証
+Rust MCP integration tests verify that embeddings saved in the Go format can be reused by another series with no embedding API calls. Run `make test-go` for the Go reference tests:
 
-Rust の MCP 統合テストは、Go 版の形式で保存した Embedding を別の series から再利用し、API 呼び出しがゼロであることを検証します。Go 版の比較用テストは `make test-go` で実行できます。
+- `internal/store/store_test.go::TestAppendAndCleanSeries_DIF02` checks that an existing hash only adds a series and that the old record is permanently deleted when it has no series left.
+- `internal/mcp/mcp_test.go::TestUpsert_DIF02_SameHashSkips` checks that upserting identical content to a different series yields `Skipped=1` and both branches in `series_keys`.
+- `internal/mcp/upsert_integration_test.go::TestUpsertIntegration_DIF02_DoesNotCallEmbedder` uses an embedder spy to verify that the matching-hash path does not call the embedding API.
 
-- `internal/store/store_test.go::TestAppendAndCleanSeries_DIF02` — Store 層の
-  「同ハッシュ既存時は series 追記のみ、旧 record は series が空になれば物理削除」
-- `internal/mcp/mcp_test.go::TestUpsert_DIF02_SameHashSkips` — MCP handler 層の
-  「別 series に同一内容 upsert → Skipped=1、series_keys に両 branch 紐付き」
-- `internal/mcp/upsert_integration_test.go::TestUpsertIntegration_DIF02_DoesNotCallEmbedder`
-  — Embedder spy で「同一ハッシュ経路で Embedding API が呼ばれない」ことを保証
+Use `delete_series` (v0.1.9+) or the `/delete-db-series <name>` skill for branch cleanup.
 
-branch cleanup は `delete_series` (v0.1.9+) または SKILL `/delete-db-series <name>` で。
+#### Desired-state sync (v0.2.0+)
 
-#### desired-state 同期 (v0.2.0+)
+`upsert_documents` adds or updates entries but can't detect files deleted by the client. Pass the **complete current file list** to `sync_documents`. Paths missing from the list are immediately detached from the series and stop appearing in searches scoped to that series.
 
-`upsert_documents` は追加専用のため、クライアント側で削除されたファイルには追従できない。
-`sync_documents` に **完全な現在のファイル一覧** を渡すと、一覧に無い既存 path が series
-から即時に切り離され、当該 series 指定の検索から直ちに消える。切り離しで orphan になった
-record は物理削除予約として記録され、保持期間（`trash.retention_days`。設定例は 3 日）
-経過後に起動時スイープまたは自動最終処分ワーカーの定期実行で物理削除される（それまでは
-同一内容の再 sync で Embedding 再計算なしに復元できる = 自己修復）。branch 削除の検知時は
-`schedule_delete_series` で series 全体を予約できる（即時削除しない・再 sync で取り消し可能）。
+Orphaned records are scheduled for deletion. After `trash.retention_days` (three days in the example configuration), a startup sweep or the periodic purge worker deletes them permanently. Until then, syncing identical content restores them without recomputing embeddings. If a branch is deleted, `schedule_delete_series` can schedule removal of the entire series without deleting it immediately. Syncing again cancels the pending deletion.
 
-## AI エージェントからの利用（同梱 SKILL 参考実装）
+## Use doc-db from an AI agent
 
-doc-db は「クライアント側が自分の文書一覧を管理し、サーバーへ同期・検索する」設計のため、
-実際の運用にはクライアント実装が必要になる。本リポジトリの
-[`.claude/skills/`](.claude/skills/README.md) に **Claude Code 用の SKILL 8 種を
-参考実装として同梱**している:
+Clients manage their own document lists and use doc-db to sync and search them. The repository bundles [eight reference skills for Claude Code](.claude/skills/README.md) to show how to implement a client:
 
-| SKILL                      | 役割                                                                     |
-| -------------------------- | ------------------------------------------------------------------------ |
-| `/update-db-specs`         | 仕様文書一式を desired-state 同期（追加・更新・**削除に追従**。v0.2.0+） |
-| `/update-db-rules`         | ルール文書一式を同上                                                     |
-| `/query-db-specs`          | 仕様文書を 3 signal 検索                                                 |
-| `/query-db-rules`          | ルール文書を 3 signal 検索                                               |
-| `/delete-db-series <name>` | 指定 series（Git branch 等）を一括除去（branch cleanup）                 |
-| `/manage-db-indexes`       | KEY メタデータ提示・ゴミ箱投入・一覧確認・復活を対話的に行う             |
-| `/build-doc-db`            | 汎用文書を KEY `generic-docs` に格納・取り消し・一覧確認                 |
-| `/query-doc-db`            | `generic-docs` に格納した汎用文書を 3 signal 検索                        |
+| Skill                      | Purpose                                                                                                 |
+| -------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `/update-db-specs`         | Sync the current set of specification documents, including additions, updates, and deletions (v0.2.0+). |
+| `/update-db-rules`         | Sync the current set of rule documents the same way.                                                    |
+| `/query-db-specs`          | Search specification documents using all three signals.                                                 |
+| `/query-db-rules`          | Search rule documents using all three signals.                                                          |
+| `/delete-db-series <name>` | Remove a specified series, such as a Git branch.                                                        |
+| `/manage-db-indexes`       | View KEY metadata, move indexes to the trash, list trashed indexes, and restore them interactively.     |
+| `/build-doc-db`            | Add, remove, or list general-purpose documents under the KEY `generic-docs`.                            |
+| `/query-doc-db`            | Search general-purpose documents under `generic-docs` using all three signals.                          |
 
-特徴:
+- The skills use the **Python 3.9+ standard library only** and call MCP over Streamable HTTP directly. No Claude Code MCP registration or third-party packages are needed.
+- They resolve project documents from `.doc_structure.yaml` at the project root, which defines the specs and rules directories. KEY and series are derived automatically from the project name and Git branch.
+- `/build-doc-db` and `/query-doc-db` do not use `.doc_structure.yaml`. They use a shared cross-project collection with the KEY `generic-docs` and series `main`. The registered document list is persisted in `~/.doc-db/skill-manifests/<key>.<series>.<digest>.json`.
+- Copy the eight skill directories with `rsync` to use them in another project as-is.
 
-- **Python 3.9+ stdlib のみ**で MCP Streamable HTTP を直接叩く（Claude Code への
-  MCP 登録も外部パッケージも不要）
-- 対象文書は各プロジェクトのルートに置く **`.doc_structure.yaml`**（specs / rules の
-  ディレクトリ定義）から解決する。KEY・series は「プロジェクト名 + git branch」で自動決定
-- `/build-doc-db` / `/query-doc-db` は `.doc_structure.yaml` に依らず、KEY `generic-docs`・
-  series `main` 固定のプロジェクト横断の格納庫を使う（登録一覧は
-  `~/.doc-db/skill-manifests/<key>.<series>.<digest>.json` に永続化）
-- 8 ディレクトリを rsync すれば**他プロジェクトでもそのまま動く**
+See the [bundled skills guide](.claude/skills/README.md) and [AI integration guide](docs/AI_INTEGRATION_GUIDE.md) for setup, the `.doc_structure.yaml` format, and guidance on writing your own client.
 
-セットアップ・`.doc_structure.yaml` の書式・独自クライアントの作り方は
-[`.claude/skills/README.md`](.claude/skills/README.md) と
-[`docs/AI_INTEGRATION_GUIDE.md`](docs/AI_INTEGRATION_GUIDE.md) を参照。
+## Documentation
 
-## ドキュメント
+| Document                                                                                                        | What it covers                                                                                                                       |
+| --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| [AI integration guide](docs/AI_INTEGRATION_GUIDE.md)                                                            | The two-layer design (PHIL-01), query modes, how to interpret `origin_signals`, typical workflows, and FAQ for AI skills and agents. |
+| [Bundled skills guide](.claude/skills/README.md)                                                                | How to distribute the reference skills and use the `.doc_structure.yaml` format.                                                     |
+| [APP-001: Core functional requirements](docs/specs/base/requirements/APP-001_doc_db_mcp_server_requirements.md) | The server's functional requirements.                                                                                                |
+| [DES-001: Core design](docs/specs/base/design/DES-001_doc_db_mcp_server_design.md)                              | Architecture, data model, three-signal search (§6), and YAML configuration.                                                          |
+| [Search techniques for finding requirements and design documents][search-techniques]                            | An introduction to lexical, dense, hybrid, and reranking methods.                                                                    |
+| [APP-002: Installation requirements](docs/specs/install/requirements/APP-002_install_requirements.md)           | Requirements for the project's Homebrew tap.                                                                                         |
+| [DES-002: Installation design](docs/specs/install/design/DES-002_install_design.md)                             | The Homebrew formula, consistency checks, and caveats.                                                                               |
+| [CHANGELOG.md](CHANGELOG.md)                                                                                    | Release history in Keep a Changelog format.                                                                                          |
+| [VERSION](VERSION)                                                                                              | The canonical version string in plain text.                                                                                          |
 
-| 文書                                                                                                               | 内容                                                                                                           |
-| ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| **[`docs/AI_INTEGRATION_GUIDE.md`](docs/AI_INTEGRATION_GUIDE.md)**                                                 | **AI skill / agent 向け統合ガイド（PHIL-01 二層アーキ・mode 使い分け・origin_signals 解釈・典型フロー・FAQ）** |
-| [`.claude/skills/README.md`](.claude/skills/README.md)                                                             | 同梱 SKILL 参考実装のガイド（配布方法・`.doc_structure.yaml` の書式）                                          |
-| `docs/specs/base/requirements/APP-001`                                                                             | 基本機能要件定義書                                                                                             |
-| `docs/specs/base/design/DES-001`                                                                                   | 基本設計書（アーキテクチャ・データモデル・3 signal 検索（§6）・YAML 設定）                                     |
-| [`docs/要件定義書・設計書を見落とさないための検索技術.md`](docs/要件定義書・設計書を見落とさないための検索技術.md) | 検索技術（lexical / dense / hybrid / reranking）の一般的な解説                                                 |
-| `docs/specs/install/requirements/APP-002`                                                                          | インストール要件定義書（Homebrew 自家 tap）                                                                    |
-| `docs/specs/install/design/DES-002`                                                                                | インストール設計書（Formula・整合性検証・caveats）                                                             |
-| [`CHANGELOG.md`](CHANGELOG.md)                                                                                     | バージョン履歴（keep-a-changelog 形式）                                                                        |
-| `VERSION`                                                                                                          | canonical バージョン文字列（plain text）                                                                       |
+[search-techniques]: docs/%E8%A6%81%E4%BB%B6%E5%AE%9A%E7%BE%A9%E6%9B%B8%E3%83%BB%E8%A8%AD%E8%A8%88%E6%9B%B8%E3%82%92%E8%A6%8B%E8%90%BD%E3%81%A8%E3%81%95%E3%81%AA%E3%81%84%E3%81%9F%E3%82%81%E3%81%AE%E6%A4%9C%E7%B4%A2%E6%8A%80%E8%A1%93.md
 
-## 開発
+## Development
 
 ```bash
-make build                 # Rust 版のバイナリビルド
-make test                  # Rust 版の単体・MCP 統合テスト（Python 3 が必要）
-make test-go               # 移植前の Go 版の比較用テスト
-make test-scripts          # scripts/ の回帰テスト（サーバー管理、対応表、SKILL の manifest、ローカル推論の準備、評価）
-make eval                  # このリポジトリの文書で、検索品質（質問ごとの文書再現率）を測る。EVAL_PROVIDER=local で provider を選ぶ
-make spec-matrix           # 要件・設計とテストの対応表を生成して DES-001 §11.1 に書く（書いたあとに dprint fmt）
-make spec-matrix-check     # 対応表が最新かを確かめる（テストのコメントに書いた要件 ID から生成）
+make build                 # Build the Rust binary
+make test                  # Run Rust unit and MCP integration tests (requires Python 3)
+make test-go               # Run the pre-port Go implementation's reference tests
+make test-scripts          # Regression-test server management, the spec matrix, skill manifests, local inference setup, and evaluation
+make eval                  # Measure document recall per question on this repository's docs; set EVAL_PROVIDER=local for local inference
+make spec-matrix           # Write the requirements/design-to-test matrix to DES-001 §11.1; run dprint fmt afterward
+make spec-matrix-check     # Check the matrix against requirement IDs in test comments
 cargo audit --deny unsound --deny yanked
-make verify-version        # VERSION / CHANGELOG / .version-config.yaml / Formula tag 整合性
-make verify-tag            # main の第1親履歴、タグ時点の VERSION / Formula、固定 SHA を検証
-make show-config           # 解決済み設定 (log/db パス等) を表示
-make show-log              # 設定済みログファイルを tail -f で追跡
+make verify-version        # Check consistency between VERSION, CHANGELOG, .version-config.yaml, and the formula tag
+make verify-tag            # Verify main's first-parent history, VERSION and the formula at the tag, and the pinned SHA
+make show-config           # Show the resolved configuration, including log and DB paths
+make show-log              # Follow the configured log file with tail -f
 ```
 
-RustSec の監査では、公式 SDK `rmcp` の間接依存 `chrono` に保守終了の警告が出ます。監査結果に警告を残し、既知の脆弱性、unsound、yanked の検出時は CI を失敗させます。[RustSec アドバイザリ](https://rustsec.org/advisories/RUSTSEC-2026-0543)
+RustSec reports an unmaintained dependency warning for `chrono`, a transitive dependency of the official `rmcp` SDK. The audit keeps the warning visible and fails CI on known vulnerabilities, unsound dependencies, or yanked releases. See the [RustSec advisory](https://rustsec.org/advisories/RUSTSEC-2026-0543).
 
-## ライセンス
+## License
 
 MIT
