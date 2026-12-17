@@ -101,8 +101,8 @@ rust/config.rs    YAML 設定ローダー（~/.doc-db/doc-db.yaml）
 
 ## リリースワークフロー（毎バージョン必須）
 
-Formula の `revision:` は git tag 確定後にしか正しい SHA を書けないので **2 段階 commit** で運用する
-（v0.1.7 以降の全 bump で踏襲）。**現在どの段階にいるかを常に把握し、次の段階を能動的に提案する**こと。
+Formula の `revision:` は git tag 確定後にしか正しい SHA を書けないので、bump と SHA 固定を別 commit にする。
+Bottle はビルド後にもう一度 Formula へ反映する。**現在どの段階にいるかを常に把握し、次の段階を能動的に提案する**こと。
 
 ### フェーズ 0: develop ブランチで bump 準備
 
@@ -113,6 +113,7 @@ Formula の `revision:` は git tag 確定後にしか正しい SHA を書けな
 - `Formula/doc-db.rb` の `tag:`
 
 **手動**: `cargo update --workspace --offline` で Cargo.lock のパッケージバージョンを同期する。
+`python3 scripts/bottles.py clear` で旧版の `bottle do` ブロックを削除する。
 Formula の `revision:` を `"0000000000000000000000000000000000000000"` にリセット
 （`sync_files` は SHA を扱えないため）。
 
@@ -132,16 +133,14 @@ git push
 ```bash
 git checkout main
 git merge develop --no-ff -m "Merge develop: vX.Y.Z <一言概要>"
-git push origin main
 ```
 
-または GitHub PR 経由（プロジェクトに CI があれば PR 推奨）。
+`revision:` が未確定の main は単独で push しない。フェーズ 5 でタグと同時に公開する。
 
 ### フェーズ 3: git tag を main に打つ
 
 ```bash
 git checkout main
-git pull                                   # merge を確実に取り込む
 git tag vX.Y.Z                             # main HEAD (= merge commit) に tag
 tag_commit=$(git rev-parse "vX.Y.Z^{commit}")
 echo "tag_commit: $tag_commit"
@@ -169,6 +168,8 @@ make verify-tag   # main の第1親履歴、タグ時点の VERSION / Formula �
 git push --atomic origin main vX.Y.Z
 ```
 
+タグ push で `.github/workflows/bottle.yml` が起動する。`main` の固定 SHA を検証し、Apple Silicon の macOS 15・26 で Bottle をビルド、再インストール、`brew test` する。両方成功すると GitHub Release に `.tar.gz` と `.json` を各 2 件添付する。Release がなければ下書きを作成する。既存の添付は上書きしない。
+
 ### フェーズ 6: main から develop へ戻す
 
 ```bash
@@ -180,10 +181,17 @@ git push
 これをしないと develop の Formula に古い revision (`0000...0`) が残り続け、次リリースの
 `verify-version` は通るが view 上のノイズになる。
 
+### フェーズ 7: Bottle を配布する
+
+1. `Homebrew bottles` の成功と添付 4 件を確認し、リリースノートを整えて下書きを公開する。失敗時は固定 SHA と CI ログを確認する。再実行は `workflow_dispatch` に `vX.Y.Z` を渡す。同名の添付が既にあるときは無断で差し替えない。
+2. 同期済みの develop から作業ブランチを作り、`python3 scripts/bottles.py merge` を実行する。`gh` で現行版の添付を取得・照合し、この作業ツリーの `Formula/doc-db.rb` だけを更新する。
+3. `git diff -- Formula/doc-db.rb` と `make verify` を確認し、通常のレビュー経由で develop → main に反映する。`tag:`・`revision:` と既存タグは変えない。main の Formula を develop にも同期する。
+4. Homebrew CI で配布済み Bottle の `brew install --force-bottle` と `brew test` の成功を確認する。反映前や対象外の環境ではソースビルドになる。
+
 ### 現状を判定する目印
 
 - Formula `revision:` が `"0000...0000"` → **フェーズ 1〜3 の途中**（bump 済みだが tag 未確定）
-- Formula `revision:` が実 SHA + `verify-tag` pass → **リリース完了**
+- Formula `revision:` が実 SHA + `verify-tag` pass → ソース版の固定済み。Bottle はフェーズ 7 まで確認する
 - develop に main の chore(release) commit が反映されていない → **フェーズ 6 が未実施**
 
 詳細な背景と回避すべきパターン（`--amend` + `git tag -f` など）: `.claude/skills/setup-homebrew-formula/references/release_workflow.md`

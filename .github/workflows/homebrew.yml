@@ -4,12 +4,14 @@ on:
   pull_request:
     paths:
       - ".github/workflows/homebrew.yml"
+      - ".github/workflows/bottle.yml"
       - "Formula/**"
       - "rust/**"
       - "Cargo.*"
       - "doc-db.yaml.example"
       - "VERSION"
       - "scripts/verify_*"
+      - "scripts/bottles*.py"
   push:
     branches: [main]
     tags: ["v*"]
@@ -18,6 +20,15 @@ permissions:
   contents: read
 
 jobs:
+  bottle-metadata:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - run: python3 scripts/bottles_test.py
+      - run: python3 scripts/bottles.py check
+
   release-tag:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
@@ -74,3 +85,16 @@ jobs:
           fi
           brew install --build-from-source local/doc-db/doc-db
           brew test local/doc-db/doc-db
+      - name: Test the published bottle when present in the Formula
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: |
+          if grep -q '^  bottle do$' Formula/doc-db.rb; then
+            brew uninstall local/doc-db/doc-db
+            brew tap blueeventhorizon/doc-db "file://$GITHUB_WORKSPACE"
+            if brew command trust >/dev/null 2>&1; then
+              brew trust --formula blueeventhorizon/doc-db/doc-db
+            fi
+            brew install --force-bottle blueeventhorizon/doc-db/doc-db
+            brew test blueeventhorizon/doc-db/doc-db
+          fi

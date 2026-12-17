@@ -14,6 +14,41 @@ pub struct ManagedTei {
     pub rerank_url: String,
 }
 
+fn model_setup_commands(root: &Path) -> String {
+    let destination = format!("'{}'", root.to_string_lossy().replace('\'', "'\\''"));
+    // コマンドは行頭からそのまま貼り付けられるよう、プロンプトや行番号を付けない。
+    format!(
+        r#"利用する方法を1つ選び、区切り線の間だけをコピーしてターミナルに貼り付けてください。
+
+【Homebrew 版 ｜ Apple Silicon Mac】
+────────────────────────────────────────
+brew install text-embeddings-inference python &&
+"$(brew --prefix)/bin/python3" \
+  "$(brew --prefix doc-db)/share/doc-db/provision_models.py" \
+  download {destination} &&
+doc-db
+────────────────────────────────────────
+
+【ソース版】
+TEI と Python 3 を用意し、リポジトリのルートで実行してください。
+────────────────────────────────────────
+python3 scripts/local/provision_models.py download {destination} &&
+./doc-db
+────────────────────────────────────────
+
+どちらも Hugging Face からモデルを取得・照合し、成功後に doc-db が TEI を起動します。
+設定ファイルの編集や TEI の手動起動は不要です。
+
+【OpenAI を使う場合】
+モデルの取得は不要です。先に API キーを環境変数に設定してください。
+────────────────────────────────────────
+doc-db provider set openai && doc-db
+────────────────────────────────────────
+
+「doc-db ... 起動」と表示されたら、MCP クライアントから接続できます。"#
+    )
+}
+
 fn snapshot(root: &Path, model: &str, revision: &str, role: &str) -> Result<PathBuf> {
     let (owner, name) = model
         .split_once('/')
@@ -37,25 +72,15 @@ fn snapshot(root: &Path, model: &str, revision: &str, role: &str) -> Result<Path
         let is_bundled = (model, revision) == (&*defaults.model, &*defaults.revision)
             || (model, revision) == (&*defaults.rerank_model, &*defaults.rerank_revision);
         let next_steps = if is_bundled {
-            let destination = format!("'{}'", root.to_string_lossy().replace('\'', "'\\''"));
-            format!(
-                "Homebrew 版（Apple Silicon Mac）: 下の3行をまとめてターミナルに貼り付けてください。\n\
-                 brew install text-embeddings-inference python &&\n\
-                 \"$(brew --prefix)/bin/python3\" \"$(brew --prefix doc-db)/share/doc-db/provision_models.py\" download {destination} &&\n\
-                 doc-db\n\
-                 初回は Hugging Face からモデルを取得します。取得・照合に成功すると doc-db が両方の推論サーバーを起動します。\n\
-                 設定ファイルの編集や TEI の手動起動は不要です。「doc-db ... 起動」と表示されたら、MCP クライアントから接続できます。\n\
-                 ソース版: TEI と Python 3 を用意し、リポジトリのルートで実行してください。\n\
-                 python3 scripts/local/provision_models.py download {destination} && ./doc-db\n\
-                 OpenAI を使う場合はモデルの取得は不要です。API キーを環境変数で設定したうえで `doc-db provider set openai` を実行し、doc-db を起動してください。"
-            )
+            model_setup_commands(root)
         } else {
             "同梱の取得スクリプトは既定モデル専用です。\n\
              設定で指定したモデルと revision のファイルを下記の場所に配置してから、doc-db を起動し直してください。"
                 .to_owned()
         };
         anyhow::bail!(
-            "ローカルモデルがありません（{role}: {model}@{revision}）。\n{next_steps}\n必要なモデルの場所: {}",
+            "ローカルモデルがありません（{role}）。\n\n{next_steps}\n\n\
+             【不足しているモデル】\n{role}: {model}\nrevision: {revision}\n必要なモデルの場所: {}",
             path.display()
         );
     }
@@ -204,13 +229,23 @@ mod tests {
             panic!("モデルがないのに起動した");
         };
         let message = error.to_string();
-        assert!(message.contains("brew install text-embeddings-inference python &&\n"));
-        assert!(message.contains(
-            "\"$(brew --prefix)/bin/python3\" \"$(brew --prefix doc-db)/share/doc-db/provision_models.py\" download "
+        let parts: Vec<_> = message
+            .split("\n────────────────────────────────────────\n")
+            .collect();
+        assert_eq!(parts.len(), 7);
+        assert!(parts[0].contains("【Homebrew"));
+        assert!(parts[1].starts_with("brew install text-embeddings-inference python &&\n"));
+        assert!(parts[1].contains(
+            "\"$(brew --prefix)/bin/python3\" \\\n  \"$(brew --prefix doc-db)/share/doc-db/provision_models.py\" \\\n  download "
         ));
-        assert!(message.contains("doc-db'\\''s models'"));
-        assert!(message.contains("&&\ndoc-db\n"));
-        assert!(message.contains("&& ./doc-db"));
+        assert!(parts[1].ends_with("doc-db'\\''s models' &&\ndoc-db"));
+        assert!(parts[2].contains("【ソース版】"));
+        assert!(parts[3].starts_with("python3 scripts/local/provision_models.py download "));
+        assert!(parts[3].ends_with("doc-db'\\''s models' &&\n./doc-db"));
+        assert!(parts[4].contains("【OpenAI"));
+        assert_eq!(parts[5], "doc-db provider set openai && doc-db");
+        assert!(parts[6].contains(&local.model));
+        assert!(parts[6].contains(&local.revision));
     }
 
     #[test]

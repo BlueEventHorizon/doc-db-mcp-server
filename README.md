@@ -22,8 +22,13 @@ Unchanged files share embeddings across branches, so only changed files incur re
 ```bash
 brew tap blueeventhorizon/doc-db https://github.com/BlueEventHorizon/doc-db-mcp-server
 brew install blueeventhorizon/doc-db/doc-db
+if [ -n "${ZSH_VERSION:-}" ]; then rehash; fi
 doc-db --version
 ```
+
+In zsh, `rehash` refreshes the command cache after installation. If zsh suggests changing `doc-db` to `.doc-db`, press `n` to keep the command. `.doc-db` is a directory.
+
+Homebrew uses a prebuilt package (a **bottle**) for both installs and upgrades when the formula lists a compatible one. The targets are Apple Silicon Macs running macOS 15 (Sequoia) or 26 (Tahoe). Without a matching bottle, Homebrew builds doc-db from source using Rust and CMake. You don't need to run `cargo install` yourself.
 
 #### First launch with local inference (Apple Silicon Mac)
 
@@ -46,7 +51,7 @@ To check the installed version, sample configuration, and MCP initialization aga
 
 ```bash
 brew update                                    # Refresh the tap and formula
-brew upgrade blueeventhorizon/doc-db/doc-db    # Build and install the new version
+brew upgrade blueeventhorizon/doc-db/doc-db    # Install the new version
 doc-db --version                               # Check the installed version
 ```
 

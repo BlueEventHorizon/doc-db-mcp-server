@@ -10,7 +10,7 @@
 #
 # Design references:
 #   docs/specs/install/design/DES-002 §3.2 (Formula skeleton)
-#   docs/specs/install/requirements/APP-002 (FML-01〜06, VER-01〜09, GUI-01〜05)
+#   docs/specs/install/requirements/APP-002 (FML-01〜07, VER-01〜09, GUI-01〜05)
 
 class DocDb < Formula
   LEGACY_GO_REVISION = "dcb08abfcaa5491d762b94d4a77369931d5011ad".freeze
@@ -23,10 +23,12 @@ class DocDb < Formula
   # Both values must be updated together at release time and validated by
   # scripts/verify_version_consistency.sh and scripts/verify_release_tag.sh.
   url "https://github.com/BlueEventHorizon/doc-db-mcp-server.git",
-      tag:      "v0.6.4",
-      revision: "b6d67e52f943832e8ee338aca1c6376cca27206c"
+      tag:      "v0.6.5",
+      revision: "0000000000000000000000000000000000000000"
   license "MIT"
 
+  # scripts/bottles.py inserts the verified bottle block above this line.
+  # Keep build-only dependencies for Macs without a compatible bottle.
   # macOS 13 (Ventura) minimum (PRE-03).
   depends_on macos: :ventura
   # v0.3.4 still points at the Go source. The next release contains Cargo.toml.

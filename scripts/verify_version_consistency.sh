@@ -9,6 +9,7 @@
 #   - .version-config.yaml の version_file が "VERSION" を指す         (VER-05 前段)
 #   - .version-config.yaml の tag_format が "v{version}"               (VER-06 前段)
 #   - Formula/doc-db.rb の `tag:` が "v{canonical}" 形式で canonical と一致 (VER-06 後段)
+#   - Bottle を反映済みなら URL が現行版を指し、対象 OS の SHA-256 が揃っている (FML-07)
 #
 # Formula/doc-db.rb の revision: は git tag 確定後にしか検証できないため、
 # scripts/verify_release_tag.sh で別途検証する。
@@ -22,7 +23,7 @@
 set -uo pipefail
 
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$repo_root"
+cd "$repo_root" || exit 1
 
 # canonical を抽出
 if [ ! -f VERSION ]; then
@@ -97,6 +98,9 @@ else
     errors=$((errors + 1))
   else
     echo "ok    $formula_path tag: v$formula_tag"
+  fi
+  if ! python3 scripts/bottles.py check; then
+    errors=$((errors + 1))
   fi
 fi
 

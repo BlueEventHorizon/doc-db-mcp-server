@@ -12,12 +12,12 @@ doc-db MCP Server を macOS ユーザーが Homebrew で簡単にインストー
 
 ## 前提条件 dl-tyfy5z
 
-| ID     | 要件                                                                                                                                |
-| ------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| PRE-01 | 起動時は APP-001 の provider ごとの前提条件を満たすこと。OpenAI のキーやローカル TEI はインストール自体には不要とする。             |
-| PRE-02 | インストール先 macOS が Homebrew 公式インストール済みであること（Apple Silicon = `/opt/homebrew`、Intel = `/usr/local`）            |
-| PRE-03 | macOS 13 (Ventura) 以上であること                                                                                                   |
-| PRE-04 | 配布対象のソースをビルドできるツールチェーンを Homebrew で導入できること。Rust 版は Rust と CMake、公開済み Go 版は Go を使用する。 |
+| ID     | 要件                                                                                                                     |
+| ------ | ------------------------------------------------------------------------------------------------------------------------ |
+| PRE-01 | 起動時は APP-001 の provider ごとの前提条件を満たすこと。OpenAI のキーやローカル TEI はインストール自体には不要とする。  |
+| PRE-02 | インストール先 macOS が Homebrew 公式インストール済みであること（Apple Silicon = `/opt/homebrew`、Intel = `/usr/local`） |
+| PRE-03 | macOS 13 (Ventura) 以上であること                                                                                        |
+| PRE-04 | ソースビルド時のみツールチェーンを Homebrew で導入できること。Rust 版は Rust と CMake、公開済み Go 版は Go を使用する。  |
 
 ## 要件一覧 dl-a4df5w
 
@@ -34,14 +34,17 @@ GitHub リポジトリそのものを Homebrew tap として使用できる形�
 
 ### FNC-102 Formula の動作要件 dl-j3b2ah
 
-| ID     | 要件                                                                                                                                                                                                                             |
-| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| FML-01 | Formula はソースビルド方式で動作する。Rust 版は `fetch` で Cargo.lock に固定された依存関係を取得し、`install` の Cargo ビルドはオフラインで実行する。                                                                            |
-| FML-02 | Formula は対象 git tag（例: `v0.1.0`、形式は VER-06 で確定）の commit を `url` + `tag` + `revision` で固定参照する。version bump 時は tag・revision を Formula 側でも更新する                                                    |
-| FML-03 | Formula は対象ソースのビルド依存と macOS バージョン依存（`depends_on macos: :ventura`）を宣言する。                                                                                                                              |
-| FML-04 | ビルド成果物は `doc-db` という名前のシングルバイナリとして `bin/` 配下にインストールされる                                                                                                                                       |
-| FML-05 | `caveats` で、設定ファイルの配置、provider の選択、OpenAI を使う場合のキー、ローカルを使う場合のモデル準備・TEI の起動・動作環境、Claude Code / Claude Desktop への MCP 登録を案内する。                                         |
-| FML-06 | `brew test` で CLI のバージョンと同梱 YAML を検証する。ローカル推論対応版は、テスト自身のループバック上の Embedding スタブと一時 DB を使い、MCP `initialize` でサーバー名とバージョンを照合する。API キーと実 TEI に依存しない。 |
+ボトル配布（Homebrew Bottle）は doc-db 本体の配布方法であり、ローカル推論用の TEI やモデルは含めない。
+
+| ID     | 要件                                                                                                                                                                                                                                              |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| FML-01 | `brew install` / `brew upgrade` では互換性のある Bottle を優先する。対応する Bottle がない場合はソースからビルドする。Rust 版は `fetch` で Cargo.lock に固定された依存関係を取得し、`install` の Cargo ビルドはオフラインで実行する。             |
+| FML-02 | Formula は対象 git tag（例: `v0.1.0`、形式は VER-06 で確定）の commit を `url` + `tag` + `revision` で固定参照する。version bump 時は tag・revision を Formula 側でも更新する                                                                     |
+| FML-03 | Formula は対象ソースのビルド依存と macOS バージョン依存（`depends_on macos: :ventura`）を宣言する。                                                                                                                                               |
+| FML-04 | ビルド成果物は `doc-db` という名前のシングルバイナリとして `bin/` 配下にインストールされる                                                                                                                                                        |
+| FML-05 | `caveats` で、設定ファイルの配置、provider の選択、OpenAI を使う場合のキー、ローカルを使う場合のモデル準備・TEI の起動・動作環境、Claude Code / Claude Desktop への MCP 登録を案内する。                                                          |
+| FML-06 | `brew test` で CLI のバージョンと同梱 YAML を検証する。ローカル推論対応版は、テスト自身のループバック上の Embedding スタブと一時 DB を使い、MCP `initialize` でサーバー名とバージョンを照合する。API キーと実 TEI に依存しない。                  |
+| FML-07 | Apple Silicon の macOS 15・26 向けに、固定 SHA のソースから Bottle を生成する。両環境で再インストールと FML-06 に成功した配布物を GitHub Release に添付する。両方の版・配布先・対象 OS・SHA-256 を照合して Formula に反映し、次版に持ち越さない。 |
 
 ### FNC-103 バージョン整合性 dl-jktpys
 
@@ -97,7 +100,7 @@ GitHub リポジトリそのものを Homebrew tap として使用できる形�
 ## スコープ外（後回し） dl-4reetf
 
 - 公式 homebrew-core への submission
-- ボトル（事前ビルド済みバイナリ）配布
+- Intel Mac 向けの Bottle 生成（ソースビルドは維持）
 - Linuxbrew 対応
 - 公式の専用 tap リポジトリ（`homebrew-doc-db`）の分離
 - Docker イメージ配布
@@ -117,3 +120,4 @@ GitHub リポジトリそのものを Homebrew tap として使用できる形�
 | 2026-06-25 | k2moons | 初版作成（Swift-Selena プロジェクトの Homebrew インストール仕組みを参考）                                                                                                                                                                                                                                          |
 | 2026-06-25 | k2moons | レビュー対応: VER-02 を ldflags 方式に確定（Go embed 制約）・VER-03 で `--version` 早期終了を要件化・VER-06 で tag 形式を `v{version}` に統一・GUI-02/03 を HTTP transport 登録形式に修正・GUI-04 で yaml.example の Formula 同梱を明文化                                                                          |
 | 2026-06-26 | k2moons | レビュー対応: VER-03 `--version` 早期終了を `cmd/docdb/main.go` で実装（`make build` 経由で ldflags 値が注入されることを検証済み）。FNC-101〜104 のうち Formula・yaml.example・verify スクリプト本体は未実装のため、READMEを「現状/設計済み・未実装」表記に変更し設計と実装の乖離を明示（DES-002 §9 実装状況参照） |
+| 2026-12-17 | AI      | PRE-04・FML-01・FML-07: Apple Silicon 向け Bottle 配布とソースビルドへのフォールバックを規定。                                                                                                                                                                                                                     |
