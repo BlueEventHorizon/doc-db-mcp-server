@@ -45,18 +45,23 @@ jobs:
           test "$TAG" = "v$(cat VERSION)"
           make verify
           brew tap blueeventhorizon/doc-db "file://$GITHUB_WORKSPACE"
-          if brew command trust >/dev/null 2>&1; then
-            brew trust --formula "$FORMULA"
-          fi
       - name: Build and test the local bottle
         env:
           PLATFORM: ${{ matrix.platform }}
         run: |
+          trust_formula() {
+            if brew command trust >/dev/null 2>&1; then
+              brew trust --formula "$FORMULA"
+            fi
+          }
+          trust_formula
           brew install --build-bottle "$FORMULA"
           brew bottle --json --no-rebuild \
             --root-url="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG" "$FORMULA"
           stem="doc-db--${TAG#v}.$PLATFORM.bottle"
           brew uninstall "$FORMULA"
+          # uninstall で個別の信頼設定が消えるため、再インストール前に同じ Formula だけを再登録する。
+          trust_formula
           brew install "./$stem.tar.gz"
           brew test "$FORMULA"
           # Homebrew のローカル名は --、ダウンロード URL は -。

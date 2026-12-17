@@ -27,6 +27,12 @@ class DocDb < Formula
       revision: "c3c032ff8df5246f10bd61c7a991de4c80f3c00d"
   license "MIT"
 
+  bottle do
+    root_url "https://github.com/BlueEventHorizon/doc-db-mcp-server/releases/download/v0.6.5"
+    sha256 cellar: :any_skip_relocation, arm64_tahoe: "32eeb5af410dc999ebeff25a119a80e45c39dd07c0ac821d20664e50e5940599"
+    sha256 cellar: :any_skip_relocation, arm64_sequoia: "c9a15ccd3c6afadb328cc90eeabf49fbcbc2adedc1e84872385534831d061f29"
+  end
+
   # scripts/bottles.py inserts the verified bottle block above this line.
   # Keep build-only dependencies for Macs without a compatible bottle.
   # macOS 13 (Ventura) minimum (PRE-03).
