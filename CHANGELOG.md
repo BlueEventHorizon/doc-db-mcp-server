@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Apple Silicon の macOS 15・26 向けに Homebrew Bottle を作成・検証し、GitHub Release に添付する CI と、配布物を検証して Formula に反映する手順を追加しました。対応する Bottle がない場合は従来どおりソースからビルドします。
+
+### Fixed
+
+- 日英 README のインストール手順で、zsh のコマンドキャッシュを `rehash` で更新してから `doc-db --version` を実行するようにしました。
+
 ## [0.6.4] - 2026-12-17
 
 ### Changed

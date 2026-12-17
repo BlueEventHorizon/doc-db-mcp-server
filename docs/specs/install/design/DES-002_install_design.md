@@ -20,9 +20,9 @@ Rust 版のビルドは `cargo build --release --locked` を使用し、`VERSION
 
 Homebrew CI は一時 tap を作成して Rust 版をソースからインストールし、§7.1 の `brew test` を実行する。
 
-doc-db MCP Server を macOS ユーザーが Homebrew で導入できるようにする。リポジトリ自体を Homebrew tap として機能させる「自家 tap」方式を採用する（専用 `homebrew-*` リポジトリを別途用意しない）。Go プロジェクトとしてのシングルバイナリ性質（CGO 不要・pure-Go SQLite）を活かし、Formula 内の `go build` でビルドして `bin/` に配置する。
+リポジトリ自体を Homebrew tap として使用する。Swift-Selena と同様に、Apple Silicon の macOS 15・26 向け Bottle を GitHub Release に添付し、検証後に Formula に反映する。互換性のある Bottle がない場合はソースビルドを維持する。
 
-**Swift-Selena プロジェクトとの差分**: ビルドツール（`swift build` → `go build`）、canonical version の置き場所（`Sources/Constants.swift` → `VERSION` ファイル）、test の方式（MCP `initialize` JSON-RPC → `doc-db --version` スモークテスト）を doc-db 用に変更する。残りの設計（自家 tap・Formula 配置・整合性検証スクリプト 2 本・caveats ガイダンス）は同方針を踏襲する。
+**Swift-Selena プロジェクトとの差分**: `VERSION` が正本。Formula はタグと commit SHA を両方固定する。Bottle の反映では利用者の tap を編集せず、作業ツリー内だけで処理する。
 
 ## 2. アーキテクチャ概要 dl-4bsx6w
 
@@ -32,7 +32,8 @@ flowchart TB
     Brew["Homebrew CLI"]
     Repo["GitHub Repo\n(doc-db-mcp-server)"]
     Formula["Formula/doc-db.rb"]
-    Go["Go toolchain\n(depends_on go)"]
+    Bottle["GitHub Release\nBottle"]
+    Build["ソースビルド\nRust・CMake"]
     Binary["bin/doc-db"]
     Caveats["caveats: 設定ファイル配置\n+ MCP 登録手順"]
 
@@ -40,10 +41,11 @@ flowchart TB
     Brew -->|"clone"| Repo
     Repo -->|"参照"| Formula
     User -->|"brew install doc-db"| Brew
-    Brew -->|"depends_on"| Go
-    Brew -->|"git checkout tag/revision"| Repo
-    Brew -->|"system 'go build'"| Go
-    Go -->|"bin.install"| Binary
+    Brew -->|"対応する Bottle あり"| Bottle
+    Bottle -->|"検証・展開"| Binary
+    Brew -->|"対応する Bottle なし"| Build
+    Build -->|"git checkout tag/revision"| Repo
+    Build -->|"cargo install"| Binary
     Brew -->|"caveats 表示"| Caveats
 ```
 
@@ -54,7 +56,7 @@ flowchart TB
 | 自家 tap（リポジトリ自身を tap）                   | ✅               | 専用 `homebrew-doc-db` リポジトリの維持コストが不要。Swift-Selena で実績がある |
 | 公式 homebrew-core                                 | ❌（スコープ外） | 新規 Formula 提出には popularity 要件などがあり、初期リリース段階では非現実的  |
 | 公式以外の自前 tap リポジトリ（`homebrew-doc-db`） | ❌（スコープ外） | 自家 tap で十分。後続要件が現れたら検討                                        |
-| ボトル配布（事前ビルド）                           | ❌（スコープ外） | 初期段階ではソースビルドで十分。`go build` は数十秒で完了する                  |
+| ボトル配布（Homebrew Bottle）                      | ✅               | インストール・更新ごとに利用者の Mac で Rust をコンパイルする負担をなくす      |
 
 ## 3. Formula 設計 dl-42w6kt
 
@@ -76,22 +78,19 @@ class DocDb < Formula
       revision: "<commit SHA of tag v0.1.0>"
   license "MIT"
 
+  # scripts/bottles.py adds a bottle block here after verification.
   depends_on macos: :ventura
-  depends_on "go" => :build
+  depends_on "rust" => :build
+  depends_on "cmake" => :build
+
+  def fetch
+    system "cargo", "fetch", *std_cargo_fetch_args
+  end
 
   def install
-    # VERSION ファイルが canonical（VER-01）。Go embed はパッケージ外を参照できないため、
-    # ldflags の -X 経由で main.version を上書きする（VER-02）。
-    # `version.to_s` は Formula の url.tag から v prefix を取り除いた値（例: "0.1.0"）。
-    system "go", "build",
-           "-trimpath",
-           "-ldflags", "-s -w -X main.version=#{version}",
-           "-o", bin/"doc-db",
-           "./cmd/docdb"
-
-    # 設定ファイルサンプルを share/doc-db に配置（GUI-04）。
-    # caveats でホームディレクトリへのコピー手順を案内する。
+    system "cargo", "install", *std_cargo_args
     (share/"doc-db").install "doc-db.yaml.example"
+    (share/"doc-db").install "scripts/local/provision_models.py"
   end
 
   def caveats
@@ -152,17 +151,18 @@ end
 
 ### 3.3 Formula の必須記述項目 dl-hrh0cx
 
-| 項目                         | 値                                              | 根拠                     |
-| ---------------------------- | ----------------------------------------------- | ------------------------ |
-| `desc`                       | Hybrid search MCP server for Markdown documents | Homebrew Formula 規約    |
-| `homepage`                   | GitHub リポジトリ URL                           | Homebrew Formula 規約    |
-| `url` + `tag` + `revision`   | git tag と commit SHA                           | FML-02 / VER-05 / VER-06 |
-| `license`                    | MIT                                             | リポジトリと一致         |
-| `depends_on macos: :ventura` | macOS 13+                                       | PRE-03                   |
-| `depends_on "go" => :build`  | Go toolchain（ビルド時のみ）                    | PRE-04 / FML-03          |
-| `install` メソッド           | `go build` + `bin.install` + `share.install`    | FML-01 / FML-04          |
-| `caveats` メソッド           | 設定ファイル配置・API キー・Claude 登録         | FML-05 / GUI-01〜04      |
-| `test` メソッド              | `--version` スモークテスト                      | FML-06                   |
+| 項目                         | 値                                                   | 根拠                     |
+| ---------------------------- | ---------------------------------------------------- | ------------------------ |
+| `desc`                       | Hybrid search MCP server for Markdown documents      | Homebrew Formula 規約    |
+| `homepage`                   | GitHub リポジトリ URL                                | Homebrew Formula 規約    |
+| `url` + `tag` + `revision`   | git tag と commit SHA                                | FML-02 / VER-05 / VER-06 |
+| `license`                    | MIT                                                  | リポジトリと一致         |
+| `depends_on macos: :ventura` | macOS 13+                                            | PRE-03                   |
+| `bottle do`                  | Release の URL と OS ごとの SHA-256（反映後のみ）    | FML-07                   |
+| `depends_on` の `:build`     | Rust・CMake（ソースビルド時のみ）                    | PRE-04 / FML-03          |
+| `install` メソッド           | `cargo install` と設定例・モデル準備スクリプトの配置 | FML-01 / FML-04          |
+| `caveats` メソッド           | 設定ファイル配置・API キー・Claude 登録              | FML-05 / GUI-01〜04      |
+| `test` メソッド              | `--version` スモークテスト                           | FML-06                   |
 
 ### 3.4 Formula コメント言語規約 dl-0688t0
 
@@ -307,7 +307,7 @@ sequenceDiagram
 
     Dev->>Bump: バージョン bump（VERSION + CHANGELOG 自動更新）
     Bump->>Dev: 完了
-    Dev->>Dev: Formula tag: を "v{new}" に手動更新（revision は後で）
+    Dev->>Dev: 旧 Bottle を除去し Formula tag を更新（revision は後で）
     Dev->>VC: 実行
     VC-->>Dev: ok（VER-04/05/06 一致）
     Dev->>Git: git tag v{version}
@@ -315,9 +315,17 @@ sequenceDiagram
     Dev->>VR: 実行
     VR-->>Dev: ok（VER-07 一致）
     Dev->>Git: git push --atomic origin main v{new}
-    Dev->>Brew: brew install --build-from-source ./Formula/doc-db.rb
-    Brew-->>Dev: ok（実 install 検証）
+    Git->>Brew: GitHub Actions で 2 OS の Bottle をビルド・再インストール・テスト
+    Brew-->>Git: 両方成功したら Release に添付
+    Dev->>Dev: Release 公開後に bottles.py merge で検証・反映
+    Dev->>Git: Formula の差分をレビューして main に反映
 ```
+
+`.github/workflows/bottle.yml` は `v*` タグの push または `workflow_dispatch` で起動する。タグ時点の `revision:` は未確定なので、`main` の `VERSION` と対象タグの一致、`make verify` の成功を必須とする。`brew install --build-bottle` と `brew bottle --json --no-rebuild` の後、手元の Bottle を再インストールして §7.1 を実行する。
+
+配布名は Homebrew の URL に合わせ `doc-db-<version>.<platform>.bottle.tar.gz` とする。`arm64_sequoia` と `arm64_tahoe` の両方について JSON と実ファイルを照合し、GitHub Release に添付する。既存の添付は上書きしない。Release がない場合は下書きを作成する。
+
+公開後、`python3 scripts/bottles.py merge` が `gh` で添付を取得し、版・URL・対象 OS・ファイル名・SHA-256 を照合して `bottle do` を生成する。両方の検証が済むまで Formula に書き込まない。次回の bump では `python3 scripts/bottles.py clear` で除去し、`make verify-version` で旧版の残留を検出する。
 
 ## 5. ユーザー体験設計（caveats） dl-tqdvsv
 
@@ -382,12 +390,14 @@ doc-db は HTTP transport で動作するため、Claude Desktop の `mcpServers
 
 ### 7.2 リリース前検証 dl-kk2kyj
 
-| 検証                                                               | スクリプト                                                        |
-| ------------------------------------------------------------------ | ----------------------------------------------------------------- |
-| バージョン整合性（CHANGELOG / .version-config.yaml / Formula tag） | `scripts/verify_version_consistency.sh`                           |
-| main の第1親履歴・タグ時点のバージョン・Formula の固定 SHA         | `scripts/verify_release_tag.sh`                                   |
-| Formula 構文監査                                                   | tap 登録後に `brew audit --strict blueeventhorizon/doc-db/doc-db` |
-| ソースインストールと MCP 初期化                                    | Homebrew CI の一時 tap                                            |
+| 検証                                                               | スクリプト                                                                     |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| バージョン整合性（CHANGELOG / .version-config.yaml / Formula tag） | `scripts/verify_version_consistency.sh`                                        |
+| main の第1親履歴・タグ時点のバージョン・Formula の固定 SHA         | `scripts/verify_release_tag.sh`                                                |
+| Formula 構文監査                                                   | tap 登録後に `brew audit --strict blueeventhorizon/doc-db/doc-db`              |
+| ソースインストールと MCP 初期化                                    | Homebrew CI の一時 tap                                                         |
+| Bottle の再インストールと MCP 初期化                               | Bottle CI のローカルファイル、Formula 反映時の Homebrew CI で `--force-bottle` |
+| Bottle の整合性・不一致時の拒否                                    | `python3 scripts/bottles_test.py`                                              |
 
 ## 8. 使用する既存コンポーネント dl-m78894
 
@@ -396,6 +406,7 @@ doc-db は HTTP transport で動作するため、Claude Desktop の `mcpServers
 | Homebrew (`brew`)                        | パッケージ管理                                                |
 | Go toolchain                             | `go build` ビルド実行                                         |
 | git                                      | tag・revision 参照                                            |
+| Rust・CMake / Python 3 / `gh`            | ソースビルド・配布物の検証・Release 添付の操作                |
 | Swift-Selena プロジェクトの Formula 構造 | 参考実装（Ruby Formula スケルトン・整合性検証スクリプト構造） |
 
 ## 9. 実装状況（2026-06-26 時点） dl-efzze9
@@ -447,3 +458,4 @@ doc-db は HTTP transport で動作するため、Claude Desktop の `mcpServers
 | 2026-06-25 | 0.1        | 初版作成（Swift-Selena Formula 構造を参考に Go プロジェクト向けへ翻訳）                                                                                                                                                                                                                                                                                |
 | 2026-06-25 | 0.2        | レビュー対応: §4.2 を `//go:embed`（パッケージ外参照不可で成立しない）から ldflags 方式に変更・`--version` 早期終了の設計上の制約を §4.2.1 / §7.1 に明文化・§3.2 Formula skeleton で tag を `v0.1.0` 形式に統一し yaml.example の install 行を追加・§5.1 / §5.3 caveats を HTTP transport 登録形式に統一・§4.3 verify スクリプトの v prefix 対応を反映 |
 | 2026-06-26 | 0.3        | レビュー対応: §9「実装状況」を新設し、`cmd/docdb/main.go` の `--version` 早期終了分岐・Makefile build target を実装済みとして記録。Formula・yaml.example・verify スクリプト・YAML 設定実装は未実装として明示し、実装順序を推奨。章番号を 9→10→11 に繰り下げ                                                                                            |
+| 2026-12-17 | 0.4        | Apple Silicon 向け Bottle のビルド、配布、Formula への反映・検証手順を追加。                                                                                                                                                                                                                                                                           |
