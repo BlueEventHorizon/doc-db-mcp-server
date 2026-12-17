@@ -14,7 +14,7 @@ pub struct ManagedTei {
     pub rerank_url: String,
 }
 
-fn snapshot(root: &Path, model: &str, revision: &str) -> Result<PathBuf> {
+fn snapshot(root: &Path, model: &str, revision: &str, role: &str) -> Result<PathBuf> {
     let (owner, name) = model
         .split_once('/')
         .context("モデル名は owner/name 形式で指定してください")?;
@@ -32,12 +32,33 @@ fn snapshot(root: &Path, model: &str, revision: &str) -> Result<PathBuf> {
         "モデルの revision は40桁のコミット SHA を指定してください"
     );
     let path = root.join(format!("models--{owner}--{name}/snapshots/{revision}"));
-    ensure!(
-        path.join("config.json").is_file() && path.join("model.safetensors").is_file(),
-        "ローカルモデルがありません: {}。provision_models.py download {} で準備してください",
-        path.display(),
-        root.display()
-    );
+    if !path.join("config.json").is_file() || !path.join("model.safetensors").is_file() {
+        let defaults = Local::default();
+        let is_bundled = (model, revision) == (&*defaults.model, &*defaults.revision)
+            || (model, revision) == (&*defaults.rerank_model, &*defaults.rerank_revision);
+        let next_steps = if is_bundled {
+            let destination = format!("'{}'", root.to_string_lossy().replace('\'', "'\\''"));
+            format!(
+                "Homebrew 版（Apple Silicon Mac）: 下の3行をまとめてターミナルに貼り付けてください。\n\
+                 brew install text-embeddings-inference python &&\n\
+                 \"$(brew --prefix)/bin/python3\" \"$(brew --prefix doc-db)/share/doc-db/provision_models.py\" download {destination} &&\n\
+                 doc-db\n\
+                 初回は Hugging Face からモデルを取得します。取得・照合に成功すると doc-db が両方の推論サーバーを起動します。\n\
+                 設定ファイルの編集や TEI の手動起動は不要です。「doc-db ... 起動」と表示されたら、MCP クライアントから接続できます。\n\
+                 ソース版: TEI と Python 3 を用意し、リポジトリのルートで実行してください。\n\
+                 python3 scripts/local/provision_models.py download {destination} && ./doc-db\n\
+                 OpenAI を使う場合はモデルの取得は不要です。API キーを環境変数で設定したうえで `doc-db provider set openai` を実行し、doc-db を起動してください。"
+            )
+        } else {
+            "同梱の取得スクリプトは既定モデル専用です。\n\
+             設定で指定したモデルと revision のファイルを下記の場所に配置してから、doc-db を起動し直してください。"
+                .to_owned()
+        };
+        anyhow::bail!(
+            "ローカルモデルがありません（{role}: {model}@{revision}）。\n{next_steps}\n必要なモデルの場所: {}",
+            path.display()
+        );
+    }
     Ok(path)
 }
 
@@ -53,16 +74,33 @@ fn spawn(model: &Path, port: u16) -> Result<Child> {
         .stderr(Stdio::inherit())
         .kill_on_drop(true)
         .spawn()
-        .context("text-embeddings-router を起動できません。TEI をインストールし、doc-db の PATH に追加してください")
+        .map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                anyhow::Error::new(error).context(
+                    "TEI の実行ファイル text-embeddings-router が見つかりません。\n\
+                     Homebrew 版では `brew install text-embeddings-inference` を実行してください。\n\
+                     導入済みの場合は doc-db を起動する環境の PATH に Homebrew の bin を追加してください。\n\
+                     LaunchAgent では plist の EnvironmentVariables.PATH を直し、停止してから登録し直してください。",
+                )
+            } else {
+                anyhow::Error::new(error).context("TEI の実行ファイル text-embeddings-router を起動できません")
+            }
+        })
 }
 
 impl ManagedTei {
     pub async fn start(local: &Local) -> Result<Self> {
-        let embedding = snapshot(&local.models_dir, &local.model, &local.revision)?;
+        let embedding = snapshot(
+            &local.models_dir,
+            &local.model,
+            &local.revision,
+            "Embedding",
+        )?;
         let rerank = snapshot(
             &local.models_dir,
             &local.rerank_model,
             &local.rerank_revision,
+            "Rerank",
         )?;
         let listener_a = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         let listener_b = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
@@ -157,12 +195,33 @@ mod tests {
     #[tokio::test]
     async fn managed_tei_reports_missing_models_before_starting_any_process() {
         let local = Local {
-            models_dir: std::env::temp_dir().join(uuid::Uuid::new_v4().to_string()),
+            models_dir: std::env::temp_dir()
+                .join(uuid::Uuid::new_v4().to_string())
+                .join("doc-db's models"),
             ..Local::default()
         };
         let Err(error) = ManagedTei::start(&local).await else {
             panic!("モデルがないのに起動した");
         };
-        assert!(error.to_string().contains("provision_models.py download"));
+        let message = error.to_string();
+        assert!(message.contains("brew install text-embeddings-inference python &&\n"));
+        assert!(message.contains(
+            "\"$(brew --prefix)/bin/python3\" \"$(brew --prefix doc-db)/share/doc-db/provision_models.py\" download "
+        ));
+        assert!(message.contains("doc-db'\\''s models'"));
+        assert!(message.contains("&&\ndoc-db\n"));
+        assert!(message.contains("&& ./doc-db"));
+    }
+
+    #[test]
+    fn managed_tei_does_not_suggest_downloading_defaults_for_custom_models() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let defaults = Local::default();
+        let message = snapshot(&root, &defaults.rerank_model, &"1".repeat(40), "Rerank")
+            .unwrap_err()
+            .to_string();
+        assert!(message.contains("Rerank:"));
+        assert!(message.contains("同梱の取得スクリプトは既定モデル専用"));
+        assert!(!message.contains("provision_models.py download"));
     }
 }

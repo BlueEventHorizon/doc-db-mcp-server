@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- 既定のローカルモデルがない場合、Homebrew 版・ソース版それぞれで実行できる取得コマンドと、取得後の起動手順を表示します。
+
 ## [0.6.3] - 2026-12-17
 
 ### Added
