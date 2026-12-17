@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.5] - 2026-12-17
+
 ### Added
 
 - Apple Silicon の macOS 15・26 向けに Homebrew Bottle を作成・検証し、GitHub Release に添付する CI と、配布物を検証して Formula に反映する手順を追加しました。対応する Bottle がない場合は従来どおりソースからビルドします。
@@ -929,7 +931,8 @@ v0.1.2 後の詳細監査で発見した reference (`reference/doc-db/scripts/*.
 - CJK regex を `[^\x00-\x7F]+` に修正（Go RE2 の `\W` は ASCII 専用のため）
 - bm25_df の DF 計算: `termSet` + `df -= 1` に統一（DF はレコード単位、DES-001 §6.2）
 
-[Unreleased]: https://github.com/BlueEventHorizon/doc-db-mcp-server/compare/v0.6.4...HEAD
+[Unreleased]: https://github.com/BlueEventHorizon/doc-db-mcp-server/compare/v0.6.5...HEAD
+[0.6.5]: https://github.com/BlueEventHorizon/doc-db-mcp-server/releases/tag/v0.6.5
 [0.6.4]: https://github.com/BlueEventHorizon/doc-db-mcp-server/releases/tag/v0.6.4
 [0.6.3]: https://github.com/BlueEventHorizon/doc-db-mcp-server/releases/tag/v0.6.3
 [0.6.2]: https://github.com/BlueEventHorizon/doc-db-mcp-server/releases/tag/v0.6.2

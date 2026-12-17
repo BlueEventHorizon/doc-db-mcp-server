@@ -23,8 +23,8 @@ class DocDb < Formula
   # Both values must be updated together at release time and validated by
   # scripts/verify_version_consistency.sh and scripts/verify_release_tag.sh.
   url "https://github.com/BlueEventHorizon/doc-db-mcp-server.git",
-      tag:      "v0.6.4",
-      revision: "b6d67e52f943832e8ee338aca1c6376cca27206c"
+      tag:      "v0.6.5",
+      revision: "0000000000000000000000000000000000000000"
   license "MIT"
 
   # scripts/bottles.py inserts the verified bottle block above this line.
