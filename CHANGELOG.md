@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - 既定のローカルモデルがない場合、Homebrew 版・ソース版それぞれで実行できる取得コマンドと、取得後の起動手順を表示します。
 
+### Security
+
+- `serde_json` を 1.0.157 に更新し、RustSec の指摘3件（RUSTSEC-2026-0649・0650・0659）に対応しました。配布元が取り下げた `serde` 系と `pin-project-lite` の固定バージョンも更新しました。
+
 ## [0.6.3] - 2026-12-17
 
 ### Added
