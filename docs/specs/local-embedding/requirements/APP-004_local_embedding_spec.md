@@ -187,6 +187,6 @@ QLT-401・QLT-402 の `local` の値は、2 つの評価で測った。(1) [APP-
 - TBD-401（必要なメモリ）: 32GB（ENV-401）。[ローカル推論サーバー]のメモリを減らす起動の方法（`--max-batch-tokens` を小さくして、ウォームアップの確保を減らす）は、効果を確かめていないため要件にしない
 - TBD-403（指紋の許容差）: 0.999（EMB-406。根拠は設計書）
 
-[gls-001]: ../glossary/GLS-001_local_embedding_glossary.md
-[app-001]: ../../base/requirements/APP-001_doc_db_mcp_server_requirements.md
-[app-002]: ../../install/requirements/APP-002_install_requirements.md
+[gls-001]: ../glossary/GLS-001_local_embedding_glossary.md "f947b6b390fa dl-f7rb85"
+[app-001]: ../../base/requirements/APP-001_doc_db_mcp_server_requirements.md "b596dadd1b94 dl-nbjhmp"
+[app-002]: ../../install/requirements/APP-002_install_requirements.md "93d0c0dd3f2a dl-5ayeem"

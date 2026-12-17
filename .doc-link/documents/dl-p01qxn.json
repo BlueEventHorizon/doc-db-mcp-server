@@ -1,5 +1,5 @@
 {
-  "applied_hash": "07d4a6effc57e14771ec30c2bb091e83da89277f2ed9c736b707fd9004836209",
+  "applied_hash": "b3e52d197ae5543ca65dc21589ad97921f9c670da97b6de1e9cde0ba31909c60",
   "content_hash": "07d4a6effc57e14771ec30c2bb091e83da89277f2ed9c736b707fd9004836209",
   "doc_link_id": "dl-p01qxn",
   "keywords": [
@@ -19,7 +19,73 @@
   },
   "path": "docs/specs/local-embedding/design/DES-004_local_inference_design.md",
   "purpose": "APP-004 を満たすため、doc-db が起動時に OpenAI またはローカル推論を選び、共通の推論窓口から Embedding と Rerank を利用するための実装・配布・評価を設計する。",
-  "references": [],
+  "references": [
+    {
+      "check": {
+        "found_path": "docs/specs/base/design/DES-001_doc_db_mcp_server_design.md",
+        "result": "match",
+        "scope": "docs/specs/base/design"
+      },
+      "kind": "document",
+      "position": 2,
+      "recorded_path": "../../base/design/DES-001_doc_db_mcp_server_design.md",
+      "source_section_id": null,
+      "target_doc_id": "dl-1k1nt8",
+      "target_section_id": null
+    },
+    {
+      "check": {
+        "found_path": "docs/specs/install/design/DES-002_install_design.md",
+        "result": "match",
+        "scope": "docs/specs/install/design"
+      },
+      "kind": "document",
+      "position": 3,
+      "recorded_path": "../../install/design/DES-002_install_design.md",
+      "source_section_id": null,
+      "target_doc_id": "dl-kc5xj5",
+      "target_section_id": null
+    },
+    {
+      "check": {
+        "found_path": "docs/specs/local-embedding/adr/ADR-005_local_embedding.md",
+        "result": "match",
+        "scope": "docs/specs/local-embedding/adr"
+      },
+      "kind": "document",
+      "position": 4,
+      "recorded_path": "../adr/ADR-005_local_embedding.md",
+      "source_section_id": null,
+      "target_doc_id": "dl-badszx",
+      "target_section_id": null
+    },
+    {
+      "check": {
+        "found_path": "docs/specs/local-embedding/glossary/GLS-001_local_embedding_glossary.md",
+        "result": "match",
+        "scope": "docs/specs/local-embedding/glossary"
+      },
+      "kind": "document",
+      "position": 0,
+      "recorded_path": "../glossary/GLS-001_local_embedding_glossary.md",
+      "source_section_id": null,
+      "target_doc_id": "dl-f7rb85",
+      "target_section_id": null
+    },
+    {
+      "check": {
+        "found_path": "docs/specs/local-embedding/requirements/APP-004_local_embedding_spec.md",
+        "result": "match",
+        "scope": "docs/specs/local-embedding/requirements"
+      },
+      "kind": "document",
+      "position": 1,
+      "recorded_path": "../requirements/APP-004_local_embedding_spec.md",
+      "source_section_id": null,
+      "target_doc_id": "dl-jxy5ch",
+      "target_section_id": null
+    }
+  ],
   "sections": [
     {
       "content_hash": "0636c9881ab64df7bc13da50a5144dd1ef1fdfc592220b36683598de839d12bd",
@@ -28,7 +94,7 @@
       "section_id": "dl-75q2zs"
     },
     {
-      "content_hash": "08848cb0b133d58fece74ee808899849c3c6ce86027400c7c7b0e77ae527e7d1",
+      "content_hash": "0f7b8d9282db2fc8b8a40c20b1b6fb1cb251576c11c37b092de65880dd5e40d8",
       "heading": "6.10 評価（QLT-403）",
       "position": 24,
       "section_id": "dl-q4820m"
@@ -82,19 +148,13 @@
       "section_id": "dl-nznq1b"
     },
     {
-      "content_hash": "3452ded2c965d5b4a3c0ec5f34d9ea13c9d87886969bb9559a0ce42c74e9fad3",
-      "heading": "6. 詳細設計",
-      "position": 14,
-      "section_id": "dl-2p0r12"
-    },
-    {
       "content_hash": "387fce436e74a1639dba6e44fb61331e9bc8f50b2d6608ba81c5ae8fbabf1e6a",
       "heading": "4.1 S1 起動",
       "position": 5,
       "section_id": "dl-5n1vsb"
     },
     {
-      "content_hash": "3b8a583069668c00f02f431ecedcd2fa19674bfe1a79cde80bf5796a32b64c0f",
+      "content_hash": "5bd859bc5c196e85ee622e981d69389aa8461c2f92e6267525353fb321eb4f4c",
       "heading": "DES-004 ローカル推論（Embedding / Rerank）設計書",
       "position": 0,
       "section_id": "dl-0fz34e"
@@ -142,13 +202,19 @@
       "section_id": "dl-aq1r3s"
     },
     {
+      "content_hash": "a79dbcc439475d4ffe266121fa336ecb77d007e367bb2700d616ee4b7b7a253f",
+      "heading": "6.3 [provider の決め方]と[動作テスト]（PRV-01〜06）",
+      "position": 17,
+      "section_id": "dl-1e6y64"
+    },
+    {
       "content_hash": "b6c30cdd48769f498c7d233d52a0eed518e8c5eaac30ae703bddbb84530f395c",
       "heading": "5. 契約",
       "position": 11,
       "section_id": "dl-zdm4ke"
     },
     {
-      "content_hash": "bb3caadb4f02b3ea7a9eb0fb165e6c1b8b947ab1f43f5ad4799822e31cb65036",
+      "content_hash": "c4ef6cca2356d52c37fe8c8f889d2c58facc26b5f425c8b470a6a7fcdaae37e7",
       "heading": "6.9 配布（INS-401・INS-403・ENV-401・PRP）",
       "position": 23,
       "section_id": "dl-vbyv13"
@@ -166,10 +232,10 @@
       "section_id": "dl-fj6431"
     },
     {
-      "content_hash": "f1cf09dc0533866ebd5ca6c59c8ec6ae9e7564efdbc6029468bb35f2d12c7686",
-      "heading": "6.3 [provider の決め方]と[動作テスト]（PRV-01〜06）",
-      "position": 17,
-      "section_id": "dl-1e6y64"
+      "content_hash": "f27e825d6f80b9b3f27a463e6d04a98c3e22864a617b08d3ba1e145dfb7d9bf4",
+      "heading": "6. 詳細設計",
+      "position": 14,
+      "section_id": "dl-2p0r12"
     },
     {
       "content_hash": "f9555053961b6611a954862c3d6f6884cb1c4333e8cb1a866fa7558df493fd6f",

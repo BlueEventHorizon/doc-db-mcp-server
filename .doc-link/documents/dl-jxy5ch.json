@@ -1,5 +1,5 @@
 {
-  "applied_hash": "7eb0992b055874ed297b9a3dbbc408cf9fdb1e88f63105e7fed6fc74e195ad54",
+  "applied_hash": "02b76d2ac36896fe6e37475aff4622dfea10fd8b85265287e31eed09abcfa3d4",
   "content_hash": "7eb0992b055874ed297b9a3dbbc408cf9fdb1e88f63105e7fed6fc74e195ad54",
   "doc_link_id": "dl-jxy5ch",
   "keywords": [
@@ -19,8 +19,54 @@
   },
   "path": "docs/specs/local-embedding/requirements/APP-004_local_embedding_spec.md",
   "purpose": "OpenAI の経路と既存の検索方針を維持しつつ、API キーがない利用者や文書を端末外へ出したくない利用者が、doc-db の Embedding と Rerank をローカルで実行できるようにする要件を定める。",
-  "references": [],
+  "references": [
+    {
+      "check": {
+        "found_path": "docs/specs/base/requirements/APP-001_doc_db_mcp_server_requirements.md",
+        "result": "match",
+        "scope": "docs/specs/base/requirements"
+      },
+      "kind": "document",
+      "position": 1,
+      "recorded_path": "../../base/requirements/APP-001_doc_db_mcp_server_requirements.md",
+      "source_section_id": null,
+      "target_doc_id": "dl-nbjhmp",
+      "target_section_id": null
+    },
+    {
+      "check": {
+        "found_path": "docs/specs/install/requirements/APP-002_install_requirements.md",
+        "result": "match",
+        "scope": "docs/specs/install/requirements"
+      },
+      "kind": "document",
+      "position": 2,
+      "recorded_path": "../../install/requirements/APP-002_install_requirements.md",
+      "source_section_id": null,
+      "target_doc_id": "dl-5ayeem",
+      "target_section_id": null
+    },
+    {
+      "check": {
+        "found_path": "docs/specs/local-embedding/glossary/GLS-001_local_embedding_glossary.md",
+        "result": "match",
+        "scope": "docs/specs/local-embedding/glossary"
+      },
+      "kind": "document",
+      "position": 0,
+      "recorded_path": "../glossary/GLS-001_local_embedding_glossary.md",
+      "source_section_id": null,
+      "target_doc_id": "dl-f7rb85",
+      "target_section_id": null
+    }
+  ],
   "sections": [
+    {
+      "content_hash": "009a550ee7e8358f9a2082b4494eb26f685f4c6fc2bf946f973ee6a061bcebb3",
+      "heading": "APP-004 ローカル推論（Embedding / Rerank）要件定義書",
+      "position": 0,
+      "section_id": "dl-50at4b"
+    },
     {
       "content_hash": "06a00bb2cb358f410b80b08c9310564533859e34ac68006ccdebc484565bc575",
       "heading": "要件一覧",
@@ -52,12 +98,6 @@
       "section_id": "dl-cbg77q"
     },
     {
-      "content_hash": "26051504e9da5181c5e717ca4904ddf11dfd7679ee1fe4b6635edf9f1a1d4a22",
-      "heading": "APP-004 ローカル推論（Embedding / Rerank）要件定義書",
-      "position": 0,
-      "section_id": "dl-50at4b"
-    },
-    {
       "content_hash": "2605db75da8b805f2389346eb500d199e30504f1873a31318fb6c9e6103b303d",
       "heading": "FNC-405 [準備の手順]",
       "position": 9,
@@ -68,6 +108,12 @@
       "heading": "FNC-403 Embedding",
       "position": 7,
       "section_id": "dl-1th94w"
+    },
+    {
+      "content_hash": "3fc43da42cc222e303f0f5180776af9bd1a780d9405438466d03d025065e5d4a",
+      "heading": "前提条件",
+      "position": 3,
+      "section_id": "dl-hzm8a1"
     },
     {
       "content_hash": "4ae2a4799c28849053f64b272bf80ac55e601eb1dfac4e9621cc5e3eb31024f8",
@@ -98,12 +144,6 @@
       "heading": "置き換える既存の要件",
       "position": 2,
       "section_id": "dl-snzdy7"
-    },
-    {
-      "content_hash": "c7220e7f88caa0d0a7549d85cddf4957844a3d313aa7f9d20e9a53a5655df459",
-      "heading": "前提条件",
-      "position": 3,
-      "section_id": "dl-hzm8a1"
     },
     {
       "content_hash": "cb82308c255de87110463142490edceeaf285dc8994ff4c24fd44dd86c261fbb",

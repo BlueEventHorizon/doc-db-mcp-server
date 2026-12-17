@@ -1,7 +1,9 @@
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use std::{
-    fs,
+    fs::{self, OpenOptions},
+    io::{ErrorKind, Write},
+    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
 };
 
@@ -228,10 +230,57 @@ pub struct Log {
     pub level: String,
 }
 
+const DEFAULT_YAML: &[u8] = include_bytes!("../doc-db.yaml.example");
+
+fn create_default_file(path: &Path) -> Result<bool> {
+    let dir = path.parent().context("設定ディレクトリがありません")?;
+    fs::create_dir_all(dir)?;
+    let temp = dir.join(format!(".doc-db.yaml.{}.tmp", uuid::Uuid::new_v4()));
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&temp)?;
+    let result = (|| {
+        file.write_all(DEFAULT_YAML)?;
+        file.sync_all()?;
+        // 書き込み完了後に公開する。既存のパス（壊れた symlink を含む）は置き換えない。
+        match fs::hard_link(&temp, path) {
+            Ok(()) => Ok(true),
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => Ok(false),
+            Err(error) => Err(error),
+        }
+    })();
+    fs::remove_file(&temp).context("既定設定の一時ファイルを削除できません")?;
+    Ok(result?)
+}
+
 impl Config {
-    pub fn load() -> Result<(PathBuf, Self)> {
+    pub fn load(create_if_missing: bool) -> Result<(PathBuf, Self)> {
         let home = std::env::home_dir().context("ホームディレクトリを解決できません")?;
         let path = home.join(".doc-db/doc-db.yaml");
+        let missing = match fs::symlink_metadata(&path) {
+            Ok(_) => false,
+            Err(error) if error.kind() == ErrorKind::NotFound => true,
+            Err(error) => {
+                return Err(error)
+                    .with_context(|| format!("設定を確認できません: {}", path.display()));
+            }
+        };
+        if missing {
+            let config =
+                Self::parse(DEFAULT_YAML, &home).context("組み込みの既定設定が不正です")?;
+            if !create_if_missing {
+                return Ok((path, config));
+            }
+            if create_default_file(&path)
+                .with_context(|| format!("既定設定を作成できません: {}", path.display()))?
+            {
+                eprintln!("既定設定を作成しました: {}", path.display());
+                return Ok((path, config));
+            }
+            // 別のプロセスが先に作成した場合は、その設定を読み込む。
+        }
         let yaml =
             fs::read(&path).with_context(|| format!("設定を読み込めません: {}", path.display()))?;
         let config = Self::parse(&yaml, &home)?;

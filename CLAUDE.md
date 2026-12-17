@@ -93,7 +93,7 @@ rust/config.rs    YAML 設定ローダー（~/.doc-db/doc-db.yaml）
 
 ## 設定と起動
 
-- **設定ファイル**: `~/.doc-db/doc-db.yaml`（固定パス、fail-fast、未知キー禁止 = CFG-01 / CFG-03）
+- **設定ファイル**: `~/.doc-db/doc-db.yaml`（固定パス、Rust 版では初回起動または `provider set` で未配置なら自動作成。不正な既存設定は fail-fast = CFG-01 / CFG-03）
 - **推論**: `provider.select: openai | local | auto`（既定 `auto`）。起動時に決定し、`openai` では OpenAI API、`local` では取得済みモデル（既定 `~/.doc-db/models/`）から doc-db がローカル TEI の子プロセスを起動する。DB は provider ごとに分ける
 - **API キー**: OpenAI を使う場合だけ `OPENAI_API_DOCDB_KEY`（未設定なら `OPENAI_API_KEY`）環境変数で渡す。YAML には書かない
 - **サンプル**: `doc-db.yaml.example`（同梱、Formula が `share/doc-db/` にインストール）

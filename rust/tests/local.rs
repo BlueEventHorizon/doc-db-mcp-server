@@ -1908,13 +1908,18 @@ async fn child_arguments() {
                     .await
                     .unwrap_or_else(|error| panic!("{argument}: {error:#}"));
             }
-            // 対照: この HOME には設定ファイルが無い（--show-config は読もうとして失敗する）。
-            let error = run("--show-config")
+            run("--show-config").await.unwrap();
+            crate::run_with(&["provider".into(), "get".into()])
                 .await
-                .expect_err("設定ファイルが無いのに --show-config が成功した");
-            assert!(
-                format!("{error:#}").contains("設定を読み込めません"),
-                "{error:#}"
+                .unwrap();
+            let path = std::env::home_dir().unwrap().join(".doc-db/doc-db.yaml");
+            assert!(!path.parent().unwrap().exists());
+            // API キーを与えない初回起動では、設定生成後にローカルモデル不足で止まる。
+            let error = crate::run_with(&[]).await.unwrap_err();
+            assert!(format!("{error:#}").contains("ローカルモデルがありません"));
+            assert_eq!(
+                std::fs::read(path).unwrap(),
+                include_bytes!("../../doc-db.yaml.example")
             );
         }
         "show_config" => run("--show-config")

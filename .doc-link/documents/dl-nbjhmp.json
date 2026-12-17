@@ -1,5 +1,5 @@
 {
-  "applied_hash": "187a56dea6c4318dcbc7dbc6eeb5250bac5ce681be043c9a037dbc8997341fef",
+  "applied_hash": "b596dadd1b9496133958ebcac2ad2d46568accf3efe2bc80dd9140d676f1ede5",
   "content_hash": "187a56dea6c4318dcbc7dbc6eeb5250bac5ce681be043c9a037dbc8997341fef",
   "doc_link_id": "dl-nbjhmp",
   "keywords": [
@@ -22,6 +22,12 @@
   "references": [],
   "sections": [
     {
+      "content_hash": "014e82407b1791cc3c5f061126f8cf5e349cd3b8bdfe3d4cf054e7af463e2203",
+      "heading": "検索品質（QLT）",
+      "position": 21,
+      "section_id": "dl-t0na99"
+    },
+    {
       "content_hash": "04d5111c5ffa9a3666b35519f7c4e032fc9e3d57baf0bf7f7407956098b9909c",
       "heading": "自動最終処分",
       "position": 34,
@@ -34,10 +40,10 @@
       "section_id": "dl-hd3x8j"
     },
     {
-      "content_hash": "08d2414c96cf07868b720b40463bd6b3ab4e7091ccf7f3a63774e1bf924ca5a0",
-      "heading": "検索品質（QLT）",
-      "position": 21,
-      "section_id": "dl-t0na99"
+      "content_hash": "11feaa890cec66a625023ed46dddebed446a8f87f7502faea82f3d07921f7869",
+      "heading": "前提条件",
+      "position": 4,
+      "section_id": "dl-fvdchq"
     },
     {
       "content_hash": "1750becfa1d484baef89482e9d3a1c65f03abf8e358646ea772394b97847d04d",
@@ -52,12 +58,6 @@
       "section_id": "dl-beykc6"
     },
     {
-      "content_hash": "1cc8523ffacb13a8b5e84e01b80e0a729900e37a25c76785884c5ab57c33abae",
-      "heading": "出力",
-      "position": 23,
-      "section_id": "dl-cs6498"
-    },
-    {
       "content_hash": "1feb3a75693d46f076875b0266d1e54d6b7e710266b44d09ff7bcf9dfea15107",
       "heading": "入力パラメータ",
       "position": 19,
@@ -70,22 +70,16 @@
       "section_id": "dl-h77037"
     },
     {
-      "content_hash": "2496c5c0b20de3eae8b8bd10582b1cfb1af88271f8c023b5eb7b59988fa731e9",
-      "heading": "検索処理",
-      "position": 20,
-      "section_id": "dl-rg7gdf"
-    },
-    {
-      "content_hash": "2674d2d09d019794712b39ec9dee601c2385c159bd7140c3f0cf6b2c45ca3c41",
-      "heading": "概要",
-      "position": 1,
-      "section_id": "dl-yhrvvm"
-    },
-    {
       "content_hash": "274d98fe64620d1f5fcff4cd08d60b0843bbb868e34537529d42015a64da604c",
       "heading": "出力",
       "position": 14,
       "section_id": "dl-k1yshm"
+    },
+    {
+      "content_hash": "2abc71d64ff4901c5444cb91ae0d517731351616918cb59684b99a1443846e82",
+      "heading": "設定（CFG）",
+      "position": 38,
+      "section_id": "dl-0x9mdh"
     },
     {
       "content_hash": "2ae88545488674092cd2519d137b3e0c24cc47aaa2cda105527883394ccf85c2",
@@ -100,16 +94,16 @@
       "section_id": "dl-txnk6b"
     },
     {
-      "content_hash": "30f013135dc1d8ca6d43a6d3d3a2e920a9dce6a7da8e0115acc7c93dc4b358f8",
-      "heading": "非機能要件",
-      "position": 40,
-      "section_id": "dl-wj6j9p"
-    },
-    {
       "content_hash": "33454e4299bcf9bf266c159135dbd155bd88ce38257153317e756b192c9fff2e",
       "heading": "ゴミ箱一覧・復活",
       "position": 33,
       "section_id": "dl-hrasj3"
+    },
+    {
+      "content_hash": "373f8e9957b2d4cba569a016e658a4d60b097ca3fc1a6cfc59eeeecbb979549a",
+      "heading": "エラーケース",
+      "position": 35,
+      "section_id": "dl-jr4k3f"
     },
     {
       "content_hash": "39f7cca30be0be8d3093426d6ccee677ac7349556e7f4b59922340e39d6317c2",
@@ -124,10 +118,16 @@
       "section_id": "dl-jrfdf6"
     },
     {
-      "content_hash": "53740f6fe73244c2f12f59fc4397577ba657cd99e328f84e3624adfad773cef1",
-      "heading": "設定（CFG）",
-      "position": 38,
-      "section_id": "dl-0x9mdh"
+      "content_hash": "3f0dfed06a034ea5fb35f429517451673c61041cc3ba3f7b4c4e624cabbe27e2",
+      "heading": "要件一覧",
+      "position": 5,
+      "section_id": "dl-svpf60"
+    },
+    {
+      "content_hash": "44a21926d64e3a6b8273e42fce02d87958f9938d876e83af5302e0073d183376",
+      "heading": "検索処理",
+      "position": 20,
+      "section_id": "dl-rg7gdf"
     },
     {
       "content_hash": "5658a7b018fbd8c96dbf8aac2e67a64f4706a4a9818aa9094b138c18206de1e2",
@@ -136,10 +136,28 @@
       "section_id": "dl-znksqx"
     },
     {
+      "content_hash": "580501d0578c3eb21f4b93f263d21694752d7ac8e0d5ae22882406c5ced23de9",
+      "heading": "差分管理",
+      "position": 9,
+      "section_id": "dl-nq3kc4"
+    },
+    {
+      "content_hash": "5844269f13e2a14f9097589e689daaab008c2bad058d6fa0dd3bcdc8831aa2f5",
+      "heading": "FNC-001 ドキュメント追加・更新（upsert_documents）",
+      "position": 6,
+      "section_id": "dl-g17ncy"
+    },
+    {
       "content_hash": "5a570d93fa6b5c6fa9209e660a488a0aea33ce0fbce6908f1751edbcc4aee013",
       "heading": "FNC-006 desired-state 同期 + 削除予約の起動時ガベージコレクション（sync_documents / get_sync_status / schedule_delete_series）",
       "position": 26,
       "section_id": "dl-h0e50w"
+    },
+    {
+      "content_hash": "5ca3587ff0c97ded4fea02e6f8725224c5a709dea788579575eb18748153c719",
+      "heading": "外部依存",
+      "position": 37,
+      "section_id": "dl-j86zd7"
     },
     {
       "content_hash": "6734f00152ba91bdc32285005295e73358b8a62f1983830e3e32f5e21c0d7c34",
@@ -160,30 +178,6 @@
       "section_id": "dl-hj5aja"
     },
     {
-      "content_hash": "76f32a027e547aab6e05436d11d679c31cfebe633a39653da12554362814949c",
-      "heading": "FNC-003 ドキュメント検索（query）",
-      "position": 18,
-      "section_id": "dl-wzdz4z"
-    },
-    {
-      "content_hash": "7aada4c2ade526a74257676e569219bf5c8afb12ef89d93fa8c1c8d20dc6067f",
-      "heading": "設計思想 — 二層検索アーキテクチャ (PHIL-01)",
-      "position": 3,
-      "section_id": "dl-nrj3cb"
-    },
-    {
-      "content_hash": "7d271bf5914b69902a0033a2e7b37a091fdb7e044365bf4173a41d8ea8a5bb5b",
-      "heading": "要件一覧",
-      "position": 5,
-      "section_id": "dl-svpf60"
-    },
-    {
-      "content_hash": "7d6817dd23ecc06c2b6f996dd19bf71e14852fea748b5734c32958c145a9e573",
-      "heading": "前提条件",
-      "position": 4,
-      "section_id": "dl-fvdchq"
-    },
-    {
       "content_hash": "80e270c7df33d609714e6bb334bc20aecc950767992a7402cfc93d6fc3baaac9",
       "heading": "文書の識別子（file_id）",
       "position": 13,
@@ -196,22 +190,10 @@
       "section_id": "dl-ehpg9j"
     },
     {
-      "content_hash": "8954dc5a11511ecd98f61197be12ec4ce20fcb12f9fff0bc60941013641210e8",
-      "heading": "外部依存",
-      "position": 37,
-      "section_id": "dl-j86zd7"
-    },
-    {
-      "content_hash": "8e4adaf620d876c07d89b6d5063753cab2b0562b9d3b52b6201a458f1974b6a3",
-      "heading": "APP-001 doc-db MCP Server 要件定義書",
-      "position": 0,
-      "section_id": "dl-7xvdfh"
-    },
-    {
-      "content_hash": "8fce71e33febec4902967edc95329aaa0701262b4c18c5ad27b1eaffa2c0cbb0",
-      "heading": "Embedding",
-      "position": 10,
-      "section_id": "dl-5xgmz6"
+      "content_hash": "895abe4778c90b0fcad04f474cf3f26f893800685a17fe90fb8c896896485b65",
+      "heading": "設計思想 — 二層検索アーキテクチャ (PHIL-01)",
+      "position": 3,
+      "section_id": "dl-nrj3cb"
     },
     {
       "content_hash": "91ad0e83c53534f4e3a9bcb48c102917f21c5d1d249bacc9bd9e3f8056b7d816",
@@ -244,28 +226,40 @@
       "section_id": "dl-vrjcrm"
     },
     {
+      "content_hash": "b44fa218232c3cf8d192753cf6aa90bd69596a0ba8eb380b129a60dd7f4acbd7",
+      "heading": "出力",
+      "position": 23,
+      "section_id": "dl-cs6498"
+    },
+    {
       "content_hash": "b4ee14803a8ff12da02c0ebbb5dd46075f09fd3af627042c15391a992cd5166e",
       "heading": "入力パラメータ（sync_documents）",
       "position": 27,
       "section_id": "dl-zq44xs"
     },
     {
-      "content_hash": "d8a49efae67144e57e893eca526e11c988ce0efea3909e3c55e3685caf0ebd92",
-      "heading": "エラー種別の機械判別（ERR-01）",
-      "position": 36,
-      "section_id": "dl-jbsggr"
+      "content_hash": "bd2810a89a75e51efaa7aec5ca5376b8b36279f5cf6e7727fd233ef5d8d6edd5",
+      "heading": "FNC-003 ドキュメント検索（query）",
+      "position": 18,
+      "section_id": "dl-wzdz4z"
     },
     {
-      "content_hash": "d9335b899fdb2c041070b63872227821f404651b6d65cc4f545803f05ed780c4",
-      "heading": "FNC-001 ドキュメント追加・更新（upsert_documents）",
-      "position": 6,
-      "section_id": "dl-g17ncy"
+      "content_hash": "c1bdbb2219229cfd503f9dcb7240c8a3010297ca342d2176a2a241e56cf61b44",
+      "heading": "Embedding",
+      "position": 10,
+      "section_id": "dl-5xgmz6"
     },
     {
-      "content_hash": "da63bfe1039ea5a3c79d2ea4922febbed1a1e4562b2cf5cf06b1d333dcad4c22",
-      "heading": "差分管理",
-      "position": 9,
-      "section_id": "dl-nq3kc4"
+      "content_hash": "c272fe80d00cfe15ae04aa864bf7b529da07aa3a94e54fca4587da24090eb2bd",
+      "heading": "非機能要件",
+      "position": 40,
+      "section_id": "dl-wj6j9p"
+    },
+    {
+      "content_hash": "de2a9817781305c971d951d4786f8c28d35c1be2e05c429c81bf1adb7e20e1f6",
+      "heading": "APP-001 doc-db MCP Server 要件定義書",
+      "position": 0,
+      "section_id": "dl-7xvdfh"
     },
     {
       "content_hash": "e2e6b14e36632b99bbea06e28153d0feb4ecbe8d8e1d64dd92f15ab3f50fa39a",
@@ -274,16 +268,22 @@
       "section_id": "dl-pr26xy"
     },
     {
-      "content_hash": "e40b51ec49b4b47efe6632e72b285b073b7740b3cf5f37f0e869e3e982e74806",
-      "heading": "エラーケース",
-      "position": 35,
-      "section_id": "dl-jr4k3f"
-    },
-    {
       "content_hash": "e7b51d8e4e787e6ef2fbac7ecbdba384e56efebdaa4b26f5f77f57f365a336d3",
       "heading": "FNC-002 ドキュメント削除（delete_documents / delete_series）",
       "position": 15,
       "section_id": "dl-kqp87c"
+    },
+    {
+      "content_hash": "e92056b3d1c9715ca4ec01d10db03956c7292f1a093f3bb399a00d877ea13046",
+      "heading": "エラー種別の機械判別（ERR-01）",
+      "position": 36,
+      "section_id": "dl-jbsggr"
+    },
+    {
+      "content_hash": "f3b4251b2c302261d29f8bd47b26250dc704e95eb158545626b5a89c3d412298",
+      "heading": "概要",
+      "position": 1,
+      "section_id": "dl-yhrvvm"
     }
   ],
   "summary": [

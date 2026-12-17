@@ -23,8 +23,8 @@ class DocDb < Formula
   # Both values must be updated together at release time and validated by
   # scripts/verify_version_consistency.sh and scripts/verify_release_tag.sh.
   url "https://github.com/BlueEventHorizon/doc-db-mcp-server.git",
-      tag:      "v0.6.2",
-      revision: "025a17a90d4d8dab4a7ad41bd72f2f7b23f6bbcf"
+      tag:      "v0.6.3",
+      revision: "0000000000000000000000000000000000000000"
   license "MIT"
 
   # macOS 13 (Ventura) minimum (PRE-03).
@@ -102,7 +102,9 @@ class DocDb < Formula
       doc-db speaks MCP over Streamable HTTP (DES-001 §1). You must start
       the server before any MCP client can connect to it.
 
-      1) Prepare the configuration file (required, fail-fast if missing):
+      1) Configuration is stored in ~/.doc-db/doc-db.yaml.
+         Versions that support automatic setup create it at first startup.
+         For older versions, or to edit defaults before startup:
            mkdir -p ~/.doc-db
            if [ ! -e ~/.doc-db/doc-db.yaml ] && [ ! -L ~/.doc-db/doc-db.yaml ]; then
              cp #{share}/doc-db/doc-db.yaml.example ~/.doc-db/doc-db.yaml

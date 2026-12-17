@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-17
+
+### Added
+
+- Rust 版は初回起動または `doc-db provider set` の実行時、設定が未配置なら `~/.doc-db/doc-db.yaml` に既定設定を作成します。既存の設定は上書きしません。
+
 ## [0.6.2] - 2026-12-13
 
 ### Added
@@ -900,7 +906,8 @@ v0.1.2 後の詳細監査で発見した reference (`reference/doc-db/scripts/*.
 - CJK regex を `[^\x00-\x7F]+` に修正（Go RE2 の `\W` は ASCII 専用のため）
 - bm25_df の DF 計算: `termSet` + `df -= 1` に統一（DF はレコード単位、DES-001 §6.2）
 
-[Unreleased]: https://github.com/BlueEventHorizon/doc-db-mcp-server/compare/v0.6.2...HEAD
+[Unreleased]: https://github.com/BlueEventHorizon/doc-db-mcp-server/compare/v0.6.3...HEAD
+[0.6.3]: https://github.com/BlueEventHorizon/doc-db-mcp-server/releases/tag/v0.6.3
 [0.6.2]: https://github.com/BlueEventHorizon/doc-db-mcp-server/releases/tag/v0.6.2
 [0.6.1]: https://github.com/BlueEventHorizon/doc-db-mcp-server/releases/tag/v0.6.1
 [0.6.0]: https://github.com/BlueEventHorizon/doc-db-mcp-server/releases/tag/v0.6.0
