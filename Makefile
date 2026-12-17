@@ -46,6 +46,7 @@ test-go:
 	go test ./...
 
 test-scripts:
+	@python3 scripts/bottles_test.py
 	@bash scripts/doc_db_server_test.sh
 	@python3 scripts/spec_test_matrix_test.py
 	@python3 scripts/skill_manifest_test.py

@@ -1,4 +1,4 @@
-<!-- bilingual-docs: source=README.md sha256=95a30a9c5d77 -->
+<!-- bilingual-docs: source=README.md sha256=b954b99f6d64 -->
 
 [English](../README.md) | 日本語
 
@@ -213,8 +213,13 @@ flowchart LR
 ```bash
 brew tap blueeventhorizon/doc-db https://github.com/BlueEventHorizon/doc-db-mcp-server
 brew install blueeventhorizon/doc-db/doc-db
+if [ -n "${ZSH_VERSION:-}" ]; then rehash; fi
 doc-db --version
 ```
+
+3行目は zsh のコマンドキャッシュを更新する `rehash` です。`doc-db` を `.doc-db` に補正するか聞かれた場合は、`n` を押してください。`.doc-db` はディレクトリ名です。
+
+インストール時もアップデート時も、Formula に対応する **Bottle（ビルド済みパッケージ）** があれば、手元でのビルドは不要です。配布対象は Apple Silicon の macOS 15（Sequoia）と 26（Tahoe）です。対応する Bottle がない場合は、Homebrew が Rust と CMake を使ってソースからビルドします。`cargo install` を手動で実行する必要はありません。
 
 #### ローカル推論で初回起動する（Apple Silicon Mac）
 
@@ -237,7 +242,7 @@ doc-db
 
 ```bash
 brew update                                    # tap（Formula）を最新にする
-brew upgrade blueeventhorizon/doc-db/doc-db    # 新しい版をビルドして入れ替える
+brew upgrade blueeventhorizon/doc-db/doc-db    # 新しい版に入れ替える
 doc-db --version                               # インストールされた版を確認
 ```
 
