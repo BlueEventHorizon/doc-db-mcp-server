@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- ローカルモデルがない場合の初回案内を Homebrew 版・ソース版・OpenAI に分け、コピーするコマンドを区切り線で囲みました。モデル名・revision・保存先は末尾にまとめました。
 - 日英 README のインストール手順で、zsh のコマンドキャッシュを `rehash` で更新してから `doc-db --version` を実行するようにしました。
 
 ## [0.6.4] - 2026-12-17
