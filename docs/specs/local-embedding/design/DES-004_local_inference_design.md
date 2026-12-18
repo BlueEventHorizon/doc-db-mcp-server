@@ -8,11 +8,11 @@ feature_note:
 doc_link_id: dl-p01qxn
 ---
 
-# DES-004 ローカル推論（Embedding / Rerank）設計書 dl-0fz34e
+# DES-004 ローカル推論（Embedding / Rerank）設計書 <!-- dl-0fz34e -->
 
 用語集: [GLS-001][gls-001]
 
-## 1. 概要 dl-daddwg
+## 1. 概要 <!-- dl-daddwg -->
 
 [APP-004][app-004] を満たす設計である。起動時に[provider]を 1 つ決め、その[provider]の DB を開き、[モデルの識別子]を照合してから待受を始める。Embedding と Rerank は、[provider]ごとの推論の窓口（`Inference`）を通して呼ぶ。検索・登録の処理（[DES-001][des-001] の search / server）は、窓口だけを知り、どの[provider]かを知らない。
 
@@ -31,7 +31,7 @@ doc_link_id: dl-p01qxn
 | [DES-001][des-001] §11.2 の実行（OpenAI の API キーで測る）                                                                      | §6.10        |
 | [DES-002][des-002] §3.3 の `caveats`・`test` の行、§5.1 の caveats の API キーの項目（ほかの 4 項目は残す）、§7.1 の `brew test` | §6.9         |
 
-## 2. シナリオ表 dl-wbb9zt
+## 2. シナリオ表 <!-- dl-wbb9zt -->
 
 | シナリオID | 要件ID                   | 型       | きっかけ／条件                                       | 応答                                                                                                                   |
 | ---------- | ------------------------ | -------- | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
@@ -53,7 +53,7 @@ doc_link_id: dl-p01qxn
 
 常時型の要件（SEC-402・SEC-403・CFG-401〜406・CMP-401・ERR-401・PDB-01・PDB-02）は、§5 の事前条件・事後条件に書く。
 
-## 3. クラス定義 dl-aq1r3s
+## 3. クラス定義 <!-- dl-aq1r3s -->
 
 | 責務名                           | 保持データ                                                                           | メソッド                                                                    | 協調相手                         | 要件ID                             |
 | -------------------------------- | ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------- | -------------------------------- | ---------------------------------- |
@@ -116,9 +116,9 @@ classDiagram
     Reranker ..> LoopbackGuard : 接続時の名前の解決（LoopbackDns。cross-encoder のとき）
 ```
 
-## 4. シーケンス図 dl-nznq1b
+## 4. シーケンス図 <!-- dl-nznq1b -->
 
-### 4.1 S1 起動 dl-5n1vsb
+### 4.1 S1 起動 <!-- dl-5n1vsb -->
 
 ```mermaid
 sequenceDiagram
@@ -181,7 +181,7 @@ sequenceDiagram
     M->>M: 待受を始める（INFO で provider と理由）
 ```
 
-### 4.2 S2・S3・S4 登録と検索 dl-n81mm3
+### 4.2 S2・S3・S4 登録と検索 <!-- dl-n81mm3 -->
 
 ```mermaid
 sequenceDiagram
@@ -212,7 +212,7 @@ sequenceDiagram
     V-->>C: 結果（provider、切り替え後の警告）
 ```
 
-### 4.3 S5 引数の処理 dl-hph5s1
+### 4.3 S5 引数の処理 <!-- dl-hph5s1 -->
 
 ```mermaid
 sequenceDiagram
@@ -231,7 +231,7 @@ sequenceDiagram
     end
 ```
 
-### 4.4 S6 準備の手順 dl-wx14nx
+### 4.4 S6 準備の手順 <!-- dl-wx14nx -->
 
 ```mermaid
 sequenceDiagram
@@ -264,7 +264,7 @@ sequenceDiagram
     end
 ```
 
-### 4.5 S7 動作環境の確認 dl-75q2zs
+### 4.5 S7 動作環境の確認 <!-- dl-75q2zs -->
 
 ```mermaid
 sequenceDiagram
@@ -287,7 +287,7 @@ sequenceDiagram
     K-->>U: 結果の JSON（合否・測定値）
 ```
 
-### 4.6 S8 評価 dl-qfyzpc
+### 4.6 S8 評価 <!-- dl-qfyzpc -->
 
 ```mermaid
 sequenceDiagram
@@ -313,9 +313,9 @@ sequenceDiagram
     end
 ```
 
-## 5. 契約 dl-zdm4ke
+## 5. 契約 <!-- dl-zdm4ke -->
 
-### 5.1 共有データ定義 dl-se8gf6
+### 5.1 共有データ定義 <!-- dl-se8gf6 -->
 
 | データ名               | 意味                           | 正本                                       | 書き手     | 読み手                 | ライフサイクル                                        |
 | ---------------------- | ------------------------------ | ------------------------------------------ | ---------- | ---------------------- | ----------------------------------------------------- |
@@ -326,7 +326,7 @@ sequenceDiagram
 | モデルのファイル       | 取得した重みなど               | 利用者が決めたディレクトリ                 | 準備係     | [ローカル推論サーバー] | [準備の手順]で作る                                    |
 | 環境確認の結果         | 測定と合否                     | 利用者が指定した JSON ファイル             | 環境確認係 | 利用者                 | 実行ごとに作る                                        |
 
-### 5.2 モジュール表 dl-wpk3n9
+### 5.2 モジュール表 <!-- dl-wpk3n9 -->
 
 | ID   | アクター   | 区分 | 処理                                   | 入力                                                                                                                       | 出力                                                                              | 事前条件                                                                                                                                                                                                                  | 事後条件                                                                                                                                            | 失敗時                                                                                                                                                                                                                                                              | 要件ID                       |
 | ---- | ---------- | ---- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
@@ -352,9 +352,9 @@ sequenceDiagram
 | M-20 | 評価係     | 契約 | `run_eval.py --provider openai\|local` | `--provider`（省略時 `openai`）、既存の引数（`--binary`・`--queries`・`--top-n`・`--min-recall`・`--max-avg-chunks` など） | 質問の種類ごとの文書再現率と返却チャンク数（標準出力。指定すれば Markdown・JSON） | `openai` は API キーが環境変数にある。`local` は利用者が[ローカル推論サーバー]を起動している（設定の既定の接続先）。どちらも、コーパスの固定したコミットを含むリポジトリの完全な履歴がある（shallow clone でない。§6.10） | 一時の環境を消した（`--keep-tmp` を除く）。利用者の `~/.doc-db` に触れていない                                                                      | 終了コード 0 = 基準を満たした、1 = 基準を下回った、2 = 実行できなかった（その[provider]が使えない・コーパスが欠ける等。原因を標準エラーに出す）                                                                                                                     | QLT-401〜403                 |
 | M-21 | 評価係     | 内部 | 一時の環境を作る                       | `--provider`、空いた loopback の port                                                                                      | 一時の HOME・DB・設定                                                             | なし                                                                                                                                                                                                                      | 設定の `provider.select` が `--provider` の値。`local` は `local` の接続先を既定のまま使う                                                          | 書けなければ終了コード 2                                                                                                                                                                                                                                            | QLT-403                      |
 
-## 6. 詳細設計 dl-2p0r12
+## 6. 詳細設計 <!-- dl-2p0r12 -->
 
-### 6.1 設定（CFG-401〜406） dl-898fef
+### 6.1 設定（CFG-401〜406） <!-- dl-898fef -->
 
 既存の節に加え、`provider` と `local` の節を加える。すべて `deny_unknown_fields` とする。
 
@@ -388,7 +388,7 @@ local: # 節ごと省略できる
 
 理由: 既存の `embedding` / `rerank` の節を `openai` の値として残すと、既存の設定ファイルがそのまま起動できる（CFG-402）。`local` の値を別の節に置くので、`dim` がどの[provider]の値かが曖昧にならない（CFG-405）。`rerank_base_url` は、明示したかどうかを `Option` で保持し、RR-405 の予備は明示したときだけ作る（CFG-405）。
 
-### 6.2 推論の窓口（network.rs） dl-4jhag3
+### 6.2 推論の窓口（network.rs） <!-- dl-4jhag3 -->
 
 - `Embedder` は列挙型 `OpenAi(..)` / `Local(..)` とする。どちらも OpenAI 互換の `POST {base}/v1/embeddings`（OpenAI は `https://api.openai.com/v1/embeddings`）に `{"model", "input"}` を送り、応答は既存の解析（index で並べ直し、次元数と有限を検査）を使う。`Local` は `Authorization` を送らない
 - 用途（`Purpose::Query` / `Purpose::Document`）に応じて、`local` は接頭辞を前に付ける。`openai` は接頭辞を付けない（モデルが求めないため）
@@ -396,7 +396,7 @@ local: # 節ごと省略できる
 - 1 回の件数（`batch_size`）: `local` は `local.batch_size`（既定 32。[ローカル推論サーバー]の受付の上限）。`openai` は 100 で固定し、設定では変えない（[DES-001][des-001] §7.1 の値を引き継ぐ。`openai` の動きを変えないため）
 - 再試行は既存と同じ（3 回、1 秒・2 秒の待ち）。尽きたら `EmbeddingFailed`
 
-### 6.3 [provider の決め方]と[動作テスト]（PRV-01〜06） dl-1e6y64
+### 6.3 [provider の決め方]と[動作テスト]（PRV-01〜06） <!-- dl-1e6y64 -->
 
 `local` が選ばれた場合、既定では doc-db が `PATH` 上の TEI を子プロセスとして2つ起動する。モデルの既定先は `~/.doc-db/models/`（`local.models_dir` で変更可能）。起動には取得済みの固定スナップショットと空きループバックポートを使い、外部取得しない。両方の `/health` の成功を `local.tei_startup_timeout_seconds`（既定600秒）まで待つ。子プロセスは起動失敗・起動中の中断・終了時に停止する。`local.manage_tei: false` では外部管理の TEI に接続し、停止しない。TEI を使う理由と、検討した代替案は [ADR-005][adr-005] に記録している。
 
@@ -409,7 +409,7 @@ local: # 節ごと省略できる
   - `local` に接続できない（`local` の明示、`auto` でキーが無い、`auto` で OpenAI が不合格のいずれも）: 接続先と、[ローカル推論サーバー]を起動する手順の案内。`auto` で OpenAI が不合格だったときは、OpenAI の原因も並べる
   - 接続先が loopback でない: 接続先と、接続先を loopback に限ること
 
-### 6.4 [provider]ごとの DB と[モデルの識別子]（PDB-01〜03・EMB-404〜407） dl-9dpd8m
+### 6.4 [provider]ごとの DB と[モデルの識別子]（PDB-01〜03・EMB-404〜407） <!-- dl-9dpd8m -->
 
 - `openai` の DB は `server.db_path`（PDB-02）。`local` の DB は `local.db_path`、省略時は `server.db_path` の拡張子の前に `.local` を入れた名前（`docdb.sqlite` → `docdb.local.sqlite`。拡張子が無ければ末尾に `.local`）
 - 表 `model_identity(name TEXT PRIMARY KEY, value TEXT NOT NULL)` を加える。行は `provider`・`model`・`revision`・`dim`・`query_prefix`・`document_prefix`・`fingerprint`（指紋のベクトルの JSON）
@@ -421,7 +421,7 @@ local: # 節ごと省略できる
   - 照合の費用: 照合は起動時に 1 回だけで、指紋には[動作テスト]の結果をそのまま使う。照合のために Embedding を増やさず、登録・検索の処理にも加えない
 - 記録が無い DB（EMB-407）: その時点の[モデルの識別子]（指紋を含む）を書く。既存の次元数の検査（[DES-001][des-001] §4.1）は残す
 
-### 6.5 Rerank（RR-401〜405） dl-hww146
+### 6.5 Rerank（RR-401〜405） <!-- dl-hww146 -->
 
 - `Reranker` は列挙型 `Llm(..)`（既存の LLM Rerank）/ `CrossEncoder(..)` とする
 - `CrossEncoder` は `POST {rerank_base_url}/rerank` に `{"query", "texts", "raw_scores": false, "truncate": true}` を送り、`[{index, score}]` を受ける。本文は既存と同じく見出しと本文を 1000 文字で切る。`local.batch_size`（Embedding と共有する。既定 32。2 つの[ローカル推論サーバー]の受付の上限は、どちらも既定で 32）件ずつ送り、index を元の位置へ戻して合わせる。上限を超えて拒まれたときは、Rerank の失敗として RR-402 に従う
@@ -429,20 +429,20 @@ local: # 節ごと省略できる
 - 検査: index が範囲外・重複、点が有限でないか 0〜1 の外 → その行を捨て、識別子を `dropped` に入れる（既存の `RerankOutcome` をそのまま使う）
 - 推論窓口は、主（`openai` なら `Llm`、`local` なら `CrossEncoder`）と予備（`openai` で `rerank_base_url` を明示したときだけ `CrossEncoder`）を持つ。主が失敗したら予備を使い、`warnings` に `rerank fell back to local: <原因>` を書く。予備も失敗したら既存の `rerank failed, kept merged order` に落ちる（RR-402）
 
-### 6.6 検索の結果（PRV-07・CMP-401） dl-fj6431
+### 6.6 検索の結果（PRV-07・CMP-401） <!-- dl-fj6431 -->
 
 - 結果に `provider`（`"openai"` / `"local"`）を加える（追加の項目なので、既存のクライアントは無視できる）
 - 理由が `probe_failed` のときは、`warnings` の先頭に `provider switched to local at startup (<原因>); last sync of key <KEY>: <keys.last_synced_at>` を加える。同期の時刻は、文書・チャンクの失敗がなく `sync_documents` の差分処理が確定したときに、変更の有無にかかわらず既存の KEY に記録する。`upsert_documents` だけでは記録せず、最終更新日時 `keys.last_updated_at` の意味も変えない。旧 DB には NULL の列を追加し、成功応答では時刻の記録がなければ `never` と表示する。未登録の KEY には従来どおり `KEY_NOT_FOUND` を返し、成功応答の `warnings` は付けない
 
-### 6.7 起動の順序（INS-402） dl-1tryem
+### 6.7 起動の順序（INS-402） <!-- dl-1tryem -->
 
 `--version` と `--help` は設定を読む前に処理する。`--show-config` は既存設定、未配置なら組み込みの既定設定から `provider.select`・各 DB の場所・モデルを表示する。設定ファイルの作成、[動作テスト]、接続は行わない。
 
-### 6.8 エラー（ERR-401） dl-5shq0k
+### 6.8 エラー（ERR-401） <!-- dl-5shq0k -->
 
 `EMBEDDING_FAILED` の識別子・`data.code`・`http_status` は変えない。文言の「OpenAI から」を「選んだ[provider]（`openai` / `local`）から」に変える。`ApiStatus` の文言も「推論 API が HTTP n を返しました」にする。
 
-### 6.9 配布（INS-401・INS-403・ENV-401・PRP） dl-vbyv13
+### 6.9 配布（INS-401・INS-403・ENV-401・PRP） <!-- dl-vbyv13 -->
 
 - `scripts/local/provision_models.py`（準備係。Python 標準ライブラリだけ。PRP-01〜04）。取得するモデルと revision は、この script の固定の表が正本である。設定の `local.model`・`local.revision`・`local.rerank_model`・`local.rerank_revision` は、[モデルの識別子]の記録とログ・`--show-config` の表示に使う値で、既定値はこの表と同じ値とし、一致をテストで確かめる。使い方は `provision_models.py download <DIR>` と `provision_models.py verify <DIR>`
   - 対象と必要なファイル（[ローカル推論サーバー] 1.10.0 が起動に使うファイル。README・評価の値・`tokenizer.model` などは取得も照合もしない）:
@@ -475,13 +475,13 @@ local: # 節ごと省略できる
 - `scripts/local/measure_fingerprint.py`（指紋の揺れの測定。TBD-403 の値を決めた道具。Python 標準ライブラリだけ）: `--provider local|openai` を取る。[動作テスト]の文を 20 回 Embedding し、ベクトルを JSON に追記する。`local` は利用者が起動した[ローカル推論サーバー]に送り、利用者が起動し直して 3 回以上実行する（外部へは何も送らない）。`openai` は API キーで OpenAI に送る（送るのは起動のたびに送っている[動作テスト]と同じ文だけ）。`report` で、[provider]ごとに、すべての組のコサイン類似度の最小値・平均を出す。許容差は 1 つとし、測定の最小値より小さい値で決め、根拠と測定値を本書 §6.4 に書く。0.999 は `local` の 3 回の測定で決めた。`openai` は 1 回の測定で揺れが無く、3 回は測らなかった（利用者の判断。§6.4）
 - caveats: [DES-002][des-002] §5.1 の項目（設定ファイル `doc-db.yaml.example` のホームへのコピー、doc-db サーバーの起動、Claude Code の `claude mcp add --transport http`、Claude Desktop の `url` 形式の登録。GUI-01〜04）を残し、API キーの項目（FML-05）を INS-401 の項目に置き換える。INS-401 の項目は、[provider の決め方]、OpenAI API キー（任意。`openai` で使う場合）、[準備の手順]と[ローカル推論サーバー]の起動のコマンド、ENV-401 の動作環境である。対応する OS と CPU は、検証した **macOS・Apple Silicon（Metal）** とする（Intel の Mac は検証していないので対象外）。必要なメモリは 32GB とし、実測は 64GB の Mac だけ（待機中 Embedding 17GB・Rerank 2.6GB、起動の途中に一時的に増える）で、それより少ない Mac では確かめていないことを併記する（ENV-401）
 
-### 6.10 評価（QLT-403） dl-q4820m
+### 6.10 評価（QLT-403） <!-- dl-q4820m -->
 
 ローカル評価は一時の doc-db 自身が TEI を起動する。実行元のホームに準備済みの `~/.doc-db/models/` を読み取り専用で参照し、`--models-dir` で別の保存先を指定できる。実モデルで起動・同期・Rerank・停止だけを検証する場合は `scripts/local/smoke_managed_tei.py` を使用する。
 
 既存の `scripts/eval/run_eval.py`（一時の HOME・DB・設定で doc-db を起動し、コーパスを登録して質問ごとに query する）に `--provider openai|local`（省略時 `openai`。従来の動き）を加える（M-20・M-21）。`local` のときは API キーを求めず、子のプロセスへ API キーを渡さない。終了コードは従来どおり 0・1・2 とする。コーパスは、作業ツリーの文書ではなく、`run_eval.py` に固定したコミット（`1b20e33`。QLT-401 の `local` の値を測ったコミット）の文書を、評価のたびに git から一時の環境へ取り出して使う。作業ツリーの文書は変更とともに増減し、それを相手に測ると、実装の変化とコーパスの変化を区別できず、基準値と比べられないためである。取り出せない（コミットが無い・shallow clone 等）ときは、終了コード 2 とする。評価セットを変えるときだけ、固定するコミットを更新して基準値を測り直す。
 
-## 7. 追跡表 dl-qttj43
+## 7. 追跡表 <!-- dl-qttj43 -->
 
 | 要件ID           | 設計要素                                 |
 | ---------------- | ---------------------------------------- |
@@ -501,12 +501,12 @@ local: # 節ごと省略できる
 | QLT-401〜403     | §4.6、S8、M-20・M-21、§6.10              |
 | CMP-401・ERR-401 | M-9・M-14、§6.6・§6.8                    |
 
-## 8. 未確定事項 dl-wr8bez
+## 8. 未確定事項 <!-- dl-wr8bez -->
 
 なし。[APP-004][app-004] の TBD-401（必要なメモリ 32GB。§6.9）と TBD-403（指紋の許容差 0.999。§6.4）は、2026-12-13 に利用者の判断で確定した。
 
-[gls-001]: ../glossary/GLS-001_local_embedding_glossary.md "f947b6b390fa dl-f7rb85"
-[app-004]: ../requirements/APP-004_local_embedding_spec.md "02b76d2ac368 dl-jxy5ch"
+[gls-001]: ../glossary/GLS-001_local_embedding_glossary.md "09acd16d948b dl-f7rb85"
+[app-004]: ../requirements/APP-004_local_embedding_spec.md "44989a973bb9 dl-jxy5ch"
 [des-001]: ../../base/design/DES-001_doc_db_mcp_server_design.md "0b8b653befba dl-1k1nt8"
 [des-002]: ../../install/design/DES-002_install_design.md "c330d44f50cf dl-kc5xj5"
-[adr-005]: ../adr/ADR-005_local_embedding.md "2a9205f66012 dl-badszx"
+[adr-005]: ../adr/ADR-005_local_embedding.md "e13361433e4d dl-badszx"
