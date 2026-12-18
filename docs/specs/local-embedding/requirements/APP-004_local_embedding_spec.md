@@ -188,5 +188,5 @@ QLT-401・QLT-402 の `local` の値は、2 つの評価で測った。(1) [APP-
 - TBD-403（指紋の許容差）: 0.999（EMB-406。根拠は設計書）
 
 [gls-001]: ../glossary/GLS-001_local_embedding_glossary.md "09acd16d948b dl-f7rb85"
-[app-001]: ../../base/requirements/APP-001_doc_db_mcp_server_requirements.md "b596dadd1b94 dl-nbjhmp"
-[app-002]: ../../install/requirements/APP-002_install_requirements.md "93d0c0dd3f2a dl-5ayeem"
+[app-001]: ../../base/requirements/APP-001_doc_db_mcp_server_requirements.md "a46ac11797c0 dl-nbjhmp"
+[app-002]: ../../install/requirements/APP-002_install_requirements.md "0441c3d8525c dl-5ayeem"

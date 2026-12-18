@@ -1,5 +1,5 @@
 {
-  "applied_hash": "93d0c0dd3f2acf507ebde714bee806a0de39b8c44ee9da860948ef91a49a169e",
+  "applied_hash": "0441c3d8525c47319e8da73cab08b5c101fe630809d17736db71245dbbe0f60e",
   "content_hash": "e6481b23cae821784c16c4563fed6b47dcf1f1953227f711364677172e8e9303",
   "doc_link_id": "dl-5ayeem",
   "keywords": [
@@ -22,88 +22,88 @@
   "references": [],
   "sections": [
     {
-      "content_hash": "021f4e6d9af18df653d5403331e578416db19e0716a6b5f7927e0d0a29392efd",
-      "heading": "未確定事項",
-      "position": 12,
-      "section_id": "dl-23na1z"
-    },
-    {
-      "content_hash": "05d5d8c8ae2db1ae2a54b7b8ece491dc4a1d0f6ca6ef2b758eebab7aced5f5ed",
-      "heading": "FNC-101 自家 tap 形式での配布",
-      "position": 4,
-      "section_id": "dl-1kppf2"
-    },
-    {
-      "content_hash": "07d190030f78a3ad165665ac78f3aaeb10f7426a637d18f7b7ce1279004c6373",
-      "heading": "外部依存",
-      "position": 9,
-      "section_id": "dl-5w4f3e"
-    },
-    {
-      "content_hash": "145940fc70d1bfb30262ad8964f41be7815a408cf53085fcd3049fe0050be1d6",
-      "heading": "FNC-104 インストール後ガイダンス",
-      "position": 7,
-      "section_id": "dl-rxr58p"
-    },
-    {
-      "content_hash": "1d2458721e7f9799afe286fffe8de7a5983ef40b5226590539c6a617dacfd6bc",
-      "heading": "変更履歴",
-      "position": 13,
-      "section_id": "dl-z5zmkz"
-    },
-    {
-      "content_hash": "2de856e9475e378f84460f0b3b0994139e4f98df207a682c19d5697a461b0f1a",
-      "heading": "スコープ外（後回し）",
-      "position": 11,
-      "section_id": "dl-4reetf"
-    },
-    {
-      "content_hash": "3aea24d0eb3425b52799b4f6fe0b3470906be056292dce89ffb007db20a719c8",
+      "content_hash": "0494db86f0ea8dc75ca37fe5a6cc12da931658711a60c587654adf52f889d687",
       "heading": "APP-002 doc-db MCP Server インストール要件定義書",
       "position": 0,
       "section_id": "dl-txq2p9"
     },
     {
-      "content_hash": "480974c0f86d662789b4a074a8e77d2e7bea6c96c4104a42ef0c1a16a041fea8",
-      "heading": "概要",
-      "position": 1,
-      "section_id": "dl-a1akrf"
+      "content_hash": "0a337c85b7aaebe2bba0c936d5e9f2e0f9b0e40fda7e58ef92dcc60cee9c5a2c",
+      "heading": "外部依存",
+      "position": 9,
+      "section_id": "dl-5w4f3e"
     },
     {
-      "content_hash": "7b522e3eb50c9045a8b536ea09bda97152a503bb229a42198b11af4b18ae28e3",
-      "heading": "要件一覧",
-      "position": 3,
-      "section_id": "dl-a4df5w"
+      "content_hash": "1ed0730bdf738e0f852a70c2b3a47882edf24fdbe8a5c9bb6fd841d61cc67bbf",
+      "heading": "未確定事項",
+      "position": 12,
+      "section_id": "dl-23na1z"
     },
     {
-      "content_hash": "8df50b1992353f6a139eabbd0c4a88ab7a0d56fe44fdd08e39561562df0d8f89",
-      "heading": "非機能要件",
-      "position": 10,
-      "section_id": "dl-xvga9f"
+      "content_hash": "246c86df9f4028367db1e8894d5c293ae6e522c7388f1885f5a6e5df9a152863",
+      "heading": "前提条件",
+      "position": 2,
+      "section_id": "dl-tyfy5z"
     },
     {
-      "content_hash": "a79ba8f12c85431927ed6d6754ebae67828fb2c4e9dbd2421d8bd2405939f279",
-      "heading": "FNC-102 Formula の動作要件",
-      "position": 5,
-      "section_id": "dl-j3b2ah"
+      "content_hash": "3bec6bb77d1977f3fc536abb6b52646e365ea21f361a8cece3d2d65f08072806",
+      "heading": "FNC-104 インストール後ガイダンス",
+      "position": 7,
+      "section_id": "dl-rxr58p"
     },
     {
-      "content_hash": "b2d7d61de798789f2d2473aec0d7b8dc6e3c582f491f44b76380f48395d9534a",
+      "content_hash": "6a2fd0af29b65bf8de83bacc02b2e8cc357d14e0f95052c06d18ed90e58b23e5",
+      "heading": "変更履歴",
+      "position": 13,
+      "section_id": "dl-z5zmkz"
+    },
+    {
+      "content_hash": "6fa0726e34d928a31a4dd3b568e0a6c58f7529c3518c4976537078ec136c5070",
       "heading": "FNC-103 バージョン整合性",
       "position": 6,
       "section_id": "dl-jktpys"
     },
     {
-      "content_hash": "ba210cb6c6d5ce8bfa13edf655cd89b7825666224b09b94fe57ebbef7708ccc0",
+      "content_hash": "87d9f05bfb5ee89f384751110c9b2b351254089fc5c540048ff941fc79aab2a1",
+      "heading": "要件一覧",
+      "position": 3,
+      "section_id": "dl-a4df5w"
+    },
+    {
+      "content_hash": "9b43390aaeeb88300100a2a27514f514e628c69dc4f60c794724e77532847028",
+      "heading": "FNC-101 自家 tap 形式での配布",
+      "position": 4,
+      "section_id": "dl-1kppf2"
+    },
+    {
+      "content_hash": "ab110e9fcf5f93379b2696e4a4bc4f4dbba0d0759c1e1a8c8d6575b34857bcba",
+      "heading": "非機能要件",
+      "position": 10,
+      "section_id": "dl-xvga9f"
+    },
+    {
+      "content_hash": "b8072698b0bb48462bd31e943e6ba1afac96cd79685d490b7934b949eca17445",
+      "heading": "スコープ外（後回し）",
+      "position": 11,
+      "section_id": "dl-4reetf"
+    },
+    {
+      "content_hash": "c868faaaf073973d320ff1c57218385d35a657fd0e22bc60ac6ac9a7bfe158da",
       "heading": "エラーケース",
       "position": 8,
       "section_id": "dl-e60mwr"
     },
     {
-      "content_hash": "e9f2b330e4ab9135c364b8b19d8dd547a3fe55058cfca1ed270f20f93417c4a0",
-      "heading": "前提条件",
-      "position": 2,
-      "section_id": "dl-tyfy5z"
+      "content_hash": "d6bd376c02e3a854fb6d5c1fba42943213cd707513dcce98b778c3169a7362f7",
+      "heading": "概要",
+      "position": 1,
+      "section_id": "dl-a1akrf"
+    },
+    {
+      "content_hash": "fef5d23dbe9b2b381c47bbb26e61523c3990afd1aff6832207a8c9e72710bf45",
+      "heading": "FNC-102 Formula の動作要件",
+      "position": 5,
+      "section_id": "dl-j3b2ah"
     }
   ],
   "summary": [
