@@ -58,7 +58,7 @@ PUR-01 の実現手段が、次節の二層検索アーキテクチャ（PHIL-01
 
 provider ごとに DB を分け、従来の `server.db_path` は OpenAI 用のまま使える。DIF-02 は各 DB の中で成立する。DB はモデルの識別子と指紋を保持し、初回に記録、以降は起動時に照合する。不一致なら起動を中止し、設定を戻すか元文書から再同期する手順を案内する。移行時に別 provider の Embedding は再利用しない。
 
-モデルの準備、動作環境、測定、配布を含む推論の詳細要件と要件 ID は [APP-004](../../local-embedding/requirements/APP-004_local_embedding_spec.md) を参照する。
+モデルの準備、動作環境、測定、配布を含む推論の詳細要件と要件 ID は [APP-004][app-004] を参照する。
 
 ## 要件一覧 <!-- dl-svpf60 -->
 
@@ -450,3 +450,5 @@ CLI-01 の管理用コマンドとして、`doc-db provider get` で設定値を
 | 2026-12-03 | k2moons | URL からの文書取得を、既定で無効にした（EXT-03）。設定 `fetcher.enabled: true` で有効にする。CFG-03 の省略できる項目に `fetcher.enabled`（省略時 false）を追加した |
 | 2026-12-03 | k2moons | SRC-05: 実ファイルの場所を series ごとに持つようにした。同じ内容の文書を複数のワークツリー（series）が持つと record は 1 つだが、場所は series ごとに残り、一方のファイルの編集や削除が、もう一方の検索に影響しない（従来は場所が record に 1 つで、後から登録した series の場所になっていた） |
 | 2026-12-04 | k2moons | SRC-07 を追加した。本文の復元は、登録時の `max_chunk_size` で行い（record ごとに保存）、`max_chunk_size` を変えて再起動しても、内容が変わらない文書が検索結果から外れないようにした（従来は、検索時の設定で再分割するため、境界が変わったチャンクが登録時のハッシュと合わず、外れて警告が出た。再同期はスキップされ、直らなかった）。レビューの指摘による |
+
+[app-004]: ../../local-embedding/requirements/APP-004_local_embedding_spec.md "44989a973bb9 dl-jxy5ch"

@@ -22,7 +22,7 @@ Markdown テキストのハイブリッド検索（ベクトル + BM25 + 全文 
 
 **Streamable HTTP 採用理由**: MCP go-sdk の標準 transport であり、SSE と比較して双方向ストリーミングに適している。SSE transport は go-sdk のサポートが限定的（サーバー送信専用）であり、ツール呼び出しの応答返却が煩雑になる。Streamable HTTP は MCP 2025-03 仕様で推奨される transport であり、将来互換性の観点からも採用する（PRE-02/NFR-03）。
 
-Rust 版の推論経路、モデル準備と測定の詳細契約は [DES-004](../../local-embedding/design/DES-004_local_inference_design.md) を参照する。Go 参照実装の `internal/` にはローカル推論経路を追加しない。
+Rust 版の推論経路、モデル準備と測定の詳細契約は [DES-004][des-004] を参照する。Go 参照実装の `internal/` にはローカル推論経路を追加しない。
 
 ## 2. アーキテクチャ概要 <!-- dl-k8myz0 -->
 
@@ -1377,3 +1377,5 @@ doc-link など、推論の失敗を機械で判別する client のための契
 | 2026-12-03 | 1.13 | 文書の識別子の正式な名前を `file_id` にした（APP-001 FID-01〜03）。§4.1: `records.path`・`pending_deletions.path` を `file_id` に変更。§13: 起動時の列名の変更（一度だけ・冪等）と、旧版・Go 版で読めなくなることを追記。API は、入力は `file_id` と `path` のどちらでも受け付け、出力は同じ値を両方の名前で返す。本書の他の `path` の語は、`file_id` と同じ識別子を指す。 §7.2・§9.2: URL 取得を既定で無効にした（`fetcher.enabled`。EXT-03）。 |
 | 2026-12-03 | 1.14 | 実ファイルの場所を series ごとに持つ（APP-001 SRC-05）。§4.1: `series_keys.local_path` を追加。§5.2: 登録・再登録で、その series の場所を更新し、`query` は問い合わせの series の場所から本文を復元する。§13: 起動時の列の追加と、record の場所での埋め（一度だけ）。 |
 | 2026-12-04 | 1.15 | 本文の復元を、登録時の分割の最大文字数で行う（APP-001 SRC-07）。§4.1: `records.chunk_size` を追加。§5.2・§6: 登録は値を保存し、復元は保存した値で再分割する（旧版の record は現在の設定）。§13: 起動時の列の追加（一度だけ）。 |
+
+[des-004]: ../../local-embedding/design/DES-004_local_inference_design.md "a0b70c1980b2 dl-p01qxn"
