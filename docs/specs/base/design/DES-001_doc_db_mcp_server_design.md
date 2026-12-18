@@ -2,9 +2,9 @@
 doc_link_id: dl-1k1nt8
 ---
 
-# DES-001 doc-db MCP Server 設計書 dl-n43nhd
+# DES-001 doc-db MCP Server 設計書 <!-- dl-n43nhd -->
 
-## メタデータ dl-2scaaw
+## メタデータ <!-- dl-2scaaw -->
 
 | 項目     | 値         |
 | -------- | ---------- |
@@ -12,7 +12,7 @@ doc_link_id: dl-1k1nt8
 | 関連要件 | APP-001    |
 | 作成日   | 2026-06-20 |
 
-## 1. 概要 dl-pfcf8y
+## 1. 概要 <!-- dl-pfcf8y -->
 
 **製品は Rust 版（`rust/`）である。Go 実装（`cmd/docdb`・`internal/`）は、移植前の参照実装として凍結されており、比較用のテストだけが残る（`make test-go`）。** Rust 版のモジュール対応は [README のレイヤー構成](../../../../ja/README.ja.md#レイヤー構成) を参照する。本文の Go のパッケージ名・型名・関数名は、移植前の参照実装での名称であり、Rust 版では対応する `rust/` のモジュールに読み替える。MCP ツールと SQLite のデータ形式は Rust 版でも引き継ぐ。
 
@@ -24,9 +24,9 @@ Markdown テキストのハイブリッド検索（ベクトル + BM25 + 全文 
 
 Rust 版の推論経路、モデル準備と測定の詳細契約は [DES-004](../../local-embedding/design/DES-004_local_inference_design.md) を参照する。Go 参照実装の `internal/` にはローカル推論経路を追加しない。
 
-## 2. アーキテクチャ概要 dl-k8myz0
+## 2. アーキテクチャ概要 <!-- dl-k8myz0 -->
 
-### 2.1 二層検索アーキテクチャ (PHIL-01 / PHIL-02) dl-1yw8ar
+### 2.1 二層検索アーキテクチャ (PHIL-01 / PHIL-02) <!-- dl-1yw8ar -->
 
 本サーバーは APP-001 PHIL-01 で定義される**二層検索アーキテクチャ**を実装する:
 
@@ -71,7 +71,7 @@ flowchart TB
     Sweep --> Store
 ```
 
-### レイヤー構成と依存方向 dl-xtkxbq
+### レイヤー構成と依存方向 <!-- dl-xtkxbq -->
 
 ```
 cmd/          → internal/mcp
@@ -83,9 +83,9 @@ internal/store  → (外部依存なし)
 
 上位レイヤーのみが下位を参照する。循環依存は禁止。
 
-## 3. モジュール設計 dl-6fp3wq
+## 3. モジュール設計 <!-- dl-6fp3wq -->
 
-### 3.1 パッケージ一覧 dl-qz47cg
+### 3.1 パッケージ一覧 <!-- dl-qz47cg -->
 
 | パッケージ          | 責務                                                                                                                                                                   | 主な依存                                                                                         |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
@@ -99,7 +99,7 @@ internal/store  → (外部依存なし)
 | `internal/reranker` | OpenAI Chat Completions による LLM Rerank（PHIL-02: オプション）                                                                                                       | `internal/search`（interface 実装）                                                              |
 | `internal/trash`    | ゴミ箱投入済み KEY・orphan record（`pending_deletions`）の自動最終処分ワーカー（定期実行。KEY 削除は `WithKeyLock` 経由、§4.3。旧 `internal/expiry`（TTL/LRU）を置換） | `internal/store`                                                                                 |
 
-### 3.2 主要な型関係 dl-3t4e84
+### 3.2 主要な型関係 <!-- dl-3t4e84 -->
 
 ```mermaid
 classDiagram
@@ -173,9 +173,9 @@ classDiagram
 - `TrashedKeyInfo`: `ListTrashedKeys` の戻り値要素。`key string`・`trashed_at string` を含む。自動最終処分までの残り時間は `trashed_at` と設定値 `trash.retention_days`（§9.2）から呼び出し元が算出する（Store 層は判定を持たず事実のみを返す方針。ADR-003）。
 - `PendingDeletionEntry`: `ListPendingDeletionsOlderThan` の戻り値要素。`key string`・`series string`・`path string`・`marked_at string` を含む。
 
-## 4. データモデル dl-rzy9af
+## 4. データモデル <!-- dl-rzy9af -->
 
-### 4.1 SQLite スキーマ dl-ntx77e
+### 4.1 SQLite スキーマ <!-- dl-ntx77e -->
 
 ```sql
 -- インデックスキー管理
@@ -247,7 +247,7 @@ CREATE TABLE pending_deletions (
 -- 方式に変更されている（reference doc-db SKILL と同方式）。詳細は §6.2 を参照。
 ```
 
-### 4.2 並行アクセス方針（NFR-02） dl-y7qe24
+### 4.2 並行アクセス方針（NFR-02） <!-- dl-y7qe24 -->
 
 SQLite WAL モードと Go 側ミューテックスの組み合わせで並行アクセスを制御する。
 
@@ -258,7 +258,7 @@ SQLite WAL モードと Go 側ミューテックスの組み合わせで並行�
 - **注意**: `sync.RWMutex` は使用しない。WAL + 接続プールが読み取り並行を担うため、Go 側に ReaderLock を設けても実効性がなく複雑になるだけ。
 - **KEY 単位排他（`WithKeyLock`）との役割分担**: 上記 `sync.Mutex`（以下 `s.mu`）は個々の SQLite 書き込みトランザクション単位の直列化を担う。これとは**別レイヤー**の排他として、同一 KEY に対する複数回の Store 呼び出しを跨いだ一連の処理を直列化する KEY 単位ロック `WithKeyLock` を Store に設ける（§4.3）。両者は独立したミューテックスであり、`WithKeyLock` の内側で個々の Store メソッドが `s.mu` を取得しても問題は生じない。
 
-### 4.3 KEY 単位排他制御（WithKeyLock） dl-62hfx2
+### 4.3 KEY 単位排他制御（WithKeyLock） <!-- dl-62hfx2 -->
 
 `sync_documents`（§5.4、FNC-006 SYN-08）は「documents 処理 → 既存 path 一覧取得 → 欠落 path の切り離し・削除予約」を desired-state 判定の単一の論理処理として扱う。この間に同じ KEY へ他の書き込みが割り込むと、判定開始時点の desired-state と処理完了時点の実データがずれる。割り込みうる操作は series 単位のもの（`upsert_documents` / `delete_documents` / `delete_series` / `schedule_delete_series` / 別の `sync_documents`）に留まらず、**KEY 全体を削除する操作**（`trash_index` によるゴミ箱投入・`internal/trash.Worker` による自動最終処分の `DeleteKey`）も含む。KEY 全体削除が同時に走ると、sync 処理中の KEY 自体が消え、存在しない KEY への書き込みや削除と再挿入の競合による不整合が生じる。旧 EXP-01（TTL）・EXP-02（LRU）は FNC-007 により廃止されたが、KEY 全体削除が SYN-08 の排他対象である点は `trash_index`／自動最終処分に引き継がれている。
 
@@ -284,7 +284,7 @@ SQLite WAL モードと Go 側ミューテックスの組み合わせで並行�
 
 **`query` は `WithKeyLock` を取らない（QRY-LCK-01）**: 読み取りの `query` は、同じ KEY の `sync_documents` / `upsert_documents` などの完了を待たない。ゴミ箱状態の判定と検索対象チャンクの取得は、単一の読み取りで行う（§5.7）。**実装状況（2026-12-02）**: Rust 版の `query` は KEY ロックを取らず、判定とチャンクの取得を、単一の読み取り（`store::query_chunks`）で行う。テスト: `query_does_not_wait_for_a_stalled_sync_on_the_same_key`、`query_reads_key_state_and_chunks_in_one_snapshot`。
 
-### 4.4 Embedding Record の series_keys 管理 dl-fep7fw
+### 4.4 Embedding Record の series_keys 管理 <!-- dl-fep7fw -->
 
 ```mermaid
 flowchart TB
@@ -306,7 +306,7 @@ flowchart TB
 
 **例外 — sync_documents の series 切り離し（FNC-006 SYN-03）**: 「series_keys が空になった record は即時物理削除」という上記の掃除は、upsert 経路（DIF-02/03）の正であり続ける。一方、`sync_documents` が desired-state から欠落した path を series から切り離す `DetachSeriesFromPath` は、この不変条件の**意図的な例外**であり、orphan（どの series からも参照されない record）を物理削除せず、起動時スイープまたは `internal/trash.Worker` の定期実行のいずれかまで保持する（自己修復を Embedding 再計算なしで成立させるため。詳細は §4.5）。
 
-### 4.5 削除予約と orphan 回収（pending_deletions） dl-7rm6g9
+### 4.5 削除予約と orphan 回収（pending_deletions） <!-- dl-7rm6g9 -->
 
 `sync_documents` / `schedule_delete_series`（FNC-006 SYN-03 / GC-01）は不要データを即時に物理削除せず、`pending_deletions` テーブル（§4.1）へ**削除予約**として記録する。物理削除は起動時スイープ、または保持期間経過後の `internal/trash.Worker` 定期実行のいずれかが行う（§8.5）。予約は 2 種類ある:
 
@@ -315,7 +315,7 @@ flowchart TB
 
 orphan record を物理削除せず残す目的は、SYN-04 の自己修復を Embedding 再計算なし（API 課金ゼロ）で成立させること。誤って欠落させた path を同一内容で再 sync すれば、DIF-02 が既存 record を再発見して series を再紐付けする。
 
-#### Store メソッド仕様 dl-5zkrps
+#### Store メソッド仕様 <!-- dl-5zkrps -->
 
 | メソッド                                                                     | 動作                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -360,7 +360,7 @@ path 単位のスイープに `DeleteSeries` は**使用しない**。path 単�
 2. **同一 key+path に複数 orphan（複数 content_hash）が並ぶ場合**: `DeleteOrphanRecords(key, path)` は path 配下の全 record を走査して orphan を全回収するため、予約行が個々の record を識別する必要がない
 3. **record_id を持たせた場合の逆リスク**: DIF-02 の自己修復は既存 record への series 再紐付け（record 再利用）であるため、record 単位の予約では「再紐付けされて生き返った record を旧予約が指したままスイープで誤削除する」事故を防ぐ整合管理が別途必要になる。path 粒度 + 「`series_keys` 0 件のみ物理削除」の組み合わせは、この整合管理なしで安全側に倒れる
 
-### 4.6 KEY 単位ゴミ箱状態（keys.trashed_at）と TOCTOU 対策 dl-9vhh2p
+### 4.6 KEY 単位ゴミ箱状態（keys.trashed_at）と TOCTOU 対策 <!-- dl-9vhh2p -->
 
 FNC-007（ADR-003）により、TTL/LRU による自動判定廃棄（旧 EXP-01/02）を廃止し、削除は必ずユーザー主導のゴミ箱投入（`trash_index`）を経由するモデルへ置き換えた。KEY のゴミ箱状態は `keys.trashed_at`（§4.1、NULL 許容）で表現し、`internal/store.IsTrashed(ctx, key) (bool, error)` が判定を提供する。record 単位（orphan）のゴミ箱管理は既存の `pending_deletions`（§4.5）をそのまま流用し、KEY 単位とは異なるライフサイクル（前者はシステム起点、後者はユーザー操作起点）を分けて表現する。
 
@@ -368,9 +368,9 @@ FNC-007（ADR-003）により、TTL/LRU による自動判定廃棄（旧 EXP-01
 
 **TOCTOU 対策 [MANDATORY]**: `IsTrashed` の判定は `WithKeyLock`（§4.3）取得**前**の事前チェックだけでは不十分である。事前チェックと実際の書き込み処理の間に `trash_index` が割り込むと、ゴミ箱投入後に書き込みが実行されてしまう（time-of-check-to-time-of-use）。これを防ぐため、5 ツール全ての書き込みハンドラおよび `sync_documents` のバックグラウンドジョブは、`IsTrashed` を **`WithKeyLock` の `fn` 内部で再確認**する（事前チェックは早期リターンによる無駄なロック取得回避の最適化として残すが、権威ある判定は `fn` 内部の再確認とする）。`WithKeyLock` の相互排他性により、`fn` 内部での再確認が完了するまで `trash_index` は同じ KEY のロックを取得できないため、再確認後に割り込みが発生する余地はない。
 
-## 5. ユースケース設計 dl-73t4fg
+## 5. ユースケース設計 <!-- dl-73t4fg -->
 
-### 5.1 ユースケース一覧 dl-xr7xk0
+### 5.1 ユースケース一覧 <!-- dl-xr7xk0 -->
 
 | ユースケース                                              | 対応 MCP ツール           | 関連要件              |
 | --------------------------------------------------------- | ------------------------- | --------------------- |
@@ -386,7 +386,7 @@ FNC-007（ADR-003）により、TTL/LRU による自動判定廃棄（旧 EXP-01
 | 同期ジョブの進捗取得                                      | `get_sync_status`         | FNC-006 SYN-06        |
 | series 削除予約（branch 削除検知時）                      | `schedule_delete_series`  | FNC-006 GC-01         |
 
-### 5.2 upsert_documents シーケンス dl-9ycyjn
+### 5.2 upsert_documents シーケンス <!-- dl-9ycyjn -->
 
 **content 取得の 3 経路 (exactly-one 排他)**:
 
@@ -468,7 +468,7 @@ sequenceDiagram
 
 チャンクの一部が Embedding API 呼び出し失敗でスキップされた場合、**成功チャンクのみを保存する（部分 record 保存）**。理由: all-or-nothing では一時的な API 障害で全ドキュメントが登録失敗になり、リトライまで検索不能になる。歯抜け record が検索品質に与える影響は許容範囲内（失敗チャンクは次回 upsert で再登録できる）。失敗したチャンクのインデックス番号はエラー情報（UPS-OUT-01）に含めて返す。
 
-### 5.3 query シーケンス dl-g7nst7
+### 5.3 query シーケンス <!-- dl-g7nst7 -->
 
 ```mermaid
 sequenceDiagram
@@ -505,7 +505,7 @@ sequenceDiagram
 
 **本文の復元（SRC-02 / SRC-04）**: `rust/original.rs` の `hydrate` が行う。`local_path` を持つ record ごとに、実ファイルを 1 回読み（`local_path` の読み取りの規則は DOC-06 と同じ）、登録時と同じ正規化（BOM の除去・改行の統一）と、登録時の最大文字数（`records.chunk_size`。SRC-07。旧版の record は、現在の設定）の分割（`chunker::split`）でチャンクを作り直し、`chunk_index` で本文を取り出す。取り出した本文の SHA-256 が、保存済みの `chunk_hash` と違うときは、その文書のチャンクを結果から外す。実ファイルが読めないときも同じである。外した文書ごとに、`warnings` に `original unavailable, skipped: <path> (<local_path>): <理由>。再同期してください` を 1 件出す。BM25・GREP・Rerank・返却は、復元した本文を使う。分割の設定（`chunker.max_chunk_size`）を、登録後に変えても、復元は登録時の値を使うので、内容が変わらない文書は影響を受けない（SRC-07。旧版の record は、登録時の値を持たないので、現在の設定を使い、設定を変えるとハッシュが合わなくなり、同じ警告になる）。
 
-### 5.4 sync_documents シーケンス（FNC-006 SYN-01〜08） dl-ywn5rz
+### 5.4 sync_documents シーケンス（FNC-006 SYN-01〜08） <!-- dl-ywn5rz -->
 
 `upsert_documents` は追加専用の操作であり、クライアント側で削除されたファイルをインデックスから除去できない。`sync_documents` はクライアントが送る当該 key・series の**完全なファイル一覧**（desired-state）を正とし、各要素は既存の DIF-01〜03（`upsertOne`、無改造）で処理、一覧に含まれない既存 path は series から即時に切り離す。大量ファイルでも応答を遅延させないため、ジョブ投入（job_id 即時返却）+ `get_sync_status` ポーリングの 2 ツール構成とする（特別な非同期基盤は使わず、通常の同期 MCP ツールの組み合わせで実現する）。
 
@@ -563,7 +563,7 @@ type SyncJobStatus struct {
 - root context の cancel（シャットダウン）時は処理を中断し、`Status` を `"failed"` に更新してから終了する
 - `WithKeyLock` のロック待機中に cancel された場合も、channel ベース実装（§4.3）により `fn` を実行せず即座に戻れるため、ロック取得前・取得後のいずれの段階でもシャットダウンに応答できる
 
-### 5.5 KEY のゴミ箱投入・復活シーケンス（FNC-007 TRS-01/05） dl-51enyp
+### 5.5 KEY のゴミ箱投入・復活シーケンス（FNC-007 TRS-01/05） <!-- dl-51enyp -->
 
 ```mermaid
 sequenceDiagram
@@ -600,7 +600,7 @@ sequenceDiagram
 **正常フロー**: 上図の通り。`restore_index` は同様に `WithKeyLock` + `RestoreKey` で `trashed_at` を `NULL` に戻す。
 **エラーフロー**: 対象 KEY が既にゴミ箱に入っている場合は `trash_index` がエラーを返す（多重投入防止）。存在しない KEY を指定した場合、またはゴミ箱に入っていない KEY に `restore_index` を呼んだ場合もエラーを返す。
 
-### 5.6 自動最終処分シーケンス（FNC-007 TRS-06/07） dl-jfkmca
+### 5.6 自動最終処分シーケンス（FNC-007 TRS-06/07） <!-- dl-jfkmca -->
 
 ```mermaid
 sequenceDiagram
@@ -638,7 +638,7 @@ sequenceDiagram
 
 **監査記録の永続化方針**: 自動最終処分の記録は `slog.Info` によるログ出力のみとし、DB への監査テーブルは設けない。単一ユーザー運用のログファイルで事後追跡が成立する規模であり、監査テーブル追加の運用・実装コストに見合わないと判断した。ログローテーション・削除によって記録が失われるリスクは残るが許容する。
 
-### 5.7 ゴミ箱 KEY への操作拒否シーケンス（FNC-007 TRS-02/03） dl-pts64k
+### 5.7 ゴミ箱 KEY への操作拒否シーケンス（FNC-007 TRS-02/03） <!-- dl-pts64k -->
 
 ```mermaid
 sequenceDiagram
@@ -670,9 +670,9 @@ sequenceDiagram
 
 **`query` は `WithKeyLock` を取らない（QRY-LCK-01、設計判断）**: `query` は、空結果ではなく明示エラーを返す（空結果では「データが無い」のか「ゴミ箱に入っている」のかをユーザーが区別できないため）。`query` は読み取り専用パスであり、KEY 単位ロックは書き込み系操作の排他にだけ用いる（§4.2 / §4.3）。KEY ロックで直列化すると、長い `sync_documents`（Embedding API の待機を含む）の間、同じ KEY への `query` が待たされ、NFR-01（同時クエリ）を損なう。ゴミ箱状態の判定と検索対象チャンクの取得は、**単一の読み取り**（検索対象取得の SQL が `keys.trashed_at IS NULL` を条件に含める、または同一の読み取りトランザクション内で判定する）で行う。これにより、判定とチャンク取得の間に `trash_index` が割り込む競合ウィンドウは生じず、読み取りロックも要らない（旧設計は、この競合を一時的な表示ラグとして許容していた。今回、ウィンドウを塞ぐ方式に確定した）。**実装状況（2026-12-02）**: Rust 版の `query` は KEY ロックを取らず、判定とチャンクの取得を、同一の読み取りトランザクション（`store::query_chunks`）で行う。
 
-## 6. 検索パイプライン詳細 dl-xwnsne
+## 6. 検索パイプライン詳細 <!-- dl-xwnsne -->
 
-### 6.1 ベクトル検索（emb） dl-0cgr7w
+### 6.1 ベクトル検索（emb） <!-- dl-0cgr7w -->
 
 - クエリテキストを Embedding API でベクトル化
 - 対象 KEY（series 指定時はフィルタ）の全チャンクベクトルをメモリに展開
@@ -694,7 +694,7 @@ OpenAI の既定は `text-embedding-3-large`（3072 次元）、ローカルは 
 
 **設計判断**: ベクトルをすべてメモリに展開する方式を採用。SQLite に `sqlite-vec` 等のベクトル拡張を載せず、in-process で計算する。内部開発ツールであり大規模データを前提としないため（NFR-07）、これで十分。
 
-### 6.2 BM25 語彙検索（lex） dl-8v9d71
+### 6.2 BM25 語彙検索（lex） <!-- dl-8v9d71 -->
 
 - 事前集計テーブル（`bm25_stats` / `bm25_df`）は持たない（v0.1.2 で廃止）。クエリ時に対象 key のチャンク本文へ substring match を都度実行して TF/DF を計算する（reference doc-db SKILL と同方式）
 - パラメータ（k1, b）はサーバー設定ファイルで指定（デフォルト: k1=1.5, b=0.75。Okapi BM25 の経験則デフォルト値（Robertson et al.）。k1 はワード頻度のサチュレーション、b は文書長正規化を制御する）
@@ -729,7 +729,7 @@ BM25 スコアに加え、以下のボーナスを加算する:
 
 **チャンク削除時の扱い**: `bm25_stats` / `bm25_df` は廃止済み（v0.1.2）であり、BM25 は query 時の都度計算のため、チャンク削除時に BM25 側で追加の整合性維持処理は不要（`chunks` の `ON DELETE CASCADE` のみで完結する）。
 
-### 6.3 スコア融合（hybrid） dl-846tab
+### 6.3 スコア融合（hybrid） <!-- dl-846tab -->
 
 Reciprocal Rank Fusion（RRF）を採用:
 
@@ -759,16 +759,16 @@ stage_stats: {
 }
 ```
 
-### 6.4 全文 GREP signal（GRP-01 / GRP-02 / PHIL-01） dl-d0ckyw
+### 6.4 全文 GREP signal（GRP-01 / GRP-02 / PHIL-01） <!-- dl-d0ckyw -->
 
-#### 目的 dl-8dvay5
+#### 目的 <!-- dl-8dvay5 -->
 
 Embedding は固有 ID・特殊用語・低頻度トークンを意味空間で散らかす。BM25 もトークナイザ
 境界で割れる場合がある。GREP は **literal 一致 (substring) のみ** を見るため、これら
 2 signal で取りこぼされる候補を確実に拾える。3 signal は互いに代替できない関係にある
 （PHIL-01）。
 
-#### アルゴリズム dl-kczwyv
+#### アルゴリズム <!-- dl-kczwyv -->
 
 ```
 1. 探す語の集合 T を決める
@@ -797,12 +797,12 @@ Embedding は固有 ID・特殊用語・低頻度トークンを意味空間で�
 
 **実装状況（2026-12-02）**: 実装済み。特殊な語の自動検出（SPC-01）と、文書パスを GREP の対象に含めること（LEX-03）。**自動検出した語のガード**: 自動検出した語は、一致するチャンクが `max(top_n × 3, 30)` 件を超える場合、GREP の対象から外す。そのような語（`ViewModel`、`StreamManager` のように、多数の文書に出る識別子）は、そのコーパスでは一般語と同じで、GREP すると候補があふれるためである（実測: ガードなしで、`all` の返却が平均 69〜111 チャンクになり、ガードありで 28〜32 チャンク）。よく出る語は、BM25（出現の多い語に低い点を付ける）が扱う。`literals` に呼び出し側が明示した語は、このガードを受けず、必ず GREP する。
 
-#### 出力 dl-zt56hg
+#### 出力 <!-- dl-zt56hg -->
 
 GREP signal も他 signal と同様に candidate pool に合流し、`origin_signals` に `"grep"` を
 付与する。`score_breakdown` には `grep` フィールドを含める。
 
-### 6.5 Candidate Merge（ALL-01 / QRY-OUT-03） dl-svhj7d
+### 6.5 Candidate Merge（ALL-01 / QRY-OUT-03） <!-- dl-svhj7d -->
 
 `mode=all`（デフォルト）では 3 signal の結果を以下の手順で合算する:
 
@@ -849,7 +849,7 @@ GREP signal も他 signal と同様に candidate pool に合流し、`origin_sig
 Layer 1 の責務は「**取りこぼしの無い候補プール**」を提供することなので、ranking の
 fine-tuning は最小限とする（PHIL-01）。
 
-### 6.6 Rerank（オプション） dl-trrn09
+### 6.6 Rerank（オプション） <!-- dl-trrn09 -->
 
 - `openai` では OpenAI Chat Completions（既定 `gpt-4o-mini`）、`local` では TEI の cross-encoder を使う
 - `mode=rerank` のときのみ実行
@@ -866,9 +866,9 @@ fine-tuning は最小限とする（PHIL-01）。
 
 **実装状況（2026-12-02）**: 実装済み。`rerank.factor`（RR-03）、文字数（1000 文字）での切り詰め、点を得られなかった候補・範囲外の id・不正な点の `warnings` への記録（RR-04。`rerank dropped_ids=[…]`）、点が 0 の候補の扱い。プロンプトの設定上書きは、設計から削除した（テスト `rerank_sends_top_n_times_factor_candidates_and_keeps_the_rest_after_them` ほか）。
 
-## 7. 外部 API 連携 dl-th3wpq
+## 7. 外部 API 連携 <!-- dl-th3wpq -->
 
-### 7.1 推論の起動と Embedding API dl-q8sg28
+### 7.1 推論の起動と Embedding API <!-- dl-q8sg28 -->
 
 `main` は設定を読み、明示された provider の動作テストに成功したときだけ起動を続ける。`auto` ではキーなしならローカル、キーありなら OpenAI を先に試し、失敗時にローカルを試す。各動作テストは文書用途の固定文を送り、次元数が合い、有限で非ゼロのベクトルを要求する。制限時間は `provider.probe_timeout_seconds`（既定10秒）、最大3回、待ちは1秒・2秒。稼働中は Embedding の provider を変更しない。`local` が選ばれた場合、既定では `~/.doc-db/models/` から両モデルを読み込み、空きループバックポートで TEI を子プロセスとして起動する。両方の health 応答を待ってから Embedding の動作テストを行う。中断・起動失敗・終了時は自分の子プロセスのみを終了する。`local.manage_tei: false` では稼働中の外部 TEI を使う。
 
@@ -887,7 +887,7 @@ OpenAI は `server.db_path`、ローカルは `local.db_path`（省略時は拡�
 
 **ローカル TEI の設定**: `local.base_url` の `/v1/embeddings` を使い、検索・文書別の接頭辞を付け、`local.batch_size`（既定32）件ずつ送る。ローカル HTTP は loopback に限定し、プロキシ・リダイレクト・認証ヘッダーなしで接続する。Rerank のローカル接続も同じ制約に従う。
 
-### 7.2 URL コンテンツ取得（Fetcher） dl-d4h0zv
+### 7.2 URL コンテンツ取得（Fetcher） <!-- dl-d4h0zv -->
 
 - **既定で無効（EXT-03）**: 設定 `fetcher.enabled` が `true` のときだけ取得する。省略時は `false`。無効のとき、`url` を指定した文書は、取得を試みず、その文書だけが失敗する（メッセージに `fetcher.enabled` を含める）。以下は、有効にしたときの動作である
 - 取得のタイムアウトは 30s（`fetcher.timeout_seconds`）
@@ -906,7 +906,7 @@ OpenAI は `server.db_path`、ローカルは `local.db_path`（省略時は拡�
   - `::1`、`fc00::/7`（IPv6 ループバック / ユニークローカル）
 - ホワイトリストが必要な場合は設定ファイルの `fetcher.allow_private: true` で無効化できる（デプロイ管理者が責任を持つ）。
 
-## 8. ゴミ箱管理と自動最終処分（自動最終処分ワーカー） dl-79mz1c
+## 8. ゴミ箱管理と自動最終処分（自動最終処分ワーカー） <!-- dl-79mz1c -->
 
 自動最終処分ワーカー（Go 参照実装の `internal/trash.Worker`。Rust 版は `rust/main.rs` の定期処理と `rust/server.rs` の最終処分）は、バックグラウンドで起動し、定期的（`trash.interval_seconds`。デフォルト 3600 秒）に実行する。旧 `internal/expiry.Worker`（TTL/LRU による自動判定廃棄）を FNC-007（ADR-003）で廃止し、削除は必ずユーザー主導のゴミ箱投入（`trash_index`）を経由するモデルへ置き換えた。KEY のゴミ箱状態は `trashed_at`（§4.1）で表現し、削除の実行（`DeleteKey`）は KEY 単位排他の対象であり、対象 KEY ごとに `WithKeyLock` で囲んで呼び出す（FNC-006 SYN-08、§4.3。`sync_documents` 処理中の KEY を自動最終処分が同時に消す競合を防ぐ）。
 
@@ -914,14 +914,14 @@ OpenAI は `server.db_path`、ローカルは `local.db_path`（省略時は拡�
 
 **設計判断（旧 TTL/LRU からの転換理由）**: `last_accessed_at`（TTL）や `total_chunks`（LRU）という推測的な指標に基づく自動判定廃棄は、実運用で投入直後の唯一の KEY を無警告のまま削除する事故を起こした。doc-db は「削除すべきかどうか」の判定を一切行わない設計へ転換し、KEY ごとの正確なメタデータ（chunk 数・doc 数・最終アクセス日時等）をユーザーの近辺まで届けることに徹し、削除の要否判断と実行はその情報を見た人間・AI エージェントに委ねる（詳細は ADR-003 参照）。
 
-### 8.1 KEY のゴミ箱投入・復活（FNC-007 TRS-01/04/05） dl-3hmfsy
+### 8.1 KEY のゴミ箱投入・復活（FNC-007 TRS-01/04/05） <!-- dl-3hmfsy -->
 
 - **`trash_index`**: 対象 KEY を Active からゴミ箱状態へ遷移させる（`trashed_at = now()`）。既にゴミ箱状態の KEY への多重投入はエラーとする。シーケンスは §5.5 参照
 - **`list_trashed_indexes`**: ゴミ箱状態の KEY 一覧を `trashed_at` 昇順（古い順）で返す。自動最終処分までの残り時間は `trashed_at` と `trash.retention_days` から算出する（§4.6）
 - **`restore_index`**: ゴミ箱状態の KEY を Active に戻す（`trashed_at = NULL`）。ゴミ箱に入っていない KEY への呼び出しはエラーとする
 - `list_indexes` はゴミ箱状態の KEY を結果から除外する（Active な KEY のみを提示する。FNC-004 MNG-01）
 
-### 8.2 自動最終処分（FNC-007 TRS-06/07） dl-7vk85v
+### 8.2 自動最終処分（FNC-007 TRS-06/07） <!-- dl-7vk85v -->
 
 ```
 SELECT key, trashed_at FROM keys WHERE trashed_at IS NOT NULL ORDER BY trashed_at
@@ -931,7 +931,7 @@ SELECT key, trashed_at FROM keys WHERE trashed_at IS NOT NULL ORDER BY trashed_a
 
 **監査記録**: 自動最終処分の記録は、運用ログ（INFO レベル。Go 参照実装は `slog.Info`）のみとし、DB への監査テーブルは設けない（§5.6 設計判断）。**実装状況（2026-12-02）**: Rust 版は、自動最終処分と削除予約の回収を、対象 KEY・実行日時（`executed_at`）つきの INFO ログに残す。初期化・登録・同期の完了も INFO ログに出す（TRS-07、NFR-06。テスト `final_disposal_of_a_trashed_key_is_recorded_with_key_and_time` ほか。記録の内容は `Server::sweep` の戻り値（`SweepReport`）で確かめ、ログへの書き出しは、子プロセスのテストで確かめる）
 
-### 8.3 series 廃棄ポリシー（解決済み — 削除予約 + 起動時スイープ） dl-03yfxf
+### 8.3 series 廃棄ポリシー（解決済み — 削除予約 + 起動時スイープ） <!-- dl-03yfxf -->
 
 feature ブランチ運用ではブランチ削除後も series が残存し続ける問題があり、当初は廃棄ポリシー未確定（旧 TBD、APP-001 TBD-009）だった。FNC-006 で以下の方式により解決した:
 
@@ -941,11 +941,11 @@ feature ブランチ運用ではブランチ削除後も series が残存し続�
 
 **TTL/LRU の単位を series に拡張する案は不採用**（FNC-007 により TTL/LRU 自体も廃止済み）。`last_accessed_at` という推測的指標に基づく自動廃棄を series へ広げるより、クライアントが確実に把握している事実（「この series はもう使われない」）だけを根拠にする方が、必要なデータが推測で消える事故を構造的に避けられるためである。ファイル単位の削除追従は `sync_documents` の desired-state 同期（§5.4）が担う。
 
-### 8.4 KEY ごとのポリシーオーバーライド（廃止） dl-nt865k
+### 8.4 KEY ごとのポリシーオーバーライド（廃止） <!-- dl-nt865k -->
 
 旧 EXP-04（専用 MCP ツール `manage_index` による KEY ごとの廃棄ポリシー設定、TBD-007 旧確定）は、TTL/LRU 廃止（FNC-007）に伴い前提自体が消滅したため撤去した。KEY のライフサイクル管理は `trash_index` / `list_trashed_indexes` / `restore_index`（§8.1）に置き換わっている。
 
-### 8.5 削除予約の最終処分（GC-02〜04） dl-qp1w9s
+### 8.5 削除予約の最終処分（GC-02〜04） <!-- dl-qp1w9s -->
 
 `pending_deletions`（§4.5）に記録された削除予約は、以下の 2 メソッドに分割された API で処理する（旧 `SweepPendingDeletions` は KEY をまたいで無条件一括処理する 1 メソッドであり、§4.3 の「呼び出し元が対象 KEY への Store 呼び出し一式を 1 回の `WithKeyLock` で囲む」規約と両立しなかったため分割した）:
 
@@ -963,9 +963,9 @@ feature ブランチ運用ではブランチ削除後も series が残存し続�
 
 **ゴミ箱状態の KEY への削除予約はスキップする [MANDATORY]（レビュー反映）**: `pending_deletions.marked_at` は当該 KEY の `trashed_at`（§8.1）と完全に独立して進行する。対策なしでは、`schedule_delete_series` で series 全体予約を作った**後に**当該 KEY を `trash_index` した場合、KEY 自体はまだ猶予期間内（`restore_index` で復活可能）であっても、予約作成済みの `marked_at` が保持期間を超過していれば `SweepOnePendingDeletion` が series を物理削除してしまい、その後 `restore_index` で KEY を復活させても series データは戻らない（ADR-003 の「猶予期間中いつでも復活できる」という保証に反する）。これを防ぐため、`WithKeyLock(entry.Key, ...)` の `fn` 内で `IsTrashed(entry.Key)` を確認し、true の場合は `SweepOnePendingDeletion` を呼ばずスキップする（今回のスイープでは処理せず、次回以降 KEY が Active に戻った時点、または KEY 自体が最終処分（`DeleteKey`）された時点のいずれかで解消させる。`DeleteKey` は当該 KEY の全 `pending_deletions` 行を同一トランザクションで除去するため、スキップした予約行が孤立して残り続けることはない。§4.5 [MANDATORY] 参照）。起動時スイープ・`internal/trash.Worker` の定期実行の両方に同一の対策を適用する。
 
-## 9. 設定 dl-nfswe9
+## 9. 設定 <!-- dl-nfswe9 -->
 
-### 9.1 設定方式 dl-02dksd
+### 9.1 設定方式 <!-- dl-02dksd -->
 
 設定は **YAML 設定ファイル** で管理する（環境変数による設定値オーバーライドは行わない）。OpenAI のキーだけ環境変数から読む。`--version`・`--help` は設定を読む前に終了し、`--show-config` は設定を表示するだけで動作テストや外部接続を行わない。
 
@@ -993,7 +993,7 @@ feature ブランチ運用ではブランチ削除後も series が残存し続�
 >
 > **実装状況（2026-12-01）**: Rust 版は、`bm25.b`・`fetcher.enabled`・`fetcher.allow_private` を省略できる。`bm25.b` は 0 を有効な値とし、省略時の既定は 0.75 である（2026-12-02 に対応。テスト `bm25_b_is_honored_including_zero` / `bm25_b_defaults_to_075_when_omitted`）。`trash` セクションは、省略でき、省略した項目は既定値（`retention_days: 3` / `interval_seconds: 3600`）になる（2026-12-02 に対応。テスト `trash_section_is_optional_with_documented_defaults`）。
 
-### 9.2 設定ファイルスキーマ dl-nhbzqx
+### 9.2 設定ファイルスキーマ <!-- dl-nhbzqx -->
 
 ```yaml
 # ~/.doc-db/doc-db.yaml（一部の設定を抜粋。local の全項目は doc-db.yaml.example 参照）
@@ -1040,7 +1040,7 @@ log:
   level: "info" # debug/info/warn/error（省略可）
 ```
 
-### 9.3 設計判断 dl-mtqr3w
+### 9.3 設計判断 <!-- dl-mtqr3w -->
 
 | 項目                         | 判断                                 | 理由                                                                                                                           |
 | ---------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -1049,7 +1049,7 @@ log:
 | パス固定                     | `~/.doc-db/doc-db.yaml` のみ         | CLI / env でのパス変更が増えると「実際にどの設定が使われているか」の判定コストが増す。サーバー用途では複数構成を持つ必要がない |
 | API キーだけ環境変数         | シークレットは設定ファイルに書かない | 平文記録・git 誤コミットのリスク回避                                                                                           |
 
-## 10. エラーハンドリング方針 dl-8bj3b1
+## 10. エラーハンドリング方針 <!-- dl-8bj3b1 -->
 
 外部要因エラーのみキャッチし、内部バグはサイレントフォールバックせず伝播させる（APP-001 エラーケース節）。
 
@@ -1067,7 +1067,7 @@ log:
 **silent failure 禁止方針**: 全エラー経路で「ログのみ」で終わらせず caller / observable state
 に必ず伝達する。詳細は memory `feedback_no_silent_failure.md` 参照。
 
-### 10.1 エラー種別の機械判別（APP-001 ERR-01） dl-atjy4p
+### 10.1 エラー種別の機械判別（APP-001 ERR-01） <!-- dl-atjy4p -->
 
 `internal/mcp/errcode.go` に識別子と組み立て関数を集約する。
 
@@ -1096,7 +1096,7 @@ handler が返した error を次の 2 通りに分岐させる。
 
 **回帰テスト**: `internal/mcp/errcode_test.go` が「`*jsonrpc.Error` であること・`Message` 先頭の識別子・`Data.code` / `Data.key`」を handler 経路込みで検証する。`fmt.Errorf` へ戻す変更はこのテストが落ちる。
 
-### 10.2 Embedding 失敗の識別子と欠けた Embedding の補充（Rust 版） dl-ddb2x1
+### 10.2 Embedding 失敗の識別子と欠けた Embedding の補充（Rust 版） <!-- dl-ddb2x1 -->
 
 doc-link など、推論の失敗を機械で判別する client のための契約。**Rust 版（`rust/`）のみ**が対象で、比較用の Go 版には入れない（owner 承認済み）。**Rust 版と Go 版のふるまいの差**: Go 版は識別子が `KEY_NOT_FOUND` / `KEY_TRASHED` のみで、`document_errors` を返さず、Embedding が欠けた record も同一ハッシュなら skip する（DIF-02 の従来のふるまい）。既存の tool 名・入力・出力の項目は変えず、追加のみである。
 
@@ -1123,11 +1123,11 @@ doc-link など、推論の失敗を機械で判別する client のための契
 
 **回帰テスト**: `rust/tests.rs::embedding_failure_is_coded_and_next_sync_repairs_missing_chunks` が、OpenAI の mock の失敗・復旧で、上記の識別子・`document_errors`・欠けたチャンクだけの再 Embedding・完全な文書の skip を検証する。
 
-## 11. テスト設計 dl-safn8g
+## 11. テスト設計 <!-- dl-safn8g -->
 
 以下の観点の関数名・テスト名・インターフェース名には、Go 参照実装のものが含まれる。**Rust 版のテスト**は、`rust/tests.rs`・`rust/tests/`・各モジュールの `#[cfg(test)]` にある。Rust 版は、OpenAI を mock の HTTP サーバーに向け、SQLite は一時ファイルを使う（インメモリは使わない）。KEY 単位排他・ワーカーの `Done()` 待機などの Go 固有の記述は、§4.3・§8 の読み替えに従う。
 
-### 11.1 要件・設計とテストの対応表（VER-01 / VER-02） dl-9xqpgw
+### 11.1 要件・設計とテストの対応表（VER-01 / VER-02） <!-- dl-9xqpgw -->
 
 要件の確認は、次の 3 つの方法のどれかで行う。どれで確認するかは、要件ごとに決まる。
 
@@ -1308,7 +1308,7 @@ doc-link など、推論の失敗を機械で判別する client のための契
 - **ゴミ箱状態 KEY への削除予約先送り（§8.5 [MANDATORY]、レビュー回帰テスト）**: `sweepPendingDeletions`/`startupSweep` が、`marked_at` 超過済みでも対象 KEY が現在ゴミ箱状態なら `SweepOnePendingDeletion` を呼ばずスキップすること、`IsTrashed` 自体のエラーは silent failure にせず記録して継続すること、KEY を `trash_index` → 保持期間内の `restore_index` で復活させた場合に series データ（chunk）が失われていないことを検証する
 - **シャットダウン時の Worker 待機（Go 参照実装。Rust 版に `Done()` はない。§8）**: `internal/trash.Worker.Done()` が `Start` の goroutine 終了後に close されること（`ctx` キャンセル前は close されないこと・キャンセル後は妥当な時間内に close されること）を検証する
 
-### 11.2 検索品質の評価（QLT-02 / QLT-03） dl-k4geck
+### 11.2 検索品質の評価（QLT-02 / QLT-03） <!-- dl-k4geck -->
 
 検索品質は、機能のテスト（§11.1）とは別に、実際の質問で測る。`make eval`（`scripts/eval/run_eval.py`）が、評価を 1 コマンドで再実行する。
 
@@ -1319,7 +1319,7 @@ doc-link など、推論の失敗を機械で判別する client のための契
 - **閾値の考え方**: `--min-recall`（種類ごとの `all` の再現率の下限）と `--max-avg-chunks`（返却チャンク数の平均の上限）で、基準を下回ると終了コード 1 になる。数値の基準は APP-001 の QLT-02 が決める。再現率の下限と、候補の量の上限を、**セットで**決める（片方だけでは、候補を増やして再現率を稼げる）。既定は、種類ごとの再現率 0.90 以上、返却チャンク数の平均 30 以下（QLT-02 / QLT-04。`make eval` の `EVAL_ARGS` の既定）。
 - **基準値**: `scripts/eval/BASELINE.md`（測定日・版・質問数・種類別の表）。変更の前後で、同じ質問を測って比べる。
 
-## 12. 使用する既存コンポーネント dl-12b9f3
+## 12. 使用する既存コンポーネント <!-- dl-12b9f3 -->
 
 初版は新規プロジェクトのため再利用対象なし。以下の表の名称は Go 参照実装のものであり、Rust 版に同名の型・メソッドはない（対応は README のレイヤー構成）。FNC-006（desired-state 同期 + 削除予約 GC）は以下の既存コンポーネントを再利用して実装されている:
 
@@ -1332,7 +1332,7 @@ doc-link など、推論の失敗を機械で判別する client のための契
 | `expiry.Worker` の Stats パターン（`Start`, `runOnce`, `Stats`, `KeyDeleteError`） | `internal/expiry` | `internal/trash.Worker`（FNC-007）の実装土台として構造を踏襲。`SyncJobStatus`（`sync.Mutex` 保護 map）の設計も同パターンを踏襲（§5.4）。TTL/LRU の判定ロジック自体は再利用しない |
 | `.claude/skills/delete-db-series/`（SKILL.md, `scripts/docdb_client.py`）          | `.claude/skills/` | 新規 SKILL `manage-db-indexes`（FNC-007）の雛形（frontmatter 構成、MCP HTTP 直叩き方式、Step 構成）として再利用                                                                  |
 
-## 13. マイグレーション（FNC-007: TTL/LRU → ゴミ箱への移行） dl-a63gjy
+## 13. マイグレーション（FNC-007: TTL/LRU → ゴミ箱への移行） <!-- dl-a63gjy -->
 
 （本節は Go 参照実装での記述である。Rust 版でも、`trashed_at` 列の追加（起動時のマイグレーション）と、`expiry:` から `trash:` への置き換えは同じである。）
 
@@ -1348,7 +1348,7 @@ doc-link など、推論の失敗を機械で判別する client のための契
 
 **設定ファイル（`doc-db.yaml`）**: `expiry:` セクションの削除に伴う既存設定ファイルとの後方互換性は考慮しない（本プロジェクトは単一ユーザー運用のため、利用者自身が `doc-db.yaml` から `expiry:` セクションを手動で削除し `trash:` セクション（§9.2）に置き換える前提とする）。`KnownFields(true)`（CFG-03）により、`expiry:` セクションが残ったままの設定ファイルは起動時にエラーになる。この点は CHANGELOG に明記する。`internal/config.Config` の `ExpiryConfig` は `TrashConfig{RetentionDays int, IntervalSeconds int}` に置き換える。
 
-## 改定履歴 dl-6bma89
+## 改定履歴 <!-- dl-6bma89 -->
 
 | 日付       | バージョン | 内容                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | ---------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
