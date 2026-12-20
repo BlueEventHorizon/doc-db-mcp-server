@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- 推論 API が成功以外の HTTP 状態を返したとき、応答本文の要点（OpenAI 形式なら `error.type`・`error.code`・`error.message`）をログに WARN で残すようにしました。401 などで、権限不足・キーの無効といった原因を、状態コードだけでは区別できなかったためです。API キーと `sk-` で始まるキーらしい文字列は伏せます。エラーの文言と `warnings` は変えていません。
+
 ## [0.6.5] - 2026-12-17
 
 ### Added

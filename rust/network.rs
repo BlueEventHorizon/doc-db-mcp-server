@@ -177,6 +177,57 @@ async fn limited_body(mut response: Response, limit: usize) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// エラー応答の本文から読む上限（バイト）。
+const ERROR_BODY_READ_LIMIT: usize = 4096;
+/// ログに残すエラーの要点の上限（文字）。
+const ERROR_DETAIL_CHARS: usize = 300;
+
+/// 推論 API のエラー応答の本文から、原因の要点を取り出す。読めなければ空文字を返す（失敗を隠さないため、呼び出し側は状態コードを別に持つ）。
+async fn error_detail(mut response: Response, api_key: Option<&str>) -> String {
+    let mut bytes = Vec::new();
+    while bytes.len() < ERROR_BODY_READ_LIMIT {
+        match response.chunk().await {
+            Ok(Some(chunk)) => bytes.extend_from_slice(&chunk),
+            _ => break,
+        }
+    }
+    bytes.truncate(ERROR_BODY_READ_LIMIT);
+    summarize_error_body(&bytes, api_key)
+}
+
+/// エラー本文の要点（OpenAI 形式なら `error.type`・`error.code`・`error.message`、それ以外は本文の先頭）。
+/// API キーと、`sk-` で始まるキーらしい文字列は伏せる（OpenAI は、無効なキーの本文に、キーの一部を載せる）。
+fn summarize_error_body(body: &[u8], api_key: Option<&str>) -> String {
+    let text = String::from_utf8_lossy(body);
+    let summary = serde_json::from_str::<Value>(&text)
+        .ok()
+        .and_then(|value| {
+            let error = value.get("error")?;
+            let field = |name: &str| error.get(name).and_then(Value::as_str);
+            let parts: Vec<String> = [("type", field("type")), ("code", field("code"))]
+                .into_iter()
+                .filter_map(|(name, value)| value.map(|value| format!("{name}={value}")))
+                .chain(field("message").map(|message| format!("message={message}")))
+                .collect();
+            (!parts.is_empty()).then(|| parts.join(" "))
+        })
+        .unwrap_or_else(|| text.trim().to_string());
+    let mut redacted = summary;
+    if let Some(key) = api_key.filter(|key| !key.is_empty()) {
+        redacted = redacted.replace(key, "***");
+    }
+    static KEY_LIKE: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"sk-[A-Za-z0-9_*.\-]+").unwrap());
+    let redacted = KEY_LIKE.replace_all(&redacted, "sk-***");
+    redacted
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(ERROR_DETAIL_CHARS)
+        .collect()
+}
+
 pub fn read_local(path: &Path) -> Result<String> {
     ensure!(
         path.is_absolute() && !path.components().any(|part| part == Component::ParentDir),
@@ -319,7 +370,18 @@ impl Endpoint {
         }
         let response = request.send().await.map_err(reqwest::Error::without_url)?;
         if !response.status().is_success() {
-            return Err(ApiStatus(response.status().as_u16()).into());
+            let status = response.status().as_u16();
+            let path = self.url.path().to_string();
+            // 状態コードだけでは、権限不足・キーの無効などを区別できない。本文の要点を、ログにだけ残す。
+            // エラーの文言（`ApiStatus`）は、既存のクライアントが読むため変えない（DES-004 §6.8）。
+            let detail = error_detail(response, api_key).await;
+            tracing::warn!(
+                status,
+                path,
+                detail,
+                "推論 API が成功以外の状態を返しました"
+            );
+            return Err(ApiStatus(status).into());
         }
         limited_body(response, API_RESPONSE_LIMIT).await
     }
@@ -1166,6 +1228,46 @@ async fn select_local(cfg: &config::Config, reason: String, switched: bool) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 権限不足（制限付きキー）の本文から、原因（不足している権限）が読める。状態コードだけでは区別できない。
+    #[test]
+    fn error_body_summary_keeps_the_cause_of_openai_errors() {
+        let body = br#"{"error":{"message":"You have insufficient permissions for this operation. Missing scopes: model.request.","type":"invalid_request_error","code":null}}"#;
+        let summary = summarize_error_body(body, Some("dummy-key"));
+        assert!(summary.contains("type=invalid_request_error"), "{summary}");
+        assert!(
+            summary.contains("Missing scopes: model.request."),
+            "{summary}"
+        );
+    }
+
+    /// キーそのものと、キーらしい文字列（`sk-…`）は、ログに残さない。
+    #[test]
+    fn error_body_summary_redacts_the_key() {
+        let key = "secret-test-key-value";
+        let body = format!(
+            r#"{{"error":{{"message":"Incorrect API key provided: sk-proj-abc***xyz. Sent {key}.","type":"invalid_request_error","code":"invalid_api_key"}}}}"#
+        );
+        let summary = summarize_error_body(body.as_bytes(), Some(key));
+        assert!(!summary.contains(key), "{summary}");
+        assert!(!summary.contains("proj-abc"), "{summary}");
+        assert!(summary.contains("code=invalid_api_key"), "{summary}");
+    }
+
+    /// OpenAI 形式でない本文は先頭を使い、長さを制限する。空の本文は空文字になる。
+    #[test]
+    fn error_body_summary_falls_back_to_text_and_limits_length() {
+        assert_eq!(
+            summarize_error_body(b"  bad\ngateway  ", None),
+            "bad gateway"
+        );
+        assert_eq!(summarize_error_body(b"", None), "");
+        let long = "x".repeat(5000);
+        assert_eq!(
+            summarize_error_body(long.as_bytes(), None).chars().count(),
+            ERROR_DETAIL_CHARS
+        );
+    }
 
     /// EXT-02 / DES §7.2: 公開 IP でないアドレスを、規則ごとの境界（内側の端と、すぐ外側の端）を含めて確かめる。
     /// 規則を 1 つ削る・範囲をずらすと、対応する行が失敗する。
