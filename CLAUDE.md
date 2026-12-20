@@ -50,6 +50,10 @@ rust/main.rs      CLI、MCP 待受、定期回収ワーカー
 rust/server.rs    MCP ツールハンドラ（11 種）、KEY 単位の排他制御、同期ジョブ
 rust/search.rs    3 signal 検索パイプライン（emb / lex / grep / rerank）
 rust/network.rs   OpenAI / ローカル TEI、URL 取得、ローカルファイル読み取り
+rust/tei.rs       ローカル TEI の子プロセスの起動と停止
+rust/original.rs  `local_path` 文書の原本を、検索時に読む
+rust/provider_cli.rs  `doc-db provider get/set`
+rust/startup.rs   起動の進捗通知（接続先や認証情報を含まない固定メッセージ）
 rust/chunker.rs   Markdown → 見出し境界チャンク分割
 rust/store.rs     SQLite、WAL、差分登録・削除予約のトランザクション
 rust/config.rs    YAML 設定ローダー（~/.doc-db/doc-db.yaml）
@@ -82,12 +86,12 @@ rust/config.rs    YAML 設定ローダー（~/.doc-db/doc-db.yaml）
 
 `query` ツールの `mode` パラメータ:
 
-| mode                   | 用途                                                  |
-| ---------------------- | ----------------------------------------------------- |
-| `all`                  | **デフォルト (v0.1.5+)**。emb + lex + grep を並列実行 |
-| `rerank`               | 3 signal 候補収集後 LLM で再ランク                    |
-| `emb` / `lex` / `grep` | 単独 signal                                           |
-| `hybrid`               | legacy: emb + BM25 RRF 融合 (grep なし)               |
+| mode                   | 用途                                                     |
+| ---------------------- | -------------------------------------------------------- |
+| `all`                  | **デフォルト (v0.1.5+)**。emb + lex + grep を並列実行    |
+| `rerank`               | 3 signal 候補収集後、LLM または cross-encoder で再ランク |
+| `emb` / `lex` / `grep` | 単独 signal                                              |
+| `hybrid`               | legacy: emb + BM25 RRF 融合 (grep なし)                  |
 
 デフォルトが `all` である背景は PHIL-01（recall 優先）。変更する際は要件書 APP-001 に立ち返る。
 

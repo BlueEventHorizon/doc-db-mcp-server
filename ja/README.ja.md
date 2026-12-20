@@ -1,4 +1,4 @@
-<!-- bilingual-docs: source=README.md sha256=b954b99f6d64 -->
+<!-- bilingual-docs: source=README.md sha256=51e52ac2e858 -->
 
 [English](../README.md) | 日本語
 
@@ -286,7 +286,8 @@ server:
 provider:
   select: auto # openai | local | auto
 local:
-  manage_tei: true
+  base_url: "http://127.0.0.1:8080"
+  # manage_tei: false # 自分で稼働させる TEI に接続する場合に指定。既定の接続先で省略すると、doc-db が TEI を起動する
   # db_path を省略すると、server.db_path の拡張子の前に .local を入れたパスを使う
 embedding:
   model: "text-embedding-3-large" # 変更時は DB 再構築が必要

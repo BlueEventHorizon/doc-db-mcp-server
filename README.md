@@ -93,7 +93,8 @@ server:
 provider:
   select: auto # openai | local | auto
 local:
-  manage_tei: true
+  base_url: "http://127.0.0.1:8080"
+  # manage_tei: false # Connect to your own TEI. If omitted with the default endpoints, doc-db starts TEI itself.
   # If db_path is omitted, doc-db inserts .local before the extension of server.db_path.
 embedding:
   model: "text-embedding-3-large" # Changing this requires rebuilding the DB.
