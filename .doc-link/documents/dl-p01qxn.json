@@ -1,5 +1,5 @@
 {
-  "applied_hash": "ee1c91ae4f9c6d9c016fcde36273004e4932ddee4081aa888f5975c28b0a48ef",
+  "applied_hash": "a7faabe9c68ab71320ac23ab59909054f1ca6afd8f06e335a1ddc51c17aa72ed",
   "content_hash": "07d4a6effc57e14771ec30c2bb091e83da89277f2ed9c736b707fd9004836209",
   "doc_link_id": "dl-p01qxn",
   "keywords": [
@@ -112,12 +112,6 @@
       "section_id": "dl-4jhag3"
     },
     {
-      "content_hash": "223a0100b0911537c6a2b289718c294648cb22a725c8a68d384a541645a1d5b7",
-      "heading": "DES-004 ローカル推論（Embedding / Rerank）設計書",
-      "position": 0,
-      "section_id": "dl-0fz34e"
-    },
-    {
       "content_hash": "2cb1a215ee162b45b48b140d6c45fe28fc3e8c9fd7f95328309a45947a15360b",
       "heading": "4.6 S8 評価",
       "position": 10,
@@ -148,12 +142,6 @@
       "section_id": "dl-hww146"
     },
     {
-      "content_hash": "61e828bec8436afa0b16195761e180a21e4a9c84d024b38b67fb130f47717df0",
-      "heading": "1. 概要",
-      "position": 1,
-      "section_id": "dl-daddwg"
-    },
-    {
       "content_hash": "6af4a90a38bb376af1a8fa7a7f99c2fc6421b6f02d185eef3da4c2dc0e24018e",
       "heading": "8. 未確定事項",
       "position": 26,
@@ -182,6 +170,18 @@
       "heading": "7. 追跡表",
       "position": 25,
       "section_id": "dl-qttj43"
+    },
+    {
+      "content_hash": "a152d81e37c6e1ca04c891d043289d120b037cd202c8c277c0bc8782b2bfef96",
+      "heading": "1. 概要",
+      "position": 1,
+      "section_id": "dl-daddwg"
+    },
+    {
+      "content_hash": "a63f1c1fc507f58dec6b1baa21ff83229c3c22d7d75ed4b3231c7dada321b77b",
+      "heading": "DES-004 ローカル推論（Embedding / Rerank）設計書",
+      "position": 0,
+      "section_id": "dl-0fz34e"
     },
     {
       "content_hash": "a6aca95e0dc7ab7e2773aabddef0fc9dc0fb1299d0307cde01dcab6f07621b67",

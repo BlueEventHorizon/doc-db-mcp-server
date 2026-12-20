@@ -14,15 +14,15 @@ doc_link_id: dl-1k1nt8
 
 ## 1. 概要 <!-- dl-pfcf8y -->
 
-**製品は Rust 版（`rust/`）である。Go 実装（`cmd/docdb`・`internal/`）は、移植前の参照実装として凍結されており、比較用のテストだけが残る（`make test-go`）。** Rust 版のモジュール対応は [README のレイヤー構成](../../../../ja/README.ja.md#レイヤー構成) を参照する。本文の Go のパッケージ名・型名・関数名は、移植前の参照実装での名称であり、Rust 版では対応する `rust/` のモジュールに読み替える。MCP ツールと SQLite のデータ形式は Rust 版でも引き継ぐ。
+**製品は Rust 版（`rust/`）である。** Go 実装（`cmd/docdb`・`internal/`）は、移植前の参照実装として凍結されており、比較用のテストだけが残る（`make test-go`）。この設計書は Rust 版の設計を記述する。モジュールの構成は [README のレイヤー構成](../../../../ja/README.ja.md#レイヤー構成) と §3.1 を参照する。MCP ツールと SQLite のデータ形式は、参照実装から引き継いでいる。
 
 Rust 版の待受は IPv4 ループバックに限定する。MCP の Host はループバック用の値のみを受け付け、Origin 付きリクエストは拒否する。文書 URL 取得は各接続で DNS 応答を検証し、その応答だけを接続候補にする。リダイレクト先も検証し、本文の上限は 10 MiB とする。既存の `fetcher.allow_private` を明示的に有効にするとプライベート IP も取得できる。
 
-Markdown テキストのハイブリッド検索（ベクトル + BM25 + 全文 GREP + Rerank）を提供する汎用 MCP サーバー。Rust で実装し、SQLite を同梱するシングルバイナリとして配布する（Homebrew）。Streamable HTTP transport で MCP を提供し、起動時に選んだ OpenAI またはローカル TEI に HTTP で推論を要求する。図や §2〜§4・§8 の `go-sdk`・`modernc`・`internal/...` などの Go 由来の名称は、上記の参照実装の名称である。
+Markdown テキストのハイブリッド検索（ベクトル + BM25 + 全文 GREP + Rerank）を提供する汎用 MCP サーバー。Rust で実装し、SQLite を同梱するシングルバイナリとして配布する（Homebrew）。Streamable HTTP transport で MCP を提供し、起動時に選んだ OpenAI またはローカル TEI に HTTP で推論を要求する。
 
-**Streamable HTTP 採用理由**: MCP go-sdk の標準 transport であり、SSE と比較して双方向ストリーミングに適している。SSE transport は go-sdk のサポートが限定的（サーバー送信専用）であり、ツール呼び出しの応答返却が煩雑になる。Streamable HTTP は MCP 2025-03 仕様で推奨される transport であり、将来互換性の観点からも採用する（PRE-02/NFR-03）。
+**Streamable HTTP 採用理由**: SSE と比較して、双方向のストリーミングに適している。SSE はサーバーからの送信専用であり、ツール呼び出しの応答を返す経路が煩雑になる。Streamable HTTP は MCP 2025-03 仕様で推奨される transport であり、将来の互換性の観点からも採用する（PRE-02/NFR-03）。
 
-Rust 版の推論経路、モデル準備と測定の詳細契約は [DES-004][des-004] を参照する。Go 参照実装の `internal/` にはローカル推論経路を追加しない。
+Rust 版の推論経路、モデル準備と測定の詳細契約は [DES-004][des-004] を参照する。
 
 ## 2. アーキテクチャ概要 <!-- dl-k8myz0 -->
 
@@ -42,7 +42,7 @@ Rerank は Layer 1 内部の ranking 最適化オプションであり、recall 
 ```mermaid
 flowchart TB
     Client["MCP クライアント\n(Claude Code 等)\n= Layer 2 AI agent"]
-    Server["MCP Server\n(go-sdk / Streamable HTTP)"]
+    Server["MCP Server\n(Streamable HTTP)"]
     Tools["Tool Handlers\nupsert / delete / query / trash\nsync / schedule"]
     Chunker["Chunker\nMarkdown → Chunks"]
     Embedder["Embedder\nOpenAI / ローカル TEI"]
@@ -52,8 +52,8 @@ flowchart TB
     SearchGrep["grep signal\n(literal)"]
     Rerank["Rerank\n(optional)"]
     Merge["Candidate Merge\norigin_signals 記録"]
-    Store["Store\nSQLite (modernc)\npending_deletions / keys.trashed_at 含む"]
-    Trash["Trash Worker\nゴミ箱投入 KEY・orphan record の\n自動最終処分（定期実行）"]
+    Store["Store\nSQLite\npending_deletions / keys.trashed_at 含む"]
+    Trash["自動最終処分\nゴミ箱投入 KEY・orphan record の\n定期実行"]
     Sweep["起動時スイープ\n削除予約の物理削除"]
 
     Client <-->|"Streamable HTTP"| Server
@@ -87,114 +87,30 @@ provider_cli.rs → config
 chunker.rs, config.rs, startup.rs → （内部モジュールへの依存なし）
 ```
 
-上位レイヤーのみが下位を参照する。循環依存は禁止。Go 参照実装の依存方向（`cmd/` → `internal/mcp` → `internal/store` ほか）は、§3.1 の対応表で Rust 版のモジュールに対応づける。
+上位レイヤーのみが下位を参照する。循環依存は禁止。
 
 ## 3. モジュール設計 <!-- dl-6fp3wq -->
 
-### 3.1 パッケージ一覧 <!-- dl-qz47cg -->
+### 3.1 モジュール一覧 <!-- dl-qz47cg -->
 
-本文の Go のパッケージ名・型名・関数名は、次の表で Rust 版のモジュールに読み替える。Go 参照実装にあって Rust 版で担当が移ったもの（KEY 単位排他、自動最終処分、Embedding の接続先の選択）は、備考に示す。
+| モジュール                                | 責務                                                                             | 備考                                                                                          |
+| ----------------------------------------- | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `rust/main.rs`                            | CLI・設定読み込み・MCP 待受・起動時スイープ・定期回収の起動                      | 自動最終処分の定期実行（`trash.interval_seconds`）はここのタスクが担う                        |
+| `rust/server.rs`                          | MCP ツールハンドラ・同期ジョブ状態管理・KEY 単位排他（§4.3）・自動最終処分の実行 |                                                                                               |
+| `rust/store.rs`                           | SQLite の読み書き・トランザクション・削除予約の記録と回収                        | 書き込みは 1 本の接続で直列化し、読み取りは複数の接続で並行する（§4.2）                       |
+| `rust/chunker.rs`                         | Markdown を見出し境界でチャンク分割                                              |                                                                                               |
+| `rust/network.rs`                         | 推論窓口（Embedding と Rerank）・URL 取得・`local_path` の読み取り               | Rerank は LLM（OpenAI）と cross-encoder（ローカル TEI）。provider の詳細は [DES-004][des-004] |
+| `rust/search.rs`                          | 3 signal 検索（emb / BM25 lex / 全文 GREP）・候補 merge・Rerank の呼び出し       |                                                                                               |
+| `rust/original.rs`                        | `local_path` 文書の原本を、検索時に読む                                          | ローカル推論とあわせて追加                                                                    |
+| `rust/tei.rs`                             | ローカル TEI の子プロセスの起動と停止                                            | [DES-004][des-004]                                                                            |
+| `rust/config.rs`                          | YAML 設定の読み込みと検証                                                        |                                                                                               |
+| `rust/provider_cli.rs`、`rust/startup.rs` | `provider get/set`、起動の進捗通知                                               | ローカル推論とあわせて追加                                                                    |
 
-| Rust 版のモジュール                       | 責務                                                                                              | Go 参照実装の対応                                                   | 備考                                                                                                                 |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `rust/main.rs`                            | CLI・設定読み込み・MCP 待受・起動時スイープ・定期回収の起動                                       | `cmd/docdb`                                                         | 自動最終処分の定期実行（`trash.interval_seconds`）はここのタスクが担う                                               |
-| `rust/server.rs`                          | MCP ツールハンドラ・同期ジョブ状態管理・KEY 単位排他（`key_lock`）・自動最終処分の実行（`sweep`） | `internal/mcp`、`internal/trash`、`internal/store` の `WithKeyLock` | Go では `store` にあった KEY 単位排他は、Rust では `server.rs` にある                                                |
-| `rust/store.rs`                           | SQLite の読み書き・トランザクション・削除予約の記録と回収                                         | `internal/store`                                                    | 書き込みは `AsyncMutex<Connection>` で直列化し、読み取りは接続プールで並行する（§4.2）                               |
-| `rust/chunker.rs`                         | Markdown を見出し境界でチャンク分割                                                               | `internal/chunker`                                                  |                                                                                                                      |
-| `rust/network.rs`                         | 推論窓口（`Inference`: Embedding と Rerank）・URL 取得・`local_path` の読み取り                   | `internal/embedder`、`internal/reranker`、`internal/fetcher`        | Rerank は `Reranker::Llm`（OpenAI）と `Reranker::CrossEncoder`（ローカル TEI）。provider の詳細は [DES-004][des-004] |
-| `rust/search.rs`                          | 3 signal 検索（emb / BM25 lex / 全文 GREP）・候補 merge・Rerank の呼び出し                        | `internal/search`                                                   |                                                                                                                      |
-| `rust/original.rs`                        | `local_path` 文書の原本を、検索時に読む                                                           | （Go 参照実装に無い）                                               | ローカル推論とあわせて追加                                                                                           |
-| `rust/tei.rs`                             | ローカル TEI の子プロセスの起動と停止                                                             | （Go 参照実装に無い）                                               | [DES-004][des-004]                                                                                                   |
-| `rust/config.rs`                          | YAML 設定の読み込みと検証                                                                         | `internal/config`                                                   |                                                                                                                      |
-| `rust/provider_cli.rs`、`rust/startup.rs` | `provider get/set`、起動の進捗通知                                                                | （Go 参照実装に無い）                                               | ローカル推論とあわせて追加                                                                                           |
+### 3.2 主要なデータの定義 <!-- dl-3t4e84 -->
 
-次の表は、Go 参照実装の構成である。
-
-| パッケージ          | 責務                                                                                                                                                                   | 主な依存                                                                                         |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `cmd/docdb`         | エントリポイント・設定読み込み・起動時スイープ実行（§8.5）・ジョブ用 root context の生成保持（§5.4）・サーバー起動                                                     | `internal/mcp`, `internal/store`, `internal/trash`                                               |
-| `internal/mcp`      | MCP ツールハンドラ（upsert/delete/query/trash_index/list_trashed_indexes/restore_index/sync/schedule）・同期ジョブ状態管理                                             | `internal/store`, `internal/search`, `internal/chunker`, `internal/embedder`, `internal/fetcher` |
-| `internal/store`    | SQLite の読み書き・トランザクション管理・KEY 単位排他（`WithKeyLock`、§4.3）・削除予約の記録と回収（§4.5）                                                             | `modernc.org/sqlite`                                                                             |
-| `internal/chunker`  | Markdown を見出し境界でチャンク分割                                                                                                                                    | （外部依存なし）                                                                                 |
-| `internal/embedder` | OpenAI Embedding API 呼び出し                                                                                                                                          | `net/http`                                                                                       |
-| `internal/fetcher`  | HTTP/HTTPS URL からコンテンツ取得                                                                                                                                      | `net/http`                                                                                       |
-| `internal/search`   | 3 signal 並列検索（emb / BM25 lex / 全文 GREP）・候補 merge・LLM Rerank（オプション）                                                                                  | `internal/store`                                                                                 |
-| `internal/reranker` | OpenAI Chat Completions による LLM Rerank（PHIL-02: オプション）                                                                                                       | `internal/search`（interface 実装）                                                              |
-| `internal/trash`    | ゴミ箱投入済み KEY・orphan record（`pending_deletions`）の自動最終処分ワーカー（定期実行。KEY 削除は `WithKeyLock` 経由、§4.3。旧 `internal/expiry`（TTL/LRU）を置換） | `internal/store`                                                                                 |
-
-### 3.2 主要な型関係 <!-- dl-3t4e84 -->
-
-```mermaid
-classDiagram
-    class Server {
-        +Run(ctx) error
-    }
-    class UpsertHandler {
-        +Handle(ctx, req) UpsertResult
-    }
-    class DeleteHandler {
-        +Handle(ctx, req) DeleteResult
-    }
-    class QueryHandler {
-        +Handle(ctx, req) QueryResult
-    }
-    class TrashHandler {
-        +HandleTrashIndex(ctx, req) TrashIndexResult
-        +HandleListTrashedIndexes(ctx, req) ListTrashedIndexesResult
-        +HandleRestoreIndex(ctx, req) RestoreIndexResult
-    }
-    class Store {
-        +UpsertRecord(ctx, rec) (int64, error)
-        +DeleteSeries(ctx, key, series, paths) error
-        +GetChunksForSearch(ctx, key, series) []Chunk
-        +ListKeys(ctx) []KeyInfo
-        +DeleteKey(ctx, key) error
-        +TouchKey(ctx, key) error
-        +WithKeyLock(ctx, key, fn) error
-        +DetachSeriesFromPath(ctx, key, series, path) (bool, error)
-        +TrashKey(ctx, key) (trashedAt string, error)
-        +RestoreKey(ctx, key) error
-        +ListTrashedKeys(ctx) []TrashedKeyInfo
-        +IsTrashed(ctx, key) (bool, error)
-        +ListPendingDeletionsOlderThan(ctx, cutoff) []PendingDeletionEntry
-        +SweepOnePendingDeletion(ctx, entry) error
-    }
-    class Chunker {
-        +Split(path, content) ([]Chunk, error)
-    }
-    class Embedder {
-        +Embed(ctx, texts) []Vector
-    }
-    class Fetcher {
-        +Fetch(ctx, url) string
-    }
-    class SearchPipeline {
-        +Run(ctx, key, series, query, mode, topN) []SearchResult
-    }
-    class TrashWorker {
-        +Start(ctx)
-    }
-
-    Server --> UpsertHandler
-    Server --> DeleteHandler
-    Server --> QueryHandler
-    Server --> TrashHandler
-    TrashHandler --> Store
-    UpsertHandler --> Chunker
-    UpsertHandler --> Embedder
-    UpsertHandler --> Fetcher
-    UpsertHandler --> Store
-    DeleteHandler --> Store
-    QueryHandler --> SearchPipeline
-    SearchPipeline --> Store
-    TrashWorker --> Store
-```
-
-**型定義**:
-
-- `KeyInfo`: `ListKeys` の戻り値要素。`key string`・`series []string`・`doc_count int`・`chunk_count int`・`last_updated_at string`・`last_accessed_at string` を含む。MNG-01「KEY・series 一覧・ドキュメント数・chunk 数・最終更新日時・最終アクセス日時を取得できること」に対応する（ゴミ箱投入済み KEY は結果から除外する。FNC-007 TRS-04）。`series` は `series_keys JOIN records` の `DISTINCT`（`fetchSeriesForKey`）であり、record の紐付きが残っていない series は現れない（この帰結として生じる「未同期」と「同期済みだが空」の区別不能性は §4.5 参照）。紐づく series が 0 件の KEY では `fetchSeriesForKey` が nil slice を返すため、`list_indexes` の JSON 応答では `series` が `null` になる（Go の nil slice の直列化。空一覧 `[]` と同義であり、意味の異なる状態を表すものではない。Issue #8）。旧 `expiry_policy` フィールドは TTL/LRU 廃止（FNC-007）に伴い削除した。
-- `TrashedKeyInfo`: `ListTrashedKeys` の戻り値要素。`key string`・`trashed_at string` を含む。自動最終処分までの残り時間は `trashed_at` と設定値 `trash.retention_days`（§9.2）から呼び出し元が算出する（Store 層は判定を持たず事実のみを返す方針。ADR-003）。
-- `PendingDeletionEntry`: `ListPendingDeletionsOlderThan` の戻り値要素。`key string`・`series string`・`path string`・`marked_at string` を含む。
+- `KeyInfo`: `list_indexes` が返す KEY ごとの要素。`key`・`series`（配列）・`doc_count`・`chunk_count`・`last_updated_at`・`last_accessed_at` を含む。MNG-01「KEY・series 一覧・ドキュメント数・chunk 数・最終更新日時・最終アクセス日時を取得できること」に対応する（ゴミ箱投入済み KEY は結果から除外する。FNC-007 TRS-04）。`series` は、record が紐づいている series だけで、紐づきが残っていない series は現れない（この帰結として生じる「未同期」と「同期済みだが空」の区別不能性は §4.5 参照）。紐づく series が 0 件の KEY では、`series` が `null` になる（空の一覧 `[]` と同義であり、意味の異なる状態を表すものではない。Issue #8）。旧 `expiry_policy` フィールドは、TTL/LRU 廃止（FNC-007）に伴い削除した。
+- `TrashedKeyInfo`: `list_trashed_indexes` が返す要素。`key`・`trashed_at` を含む。自動最終処分までの残り時間は、`trashed_at` と設定値 `trash.retention_days`（§9.2）から、呼び出し側が算出する（Store 層は判定を持たず、事実のみを返す方針。ADR-003）。
+- 削除予約の 1 件（`pending_deletions` の行）: `key`・`series`・`file_id`・`marked_at` を含む（§4.1）。
 
 ## 4. データモデル <!-- dl-rzy9af -->
 
@@ -254,7 +170,7 @@ CREATE TABLE embeddings (
 );
 
 -- 削除予約（sync_documents / schedule_delete_series が記録し、起動時スイープと
--- internal/trash.Worker の定期実行が回収する。§4.5 / §8.5）
+-- 定期実行が回収する。§4.5 / §8.5）
 -- file_id = '' は「series 全体の削除予約」を表すセンチネル。SQLite の PRIMARY KEY は NULL の
 -- 重複を許容してしまうため、NULL ではなく空文字列で series 全体 / 特定 file_id を区別する。
 CREATE TABLE pending_deletions (
@@ -272,42 +188,45 @@ CREATE TABLE pending_deletions (
 
 ### 4.2 並行アクセス方針（NFR-02） <!-- dl-y7qe24 -->
 
-SQLite WAL モードと Go 側ミューテックスの組み合わせで並行アクセスを制御する。
+SQLite の WAL モードで、読み取りと書き込みを並行させる。
 
-**Rust 版の対応**: 以下の Go の記述は、Rust 版（`rust/store.rs`）では次のとおり読み替える。WAL モードと `busy_timeout` は同じである。書き込み用の接続は 1 本で、`AsyncMutex<Connection>` により直列化する。読み取り用の接続は複数をプールし、`Semaphore` で同時に借りる数を制限する。`sync.Mutex`・`sync.RWMutex`・`database/sql` の接続プール・`runtime.GOMAXPROCS` は Go 参照実装の部品であり、Rust 版にはない。KEY 単位排他（`WithKeyLock`）は Store ではなく `rust/server.rs` の `key_lock` が担う（§4.3）。
+- **WAL モード**: 起動時に有効にする。書き込み中も、読み取りをブロックしない。
+- **書き込みは 1 本の接続で直列化する**: SQLite のライターは同時に 1 つだけなので、書き込みは 1 本の接続を通して順番に実行する。トランザクション単位の整合性は、この直列化で保証する。
+- **読み取りは複数の接続で並行する**: 読み取り専用の接続を複数持ち、同時に借りられる数を制限する。接続を 1 本にすると、WAL の効果がなく、読み書きがすべて直列になるため採らない。読み取りには、アプリケーション側のロックを掛けない（WAL が担う）。
+- **待ち時間の上限**: 書き込みの競合が起きたときの保険として、接続ごとに 5 秒まで待つ。
+- **KEY 単位排他との役割分担**: 上記は、個々の SQLite の読み書きの直列化である。これとは別に、同じ KEY に対する複数回の Store 操作をまたぐ一連の処理を直列化する KEY 単位ロックを設ける（§4.3）。両者は独立しており、KEY 単位ロックの内側で個々の書き込みが書き込み用の接続を使っても、問題は生じない。
 
-- **WAL モード採用**: 起動時に `PRAGMA journal_mode=WAL` を実行する。WAL モードでは読み取りと書き込みが並行して実行可能になる（書き込み中も読み取りをブロックしない）。
-- **接続プール（複数接続）**: `database/sql` のデフォルト接続プールを使用し `SetMaxOpenConns(N)` で複数接続を許可する（N は `runtime.GOMAXPROCS(0)` を基準に設定）。複数の読み取りゴルーチンが独立した接続を取得し WAL の並行読み取り性能を活用する。`SetMaxOpenConns(1)` は採用しない — 単一接続では WAL モードの効果がなく、読み書きが全て直列化される。
-- **書き込み直列化（Go 側 Mutex）**: 書き込み操作（upsert/delete/expiry）は Store レイヤーで `sync.Mutex` によって直列化する。SQLite 自体もシングルライタだが、Go 側でトランザクション単位の整合性を保証するために明示的に保護する。読み取り操作には Go 側ロックを掛けない（WAL が担う）。
-- **ビジータイムアウト**: `PRAGMA busy_timeout=5000`（5秒）を設定する。書き込みロック競合が発生した場合（内部ミューテックスが解放後に DB レベル競合が起きる稀なケース）の保険として残す。
-- **注意**: `sync.RWMutex` は使用しない。WAL + 接続プールが読み取り並行を担うため、Go 側に ReaderLock を設けても実効性がなく複雑になるだけ。
-- **KEY 単位排他（`WithKeyLock`）との役割分担**: 上記 `sync.Mutex`（以下 `s.mu`）は個々の SQLite 書き込みトランザクション単位の直列化を担う。これとは**別レイヤー**の排他として、同一 KEY に対する複数回の Store 呼び出しを跨いだ一連の処理を直列化する KEY 単位ロック `WithKeyLock` を Store に設ける（§4.3）。両者は独立したミューテックスであり、`WithKeyLock` の内側で個々の Store メソッドが `s.mu` を取得しても問題は生じない。
+### 4.3 KEY 単位排他制御 <!-- dl-62hfx2 -->
 
-### 4.3 KEY 単位排他制御（WithKeyLock） <!-- dl-62hfx2 -->
+`sync_documents`（§5.4、FNC-006 SYN-08）は「documents 処理 → 既存 path 一覧取得 → 欠落 path の切り離し・削除予約」を、desired-state 判定の単一の論理処理として扱う。この間に同じ KEY へ他の書き込みが割り込むと、判定開始時点の desired-state と、処理完了時点の実データがずれる。割り込みうる操作は、series 単位のもの（`upsert_documents` / `delete_documents` / `delete_series` / `schedule_delete_series` / 別の `sync_documents`）に留まらず、**KEY 全体を削除する操作**（`trash_index` によるゴミ箱投入と、自動最終処分による KEY の削除）も含む。KEY 全体の削除が同時に走ると、処理中の KEY 自体が消え、存在しない KEY への書き込みや、削除と再挿入の競合による不整合が生じる。
 
-`sync_documents`（§5.4、FNC-006 SYN-08）は「documents 処理 → 既存 path 一覧取得 → 欠落 path の切り離し・削除予約」を desired-state 判定の単一の論理処理として扱う。この間に同じ KEY へ他の書き込みが割り込むと、判定開始時点の desired-state と処理完了時点の実データがずれる。割り込みうる操作は series 単位のもの（`upsert_documents` / `delete_documents` / `delete_series` / `schedule_delete_series` / 別の `sync_documents`）に留まらず、**KEY 全体を削除する操作**（`trash_index` によるゴミ箱投入・`internal/trash.Worker` による自動最終処分の `DeleteKey`）も含む。KEY 全体削除が同時に走ると、sync 処理中の KEY 自体が消え、存在しない KEY への書き込みや削除と再挿入の競合による不整合が生じる。旧 EXP-01（TTL）・EXP-02（LRU）は FNC-007 により廃止されたが、KEY 全体削除が SYN-08 の排他対象である点は `trash_index`／自動最終処分に引き継がれている。
+これを防ぐため、KEY ごとに論理ロックを 1 つ設け、KEY に書き込む一連の処理を、そのロックで囲む。ロックは、取得した範囲の終わりで必ず解放される形にし、解放忘れを構造的に防ぐ。
 
-これを防ぐため、Store は KEY 単位の論理ロック `WithKeyLock(ctx, key, fn func() error) error` を公開する。生の `LockKey(key) (unlock func())` ペアではなくクロージャ形式を採用するのは、呼び出し側の unlock 忘れを構造的に防ぐため。
+**ロックの性質**:
 
-**実装方式**: バッファ 1 の channel をミューテックス代わりに使う（send がロック取得、receive が解放に相当）。`sync.Mutex.Lock()` はブロッキング呼び出しで待機中にキャンセルできないが、channel であれば `select` で `ctx.Done()` と競合させられ、**ロック待機中でもキャンセルに応答できる**（FNC-006 GC-05: `sync_documents` がロック待ちのままシャットダウンに応答できなくなることを防ぐ。§5.4）。ロック取得後（`fn` 実行中）のキャンセル対応は、`fn` 自身が受け取った `ctx` を見て中断するかどうかに委ねる。KEY ごとのロックエントリは参照カウント方式で管理し、参照中の goroutine が 0 になったエントリは map から削除する（KEY の生成・削除が繰り返されても無制限に蓄積しない）。
+- **ロック待ちの間も、シャットダウンに応答する（FNC-006 GC-05）**: `sync_documents` のバックグラウンド処理は、ロックの待機中でも、サーバーの終了で中断される（§5.4）。
+- **管理領域は蓄積しない**: 保持者も待機者もいなくなった KEY のロックは破棄する。KEY の生成と削除が繰り返されても、無制限に増えない。
 
 **呼び出しルール [MANDATORY]**:
 
-- `WithKeyLock` は各呼び出し元が対象 KEY につき 1 回だけ呼ぶ。**`fn` の内部でネストして `WithKeyLock` を呼んではならない**（非再入のため、同一 goroutine の二重取得はデッドロックする）
-- 個々の Store メソッド（`DeleteKey` / `UpsertRecord` / `DeleteSeries` / `DeleteSeriesAll` 等）は KEY 単位ロックを**内部で取得しない**。KEY 単位排他が必要な呼び出し元が、メソッド呼び出し全体を `WithKeyLock` で囲む。「一部のメソッドは自分でロックを取り、一部の呼び出し元は外側から取る」という二重構造は再入デッドロックの温床になるため、取得主体を呼び出し側に統一する
-- `fn` は「対象 KEY に対する Store 呼び出し一式」を指し、単一メソッド呼び出しとは限らない。呼び出し元一覧と囲み方:
-  - `upsert_documents` ハンドラ: 複数ドキュメント分の `UpsertRecord` 呼び出しを含む、ハンドラの Store 書き込み処理全体を 1 回で囲む
-  - `delete_documents` ハンドラ: `HasRecord` による存在チェック（warning 構築。存在判定は、指定の series に紐づく record の有無で行う。DEL-02）から `DeleteSeries` までを囲む。**存在チェックをロック外に置いてはならない**: `sync_documents` がロック保持中に作成する path を「存在しない」と誤判定してブロックせず即完了し、削除要求を取りこぼす（TOCTOU）
-  - `delete_series` ハンドラ: `DeleteSeriesAll` 呼び出しを囲む
-  - `trash_index` ハンドラ: `TrashKey` 呼び出しを囲む。呼び出し直前に `IsTrashed` を再確認する（TOCTOU 対策。§4.6）
-  - `restore_index` ハンドラ: `RestoreKey` 呼び出しを囲む
-  - `schedule_delete_series` ハンドラ: `MarkSeriesForDeletion` 呼び出しを囲む
-  - `internal/trash.Worker` の自動最終処分: ゴミ箱投入済み KEY ごとに `IsTrashed` の再確認（復活済みならスキップ）+ `DeleteKey` 呼び出しを囲む（`storeForTrash` インターフェースに `WithKeyLock` / `IsTrashed` を含める。判定ロジックは §8 参照。旧 `internal/expiry.Worker` の TTL/LRU 判定を置換）
-  - `sync_documents` のバックグラウンドゴルーチン: desired-state 判定全体（documents 処理 → path 一覧取得 → series 切り離し → 削除予約の記録・解除）を 1 回で囲む（§5.4）。`fn` 内で呼ぶ各 Store メソッドは `WithKeyLock` を持たないため、構造的に再入は起こり得ない
+- 同じ処理の中で、同じ KEY のロックを二重に取らない（再入できない。二重に取るとデッドロックする）。
+- 個々の Store 操作は、KEY 単位ロックを内部で取らない。排他が必要な呼び出し側が、一連の操作全体を囲む。「一部の操作は自分でロックを取り、一部の呼び出し側は外側から取る」という二重構造は、再入によるデッドロックの原因になるため、取得する主体を呼び出し側に統一する。
+- 囲む範囲は「対象 KEY に対する Store 操作一式」であり、単一の操作とは限らない。
 
-**ロック粒度は KEY 単位**（key+series 単位ではない）とし、同一 KEY 内の異なる series 間であっても並行実行しない。`trash_index` による KEY のゴミ箱投入・自動最終処分の `DeleteKey` は KEY 全体に効くため、series 単位のロックでは「他の series はロックしていないので削除してよい」という誤った並行実行を防げない。単一 KEY 内で書き込み系操作が同時に複数走る想定は薄く（branch 運用は同一 KEY 内の逐次的な series 追加・削除が主）、並行度低下の実害は小さい。
+| 呼び出し側                                   | ロックで囲む範囲                                                                                                                                                                                                                                                                      |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `upsert_documents`                           | 複数文書の登録を含む、書き込み処理の全体                                                                                                                                                                                                                                              |
+| `delete_documents`                           | 存在確認（警告の構築。存在判定は、指定の series に紐づく record の有無で行う。DEL-02）から、削除まで。**存在確認をロックの外に置いてはならない**: `sync_documents` がロックを保持している間に作る path を「存在しない」と誤判定し、待たずに完了して、削除の要求を取りこぼす（TOCTOU） |
+| `delete_series` / `schedule_delete_series`   | それぞれの操作                                                                                                                                                                                                                                                                        |
+| `trash_index` / `restore_index`              | ゴミ箱状態の確認と変更を、ロックの内側の 1 回の条件付き更新で行う（§4.6）                                                                                                                                                                                                             |
+| 自動最終処分（§8.2）と削除予約の回収（§8.5） | ゴミ箱に投入された KEY の削除（投入時刻が一致するときだけ削除する。復活した KEY・再投入された KEY は削除しない）と、削除予約 1 件の回収                                                                                                                                               |
+| `sync_documents` のバックグラウンド処理      | desired-state 判定の全体（documents 処理 → path 一覧取得 → series の切り離し → 削除予約の記録と解除）を 1 回で囲む（§5.4）。内側で呼ぶ Store 操作はロックを取らないので、再入は起こらない                                                                                             |
 
-**`query` は `WithKeyLock` を取らない（QRY-LCK-01）**: 読み取りの `query` は、同じ KEY の `sync_documents` / `upsert_documents` などの完了を待たない。ゴミ箱状態の判定と検索対象チャンクの取得は、単一の読み取りで行う（§5.7）。**実装状況（2026-12-02）**: Rust 版の `query` は KEY ロックを取らず、判定とチャンクの取得を、単一の読み取り（`store::query_chunks`）で行う。テスト: `query_does_not_wait_for_a_stalled_sync_on_the_same_key`、`query_reads_key_state_and_chunks_in_one_snapshot`。
+書き込み系の操作（登録・削除・予約）は、ロックを取る前と、取った後の 2 回、KEY の状態（ゴミ箱にないか）を確認する。ロックを待っている間に、KEY がゴミ箱に入ることがあるためである。
+
+**ロックの粒度は KEY 単位**（key+series 単位ではない）とし、同じ KEY 内の異なる series の間でも、並行実行しない。`trash_index` による KEY のゴミ箱投入と、自動最終処分による KEY の削除は、KEY 全体に効くので、series 単位のロックでは、「他の series はロックしていないので削除してよい」という誤った並行実行を防げない。単一の KEY 内で書き込み系の操作が同時に複数走る想定は薄く（branch 運用は、同じ KEY 内での、series の逐次的な追加と削除が主）、並行度の低下による実害は小さい。
+
+**`query` は KEY 単位ロックを取らない（QRY-LCK-01）**: 読み取りの `query` は、同じ KEY の `sync_documents` や `upsert_documents` などの完了を待たない。ゴミ箱状態の判定と、検索対象チャンクの取得は、単一の読み取り（同じスナップショット）で行う（§5.7）。
 
 ### 4.4 Embedding Record の series_keys 管理 <!-- dl-fep7fw -->
 
@@ -327,71 +246,74 @@ flowchart TB
     NewRec --> CleanOther2
 ```
 
-**重要**: series の剥がし処理（CleanOtherSeries）は DIF-02（同一ハッシュの Append）でも必須。たとえば series=main が hash=H1 に紐づいていた後、hash=H2 で上書きされ H2.series=[main] になった状態で、再び hash=H1 を main で upsert すると H1 が AppendSeries で復活しても H2 に main が残ったままになる。Append/NewRec のどちらの経路でも CleanOtherSeries を実行することで「同一 key+path+series の組み合わせは常に高々1 record」を保証する。
+**重要**: 他の record からの series の剥がし処理は、DIF-02（同一ハッシュの追記）でも必須である。たとえば series=main が hash=H1 に紐づいていた後、hash=H2 で上書きされ H2.series=[main] になった状態で、再び hash=H1 を main で upsert すると、H1 に series が追記されて復活しても、H2 に main が残ったままになる。追記と新規作成のどちらの経路でも剥がし処理を実行することで、「同一 key+file_id+series の組み合わせは、常に高々 1 record」を保証する。
 
-**例外 — sync_documents の series 切り離し（FNC-006 SYN-03）**: 「series_keys が空になった record は即時物理削除」という上記の掃除は、upsert 経路（DIF-02/03）の正であり続ける。一方、`sync_documents` が desired-state から欠落した path を series から切り離す `DetachSeriesFromPath` は、この不変条件の**意図的な例外**であり、orphan（どの series からも参照されない record）を物理削除せず、起動時スイープまたは `internal/trash.Worker` の定期実行のいずれかまで保持する（自己修復を Embedding 再計算なしで成立させるため。詳細は §4.5）。
+**例外 — sync_documents の series 切り離し（FNC-006 SYN-03）**: 「series_keys が空になった record は即時物理削除」という上記の掃除は、upsert の経路（DIF-02/03）の正であり続ける。一方、`sync_documents` が desired-state から欠落した file_id を series から切り離す処理は、この不変条件の**意図的な例外**であり、orphan（どの series からも参照されない record）を物理削除せず、起動時スイープまたは自動最終処分の定期実行のいずれかまで保持する（自己修復を、Embedding の再計算なしで成立させるため。詳細は §4.5）。
 
 ### 4.5 削除予約と orphan 回収（pending_deletions） <!-- dl-7rm6g9 -->
 
-`sync_documents` / `schedule_delete_series`（FNC-006 SYN-03 / GC-01）は不要データを即時に物理削除せず、`pending_deletions` テーブル（§4.1）へ**削除予約**として記録する。物理削除は起動時スイープ、または保持期間経過後の `internal/trash.Worker` 定期実行のいずれかが行う（§8.5）。予約は 2 種類ある:
+`sync_documents` / `schedule_delete_series`（FNC-006 SYN-03 / GC-01）は、不要なデータを即時に物理削除せず、`pending_deletions` テーブル（§4.1）へ**削除予約**として記録する。物理削除は、起動時スイープか、保持期間経過後の定期実行（§8.5）のいずれかが行う。予約は 2 種類ある:
 
-- **path 単位**（`path` に実 path）: `sync_documents` が desired-state から欠落した path を series から**即時に切り離した**結果、orphan になった record の物理削除予約。切り離し済みのため当該 series 指定の検索からは既に消えており、予約は残骸（record・chunks・embeddings）の回収のみを意味する
-- **series 全体**（`path=''` センチネル）: `schedule_delete_series` による series 丸ごとの削除予約。path 単位と異なり**即時切り離しは行わない**（遅延方式）。誤操作時の影響範囲が branch 全体に及ぶため、「予約は起動まで完全に無害（SYN-04 の再 sync で取り消せば何も起きない）」という安全性を優先する。削除済み branch の series を検索する動線は通常存在せず、検索最新性の実害は小さい
+- **file_id 単位**（`file_id` に実際の値）: `sync_documents` が desired-state から欠落した file_id を series から**即時に切り離した**結果、orphan になった record の物理削除予約。切り離し済みのため、当該 series 指定の検索からは既に消えており、予約は残骸（record・chunks・embeddings）の回収だけを意味する
+- **series 全体**（`file_id=''` のセンチネル）: `schedule_delete_series` による、series 丸ごとの削除予約。file_id 単位と異なり、**即時の切り離しは行わない**（遅延方式）。誤操作の影響範囲が branch 全体に及ぶため、「予約は起動まで完全に無害（SYN-04 の再 sync で取り消せば何も起きない）」という安全性を優先する。削除済み branch の series を検索する動線は通常存在せず、検索の最新性への実害は小さい
 
-orphan record を物理削除せず残す目的は、SYN-04 の自己修復を Embedding 再計算なし（API 課金ゼロ）で成立させること。誤って欠落させた path を同一内容で再 sync すれば、DIF-02 が既存 record を再発見して series を再紐付けする。
+orphan record を物理削除せずに残す目的は、SYN-04 の自己修復を、Embedding の再計算なし（API 課金ゼロ）で成立させることである。誤って欠落させた file_id を同一内容で再 sync すれば、DIF-02 が既存の record を再発見して、series を再び紐づける。
 
-#### Store メソッド仕様 <!-- dl-5zkrps -->
+#### 削除予約の操作 <!-- dl-5zkrps -->
 
-| メソッド                                                                     | 動作                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `MarkSeriesForDeletion(ctx, key, series) (alreadyScheduled, error)`          | `path=''` で 1 行 upsert（冪等）。既に予約済みなら `alreadyScheduled=true`（`schedule_delete_series` の `already_scheduled` 出力に使用）                                                                                                                                                                                                                                                                                         |
-| `DetachSeriesFromPath(ctx, key, series, path) (orphaned, error)`             | 指定 key+path の record 群から当該 series の `series_keys` 行**のみ**を削除（SYN-03 の即時切り離し。当該 series 指定の検索から直ちに消える）。record・chunks・embeddings は削除しない（§4.4 の例外）。orphan が生じた場合 `orphaned=true` を返し、呼び出し元はその場合のみ `MarkDocumentForDeletion` を呼ぶ（他 series が残る record はその series の下で生き続けるため予約不要）。`records` 行は不変のため doc_count 更新は不要 |
-| `MarkDocumentForDeletion(ctx, key, series, path)`                            | 指定 path で 1 行 upsert（orphan になった record の物理削除予約）                                                                                                                                                                                                                                                                                                                                                                |
-| `ListPaths(ctx, key, series)`                                                | 当該 key+series に登録済みの path 一覧を返す（desired-state との差分検出に使用。読み取りのみ）                                                                                                                                                                                                                                                                                                                                   |
-| `ListPendingDeletions(ctx, key, series) (paths, seriesWide, error)`          | 当該 key+series の削除予約を 1 回で取得する（`paths` = path 単位予約の一覧、`seriesWide` = series 全体予約の有無）。`sync_documents` の冒頭で呼び、補償 + 予約解除の対象 path と SYN-04 の series 全体予約解除の要否を判定する（読み取りのみ）                                                                                                                                                                                   |
-| `ClearPendingDeletion(ctx, key, series, path)`                               | 該当行を削除（SYN-04 の自己修復に使用）。`path=""` で series 全体の削除予約を解除する                                                                                                                                                                                                                                                                                                                                            |
-| `DeleteOrphanRecords(ctx, key, path) (removed, error)`                       | 指定 key+path の record のうち **`series_keys` が 0 件のもののみ**を物理削除する（chunks / embeddings / BM25 整合含む。既存 `deleteRecordWithBM25Tx` を再利用）。series 紐付きが残る record には一切触れないため冪等かつ常に安全。record 削除を伴うため doc_count を更新する。`WithKeyLock` は内部で取得しない（呼び出し元が `fn` 内で保持する。§8.5）                                                                           |
-| `ListPendingDeletionsOlderThan(ctx, cutoff) ([]PendingDeletionEntry, error)` | `marked_at <= cutoff`（保持期間以上経過）の削除予約一覧を返す読み取り専用メソッド（ロック不要）。起動時スイープと `internal/trash.Worker` の定期実行が共通で使う（§8.5）                                                                                                                                                                                                                                                         |
-| `SweepOnePendingDeletion(ctx, entry) error`                                  | 1 件（1 KEY 分）の削除予約を物理削除し予約を解除する。`path=''` なら `DeleteSeriesAll`、path 単位なら `DeleteOrphanRecords` を呼ぶ。呼び出し元がエントリごとに `WithKeyLock(entry.Key, ...)` で囲んで呼ぶ（旧 `SweepPendingDeletions` を分割した API。§8.5）                                                                                                                                                                     |
+Store が提供する、削除予約に関する操作は次のとおり。
 
-path 単位のスイープに `DeleteSeries` は**使用しない**。path 単位の予約行は「この path の orphan を回収せよ」という指示であり、`DeleteOrphanRecords` は series 紐付きが残る record に触れないため、**stale な予約行が残っていても live record を壊さない**（予約後に record が復活・再紐付けされていた場合は 0 件処理の冪等動作で行だけが消える）。`DeleteSeries` を使うと復活済み record から series を剥がして削除し得る。
+| 操作                  | 動作                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| series 全体の削除予約 | `file_id=''` で 1 行を記録する（冪等）。すでに予約済みなら、そのことを返す（`schedule_delete_series` の `already_scheduled` 出力に使う）                                                                                                                                                                                                                                                                                                                                                                                        |
+| series からの切り離し | desired-state に無い file_id の record 群から、当該 series の紐づけ**だけ**を削除する（SYN-03 の即時の切り離し。当該 series 指定の検索から直ちに消える）。record・chunks・embeddings は削除しない（§4.4 の例外）。どの series にも紐づかなくなった（orphan になった）file_id だけを、file_id 単位で予約する（他の series が残る record は、その series の下で生き続けるため、予約は不要）。`records` の行は変わらないので、文書数の更新は要らない。同じトランザクションで、当該 series の series 全体の予約を解除する（SYN-04） |
+| orphan の物理削除     | 指定の key+file_id の record のうち、**series への紐づきが 0 件のものだけ**を物理削除する（chunks・embeddings を含む）。series への紐づきが残る record には一切触れないため、冪等で、常に安全である。record の削除を伴うので、文書数を更新する                                                                                                                                                                                                                                                                                  |
+| 予約の一覧            | すべての削除予約を、記録時刻の順に返す（読み取り専用。ロック不要）。保持期間の判定は、呼び出し側が行う（§8.5）                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| 予約 1 件の回収       | 1 件の予約を物理削除し、予約を解除する。次のときだけ回収する: 予約が解除済みでない（同じ記録時刻の予約が残っている）、かつ KEY がゴミ箱にない。series 全体の予約なら series の削除、file_id 単位の予約なら orphan の物理削除を行う。呼び出し側が、予約 1 件ごとに、対象 KEY のロックで囲んで呼ぶ（§4.3、§8.5）                                                                                                                                                                                                                  |
 
-**Mutex 直列化**: `MarkSeriesForDeletion` / `MarkDocumentForDeletion` / `ClearPendingDeletion` / `DetachSeriesFromPath` / `DeleteOrphanRecords` は単一トランザクションの書き込み操作であり、既存の削除系メソッドと同様に各メソッド自身が `s.mu` を取得して直列化する（§4.2。`WithKeyLock` とは別レイヤーであり、呼び出し側取得ルールの対象外）。
+file_id 単位のスイープに、series の削除は**使わない**。file_id 単位の予約行は、「この file_id の orphan を回収せよ」という指示であり、orphan の物理削除は、series への紐づきが残る record に触れないため、**古い（stale な）予約行が残っていても、生きている record を壊さない**（予約後に record が復活・再紐づけされていた場合は、0 件処理の冪等な動作で、行だけが消える）。series の削除を使うと、復活済みの record から series を剥がして削除しうる。
 
-**stale 予約の発生源遮断 [MANDATORY]**: `DeleteKey` は当該 KEY の全 `pending_deletions` 行を、`DeleteSeriesAll` は当該 key+series の **series 全体予約（`path=''` センチネル）のみ**を、**それぞれ本体の削除と同一トランザクションで除去する**。これを行わないと、`schedule_delete_series(K, s)` → KEY 全体の自動最終処分による `DeleteKey(K)`（または `delete_series(K, s)`）→ 同名 KEY/series の再作成 → 次回スイープ、の順序で stale な series 全体予約が残存し、起動時スイープ・定期実行の `DeleteSeriesAll` が**再作成された新データを削除する**。除去範囲が両メソッドで**非対称**なのは意図的な設計である:
+各操作は、単一のトランザクションによる書き込みであり、書き込み用の接続で直列化される（§4.2）。KEY 単位ロックは、呼び出し側が取る（§4.3）。
 
-- `DeleteKey` は orphan record（`series_keys` 0 件）を含む当該 KEY の全 record を物理削除するため、当該 KEY の予約はすべて（path 単位含め）無意味になる → 全行除去してよい
-- `DeleteSeriesAll` は `series_keys` を JOIN して対象を列挙するため **orphan record には一切触れない**。切り離し済み orphan の唯一の回収手段は path 単位予約（起動時スイープの `DeleteOrphanRecords`）であり、ここで path 単位予約まで消すと**回収手段のない orphan が永久残留する**。path 単位予約を残しても `DeleteOrphanRecords` は orphan-only のため、同名 series 再作成後の live record を壊さない（無害） → **path 単位予約は残す**
+**stale 予約の発生源の遮断 [MANDATORY]**: KEY の物理削除は、当該 KEY のすべての削除予約を、series の削除は、当該 key+series の **series 全体の予約（`file_id=''` のセンチネル）だけ**を、**それぞれ本体の削除と同一のトランザクションで除去する**。これを行わないと、`schedule_delete_series(K, s)` → KEY 全体の自動最終処分による KEY の削除（または `delete_series(K, s)`）→ 同名の KEY・series の再作成 → 次回のスイープ、の順序で、stale な series 全体の予約が残り、スイープが**再作成された新しいデータを削除する**。除去の範囲が 2 つの操作で**非対称**なのは、意図的な設計である:
 
-**予約解除（`ClearPendingDeletion`）の実行条件 [MANDATORY]**: `sync_documents` は、`documents` に含まれる path のうち **1 件処理が成功（processed または skipped）し、かつ削除予約が存在する path** について、以下の 2 段階で予約を解除する:
+- KEY の物理削除は、orphan record（series への紐づき 0 件）を含む、当該 KEY のすべての record を物理削除するため、当該 KEY の予約は、file_id 単位を含めて、すべて無意味になる → 全行を除去してよい
+- series の削除は、series への紐づきをたどって対象を列挙するため、**orphan record には一切触れない**。切り離し済みの orphan の唯一の回収手段は、file_id 単位の予約（起動時スイープでの orphan の物理削除）であり、ここで file_id 単位の予約まで消すと、**回収手段のない orphan が永久に残る**。file_id 単位の予約を残しても、orphan の物理削除は orphan だけを対象にするため、同名 series の再作成後の、生きている record を壊さない（無害） → **file_id 単位の予約は残す**
 
-1. **`DeleteOrphanRecords` を先に実行**する。upsert 経路の `CleanOtherSeries` は個別失敗しても警告扱いで処理継続する（record 単位では processed 扱い）ため、「processed = 旧 orphan は掃除済み」とは限らない。この補償呼び出しにより、`CleanOtherSeries` の成否に関係なく旧 orphan が決定的に回収される（掃除済みなら 0 件処理の冪等動作）
-2. その後 `ClearPendingDeletion` で予約行を削除する。**手順 1 がエラーを返した場合は手順 2 を実行せず**、ログに記録して予約を保持する（次回 sync、または起動時スイープ・`internal/trash.Worker` の定期実行が再試行する。スイープは orphan-only のため予約残置は無害）
+**予約の解除の条件 [MANDATORY]**: `upsert_documents` / `sync_documents` が、ある file_id の登録に成功したとき、その key+file_id+series の file_id 単位の予約を解除する。解除は、登録と同じトランザクションの中で、次の順に行う:
 
-処理が失敗（failed）した path の予約は保持し、上記 2 段階も実行しない。失敗 path は新 record が作られておらず、予約まで解除すると旧 orphan の回収手段が失われる。なお仮に実装が予約有無の判定を省き、成功 path 全件に `DeleteOrphanRecords` を呼んでも事故にはならない（DIF-02/03 の既存掃除の冪等な再実行にすぎない）。`ListPendingDeletions` で対象を絞るのは正しさのためではなく、無駄な呼び出しの削減と実装意図の明確化のためである。なお Rust 版では、この判定と解除は `attach` と `sync_paths`（`rust/store.rs`）に統合されており、独立した `ListPendingDeletions` メソッドはない（挙動は同等）。
+1. 同じ key+file_id の orphan record を回収する。upsert で他の record から series を剥がした結果、旧 record が orphan になっていても、この回収で決定的に回収される（回収済みなら 0 件処理の冪等な動作）
+2. その後で、予約の行を削除する
 
-**orphan record の既知の制約**: 起動時スイープまたは `internal/trash.Worker` の定期実行まで一時的に残る orphan record について:
+回収（手順 1）が失敗したときは、トランザクション全体を取り消し、予約も保持する（次回の sync、または起動時スイープ・定期実行が再試行する。スイープは orphan だけを対象にするため、予約が残っても無害）。処理が失敗した file_id の予約は保持する。失敗した file_id には新しい record が作られておらず、予約まで解除すると、旧 orphan の回収手段が失われるためである。
 
-- **series 指定の検索には現れない**（`GetChunksForSearch` の series 指定経路は `series_keys` を JOIN するため）。sync 完了直後から削除済み path は当該 series の検索結果から消える（SYN-03）
-- **series 未指定の KEY 全体検索には物理削除まで現れ得る**（`series == ""` 経路は `series_keys` を JOIN しない）。KEY 全体検索は全 series 横断の広域検索であり、over-recall 思想（PHIL-01）の範囲内として許容する
-- doc_count（`COUNT(DISTINCT path) FROM records`）にも物理削除まで数えられる（起動時スイープは、MCP の待受の開始前に走る。FNC-006 GC-03）
-- 削除予約中の path を `sync_documents` を経由せず `upsert_documents` で復活させた場合も、当該 key・path・series の path 単位の予約行は、upsert の紐づけと同一のトランザクションで解除される（Rust 版の `attach`。`rust/store.rs`）。series 全体の予約（`path=''`）は、`upsert_documents` では解除されず、`sync_documents`（SYN-04）だけが解除する。仮に stale な予約行が残っても、スイープは orphan-only のため、復活済みの record が壊れることはない
-- **`list_indexes` の series 一覧からは消える**（`fetchSeriesForKey` は `series_keys JOIN records` の `DISTINCT` であり、orphan record は `series_keys` を持たない）。desired-state が空だった series は当該 KEY の series 一覧に現れなくなるため、**`list_indexes` では「その series で一度も同期していない」と「同期済みだが desired-state が空だった」を区別できない**（FNC-004 MNG-01）。クライアントがこの一覧で未同期を判定する場合は、送信対象のドキュメント数が 0 かどうかを併せて確認して切り分ける必要がある（後者に対して同期の再実行を促しても状態は変わらない）。`list_indexes` はこの区別を公開しない。内部的には `pending_deletions` の予約行（`key` / `series` / `path`。`MarkDocumentForDeletion`）が起動時スイープまたは `internal/trash.Worker` の定期実行まで痕跡として残るため、その間はサーバー内部では「同期済みだった」ことを判別できるが、スイープ後は内部でも区別できなくなる。この一時的な内部状態を API へ公開したり、恒久的に区別可能な状態（例: series 単位の同期履歴）を新設することはしない — 後者でも当該 series の検索結果は必然的に 0 件であり、区別が必要なのは「クライアントが利用者へ出す案内文」に限られるため、その判断はクライアント側の情報（対象ファイル数）で足りる。**`query` も同様に series の登録状態を検証しない**: `handleQuery` が存在検証するのは KEY のみ（不在なら ERR-01 識別子付きエラー、ゴミ箱状態なら明示エラー）であり、series は検索パイプラインへの絞り込み条件としてそのまま渡される。したがって未登録 series を指定した `query` はエラーではなく該当 0 件の成功応答を返す（FNC-003 の安定契約。Issue #8）
-- **cross-series の自己修復猶予は保証されない**: SYN-04 の「API 課金ゼロ自己修復」は、当該 orphan が回収される前に同一 series の再 sync が行われた場合の保証である。`DeleteOrphanRecords` は series を見ずに同一 key+path の orphan を全回収し、既存の `CleanOtherSeries` / `AppendAndCleanSeries` も同一 key+path の空 record を掃除するため、別 series が同じ key+path を upsert / sync すると他 series の自己修復用に残していた orphan も回収される。その後の再 sync は通常の新規登録として Embedding を再計算する（動作は常に正しく、失われるのは課金ゼロの猶予のみ）。既存掃除機構と整合した挙動である
+**orphan record の既知の制約**: 起動時スイープまたは定期実行まで、一時的に残る orphan record について:
 
-**予約を path 粒度とし record_id / content_hash を持たせない理由（設計判断）**:
+- **series 指定の検索には現れない**（series 指定の検索は、series への紐づきをたどるため）。sync の完了直後から、削除済みの file_id は、当該 series の検索結果から消える（SYN-03）
+- **series 未指定の KEY 全体の検索には、物理削除まで現れうる**（series を指定しない検索は、series への紐づきをたどらない）。KEY 全体の検索は、全 series を横断する広域の検索であり、over-recall の思想（PHIL-01）の範囲内として許容する
+- 文書数（`records` の file_id の種類数）にも、物理削除まで数えられる（起動時スイープは、MCP の待受の開始前に走る。FNC-006 GC-03）
+- 削除予約中の file_id を、`sync_documents` を経由せず `upsert_documents` で復活させた場合も、当該 key・file_id・series の file_id 単位の予約は、upsert の紐づけと同一のトランザクションで解除される。series 全体の予約（`file_id=''`）は、`upsert_documents` では解除されず、`sync_documents`（SYN-04）だけが解除する。stale な予約の行が残っても、スイープは orphan だけを対象にするため、復活済みの record が壊れることはない
+- **`list_indexes` の series 一覧からは消える**（一覧は、series への紐づきのある series だけを返し、orphan record は紐づきを持たない）。desired-state が空だった series は、当該 KEY の series 一覧に現れなくなるため、**`list_indexes` では「その series で一度も同期していない」と「同期済みだが desired-state が空だった」を区別できない**（FNC-004 MNG-01）。クライアントがこの一覧で未同期を判定する場合は、送信対象のドキュメント数が 0 かどうかを併せて確認して、切り分ける必要がある（後者に対して同期の再実行を促しても、状態は変わらない）。`list_indexes` は、この区別を公開しない。内部的には、`pending_deletions` の予約行（`key` / `series` / `file_id`）が、起動時スイープまたは定期実行まで痕跡として残るため、その間はサーバー内部では「同期済みだった」ことを判別できるが、スイープ後は内部でも区別できなくなる。この一時的な内部状態を API へ公開したり、恒久的に区別できる状態（例: series 単位の同期履歴）を新設したりすることはしない — 後者でも、当該 series の検索結果は必然的に 0 件であり、区別が必要なのは「クライアントが利用者へ出す案内文」に限られるため、その判断は、クライアント側の情報（対象ファイル数）で足りる。**`query` も同様に、series の登録状態を検証しない**: `query` が存在を検証するのは KEY だけである（不在なら ERR-01 の識別子付きエラー、ゴミ箱状態なら明示的なエラー）。series は、検索の絞り込み条件として、そのまま渡される。したがって、未登録の series を指定した `query` は、エラーではなく、該当 0 件の成功応答を返す（FNC-003 の安定した契約。Issue #8）
+- **別の series をまたいだ自己修復の猶予は、保証されない**: SYN-04 の「API 課金ゼロの自己修復」は、当該 orphan が回収される前に、同じ series の再 sync が行われた場合の保証である。orphan の物理削除は、series を見ずに、同じ key+file_id の orphan をすべて回収し、upsert の剥がし処理も、同じ key+file_id の空の record を掃除するため、別の series が同じ key+file_id を upsert / sync すると、他の series の自己修復用に残していた orphan も回収される。その後の再 sync は、通常の新規登録として Embedding を再計算する（動作は常に正しく、失われるのは、課金ゼロの猶予だけである）。既存の掃除の仕組みと整合した挙動である
 
-1. **別内容での復活時**: DIF-03 経路は `UpsertRecord` 直後に必ず `CleanOtherSeries` を呼び、series 条件なしで同一 key+path の空 record を物理削除する。旧 orphan は原則、新 record 作成と同一の処理内で掃除される（同一内容での復活 = DIF-02 経路は record 再利用なので orphan 自体が生じない）。`CleanOtherSeries` の個別失敗は上記 [MANDATORY] の補償（予約解除直前の `DeleteOrphanRecords`）が拾う
-2. **同一 key+path に複数 orphan（複数 content_hash）が並ぶ場合**: `DeleteOrphanRecords(key, path)` は path 配下の全 record を走査して orphan を全回収するため、予約行が個々の record を識別する必要がない
-3. **record_id を持たせた場合の逆リスク**: DIF-02 の自己修復は既存 record への series 再紐付け（record 再利用）であるため、record 単位の予約では「再紐付けされて生き返った record を旧予約が指したままスイープで誤削除する」事故を防ぐ整合管理が別途必要になる。path 粒度 + 「`series_keys` 0 件のみ物理削除」の組み合わせは、この整合管理なしで安全側に倒れる
+**予約を file_id の粒度とし、record の識別子・content_hash を持たせない理由（設計判断）**:
+
+1. **別の内容で復活するとき**: DIF-03 の経路は、新しい record を作った直後に必ず、series を問わず、同じ key+file_id の空の record を物理削除する。旧 orphan は、原則として、新しい record の作成と同じ処理の中で掃除される（同じ内容での復活 = DIF-02 の経路は、record を再利用するので、orphan 自体が生じない）。この掃除が個別に失敗しても、上記 [MANDATORY] の、予約の解除と同じトランザクションでの orphan の回収が拾う
+2. **同じ key+file_id に、複数の orphan（複数の content_hash）が並ぶとき**: orphan の物理削除は、file_id 配下のすべての record を走査して、orphan をすべて回収するため、予約の行が個々の record を識別する必要がない
+3. **record の識別子を持たせた場合の逆のリスク**: DIF-02 の自己修復は、既存の record への series の再紐づけ（record の再利用）であるため、record 単位の予約では、「再紐づけされて生き返った record を、旧予約が指したまま、スイープが誤って削除する」事故を防ぐ整合管理が、別に必要になる。file_id の粒度と、「series への紐づきが 0 件のものだけを物理削除する」の組み合わせは、この整合管理なしで、安全側に倒れる
 
 ### 4.6 KEY 単位ゴミ箱状態（keys.trashed_at）と TOCTOU 対策 <!-- dl-9vhh2p -->
 
-FNC-007（ADR-003）により、TTL/LRU による自動判定廃棄（旧 EXP-01/02）を廃止し、削除は必ずユーザー主導のゴミ箱投入（`trash_index`）を経由するモデルへ置き換えた。KEY のゴミ箱状態は `keys.trashed_at`（§4.1、NULL 許容）で表現し、`internal/store.IsTrashed(ctx, key) (bool, error)` が判定を提供する。record 単位（orphan）のゴミ箱管理は既存の `pending_deletions`（§4.5）をそのまま流用し、KEY 単位とは異なるライフサイクル（前者はシステム起点、後者はユーザー操作起点）を分けて表現する。
+FNC-007（ADR-003）により、TTL/LRU による自動判定廃棄（旧 EXP-01/02）を廃止し、削除は必ず、ユーザー主導のゴミ箱投入（`trash_index`）を経由するモデルへ置き換えた。KEY のゴミ箱状態は `keys.trashed_at`（§4.1、NULL 許容）で表す。record 単位（orphan）のゴミ箱管理は、既存の `pending_deletions`（§4.5）をそのまま流用し、KEY 単位とは異なるライフサイクル（前者はシステム起点、後者はユーザー操作起点）を分けて表現する。
 
-**書き込み系 5 ツール + query の拒否判定**: `upsert_documents` / `delete_documents` / `delete_series` / `schedule_delete_series` / `sync_documents` の 5 ツールは、対象 KEY がゴミ箱状態の場合、処理を一切実行せず復活操作（`restore_index`）を促すエラーを返す（`trashed_at` も変更しない。黙って復活させない）。`query` も同様にゴミ箱状態の KEY を指定された場合、空結果ではなく明示エラーを返す（空結果では「データが無い」のか「ゴミ箱に入っている」のかをユーザーが区別できないため）。
+**書き込み系 5 ツール + query の拒否判定**: `upsert_documents` / `delete_documents` / `delete_series` / `schedule_delete_series` / `sync_documents` の 5 ツールは、対象 KEY がゴミ箱状態の場合、処理を一切実行せず、復活操作（`restore_index`）を促すエラーを返す（`trashed_at` も変更しない。黙って復活させない）。`query` も同様に、ゴミ箱状態の KEY を指定されたときは、空の結果ではなく、明示的なエラーを返す（空の結果では、「データが無い」のか「ゴミ箱に入っている」のかを、ユーザーが区別できないため）。
 
-**TOCTOU 対策 [MANDATORY]**: `IsTrashed` の判定は `WithKeyLock`（§4.3）取得**前**の事前チェックだけでは不十分である。事前チェックと実際の書き込み処理の間に `trash_index` が割り込むと、ゴミ箱投入後に書き込みが実行されてしまう（time-of-check-to-time-of-use）。これを防ぐため、5 ツール全ての書き込みハンドラおよび `sync_documents` のバックグラウンドジョブは、`IsTrashed` を **`WithKeyLock` の `fn` 内部で再確認**する（事前チェックは早期リターンによる無駄なロック取得回避の最適化として残すが、権威ある判定は `fn` 内部の再確認とする）。`WithKeyLock` の相互排他性により、`fn` 内部での再確認が完了するまで `trash_index` は同じ KEY のロックを取得できないため、再確認後に割り込みが発生する余地はない。
+**TOCTOU 対策 [MANDATORY]**: ゴミ箱状態の判定は、KEY 単位ロック（§4.3）を取る**前**の事前チェックだけでは不十分である。事前チェックと実際の書き込み処理の間に `trash_index` が割り込むと、ゴミ箱への投入後に書き込みが実行されてしまう（time-of-check-to-time-of-use）。これを防ぐため、判定を次の 2 段階で行う:
+
+1. **ロックの前後**: 書き込み系のハンドラは、ロックを取る前（早期のエラー返却と、無駄なロック待ちの回避）と、ロックを取った後の 2 回、ゴミ箱状態を確認する
+2. **書き込みのトランザクション内（権威ある判定）**: Store の書き込み操作は、すべて、自分のトランザクションの内側で、ゴミ箱状態を確認し、ゴミ箱にある KEY への変更を拒否する。この確認が、最終的な判定である
+
+`trash_index` と `restore_index` は、ロックの内側で、ゴミ箱状態の確認と変更を、1 回の条件付きの更新で行う（投入は「ゴミ箱にない KEY だけ」、復活は「ゴミ箱にある KEY だけ」を更新する）。KEY 単位ロックの相互排他により、書き込みの処理が KEY のロックを持っている間は、`trash_index` は同じ KEY のロックを取得できないため、書き込みの途中でゴミ箱に投入される余地はない。
 
 ## 5. ユースケース設計 <!-- dl-73t4fg -->
 
@@ -415,18 +337,18 @@ FNC-007（ADR-003）により、TTL/LRU による自動判定廃棄（旧 EXP-01
 
 **content 取得の 3 経路 (exactly-one 排他)**:
 
-| フィールド   | 取得元                  | 用途                                                          |
-| ------------ | ----------------------- | ------------------------------------------------------------- |
-| `content`    | クライアント payload    | 任意のテキストを直接投入 (旧来の使い方)                       |
-| `url`        | Fetcher が HTTP GET     | リモート文書の取り込み                                        |
-| `local_path` | doc-db が `os.ReadFile` | **ローカル運用推奨**。大容量文書を MCP payload に載せずに済む |
+| フィールド   | 取得元                    | 用途                                                          |
+| ------------ | ------------------------- | ------------------------------------------------------------- |
+| `content`    | クライアント payload      | 任意のテキストを直接投入 (旧来の使い方)                       |
+| `url`        | doc-db が HTTP GET        | リモート文書の取り込み                                        |
+| `local_path` | doc-db がディスクから読む | **ローカル運用推奨**。大容量文書を MCP payload に載せずに済む |
 
 **本文を DB にコピーしない（SRC-01〜06）**: `local_path` から登録した文書は、チャンクの本文を `chunks.text` に書かない（空文字）。代わりに、実ファイルの場所（`records.local_path`）と、チャンクごとの本文の SHA-256（`chunks.chunk_hash`）を保存する。ベクトルは従来どおり保存し、ブランチを切り替えても Embedding を再計算しない（DIF-02）。`content` と `url` の登録は、実ファイルが無いので、本文を DB に持つ（`records.local_path` は NULL）。
 
 - **同じ内容を別の場所から登録し直したとき（SRC-05）**: 内容ハッシュが同じなので、Embedding は再計算しない。`records.local_path` が NULL でない record は、`local_path` から来た登録で、その series の場所（`series_keys.local_path`）と、最後に登録した場所（`records.local_path`）を、新しい方に更新する。record を共有する別の series の場所は変えない。`query` は、問い合わせの series の場所（無ければ `records.local_path`）から本文を復元するので、ある series のファイルが変わっても、別の series の検索は影響を受けない。旧版の record（`records.local_path` が NULL）には、series の場所を記録しない（SRC-06）。
 - **Embedding が欠けたチャンクだけを補うとき（SRC-03）**: 登録し直したチャンクが、保存済みのチャンクと同じかを、見出し階層パスと、本文のハッシュで比べる。旧版のチャンク（ハッシュが無い）は、本文で比べる。
 - **旧版で登録した文書（SRC-06）**: 場所を持たず、本文を DB に持つ。内容が同じなら、`local_path` で登録し直しても skip し、場所を持つ形にはしない（Embedding の再計算の費用を避ける。DIF-02）。場所を持つ形にしたいときは、`delete_series` してから同期し直す。
-- **分割の最大文字数の保存（SRC-07）**: 登録（`save`）は、そのときの `chunker.max_chunk_size` を `records.chunk_size` に書く。本文の復元は、この値でチャンクを作り直す。したがって、設定を変えて再起動しても、内容が変わらない文書は、登録時と同じチャンクで復元でき、ハッシュは合う。同じ内容の再登録は、Embedding が揃っていればスキップなので、登録時の分割のまま保たれる。内容が変わった文書は、そのときの設定で登録し直され、値も更新される。Embedding が欠けた record の補完（`Reuse::Incomplete`）は、保存済みの値で再分割して、欠けたチャンクだけを補う。値が NULL の旧版の record は、`reuse`（スキップされる再同期を含む）が、実ファイルを指す record に限り、そのときの設定の値を書いて固定する（`save` を通らないので、ここで書かないと永久に空のままになる）。**制限**: 固定される値は、その時点の設定であり、設定を既に変えた後に更新したときは、登録時の値とは限らない（その record は、`delete_series` してから同期し直す）。また、保存するのは最大文字数だけで、チャンクの分割規則そのもの（`chunker::split` の処理）を変える版は保護しない。そのような版では、既存の record の再登録が必要になる。
+- **分割の最大文字数の保存（SRC-07）**: 登録は、そのときの `chunker.max_chunk_size` を `records.chunk_size` に書く。本文の復元は、この値でチャンクを作り直す。したがって、設定を変えて再起動しても、内容が変わらない文書は、登録時と同じチャンクで復元でき、ハッシュは合う。同じ内容の再登録は、Embedding が揃っていればスキップなので、登録時の分割のまま保たれる。内容が変わった文書は、そのときの設定で登録し直され、値も更新される。Embedding が欠けた record の補完は、保存済みの値で再分割して、欠けたチャンクだけを補う。値が NULL の旧版の record は、実ファイルを指す record に限り、再同期（スキップされる場合を含む）のときに、そのときの設定の値を書いて固定する（登録の経路を通らないので、ここで書かないと永久に空のままになる）。**制限**: 固定される値は、その時点の設定であり、設定を既に変えた後に更新したときは、登録時の値とは限らない（その record は、`delete_series` してから同期し直す）。また、保存するのは最大文字数だけで、チャンクの分割規則そのものを変える版は保護しない。そのような版では、既存の record の再登録が必要になる。
 - **責務の境界（SRC-04）**: 実ファイルの変更の検出と、再同期（索引を最新に保つこと）は、呼び出し側（doc-link）の責務である。doc-db は、索引が最新のときに、正しく検索することに責任を持つ。
 
 `local_path` の安全性: 絶対パスのみ、`..` 要素禁止、シンボリックリンク解決後のパスも再検証、
@@ -436,30 +358,30 @@ FNC-007（ADR-003）により、TTL/LRU による自動判定廃棄（旧 EXP-01
 ```mermaid
 sequenceDiagram
     participant C as MCP クライアント
-    participant H as UpsertHandler
-    participant F as Fetcher
-    participant Ch as Chunker
-    participant E as Embedder
+    participant H as upsert ハンドラ
+    participant F as URL 取得
+    participant Ch as チャンク分割
+    participant E as Embedding
     participant S as Store
 
     C->>H: upsert_documents(key, series, documents)
     loop 各 document
         alt url 指定
-            H->>F: Fetch(ctx, url)
-            F-->>H: content (失敗時: スキップ・エラー記録)
+            H->>F: 本文を取得
+            F-->>H: 本文 (失敗時: スキップ・エラー記録)
         end
-        H->>H: normalize(content) → SHA-256 → hash
-        H->>S: FindRecord(key, path, hash)
+        H->>H: 正規化 → SHA-256 → hash
+        H->>S: 同一 key+file_id+hash の record を探す
         alt 同一ハッシュあり (DIF-02)
-            H->>S: AppendSeries(record_id, series)
-            H->>S: CleanOtherSeries(key, path, series, except=record_id)
+            H->>S: record に series を追記する
+            H->>S: 同一 key+file_id の他の record から series を剥がす
         else 新規 or 内容変更 (DIF-03)
-            H->>Ch: Split(path, content)
-            Ch-->>H: ([]Chunk, error)
-            H->>E: Embed(ctx, chunk_texts)
-            E-->>H: []Vector (失敗時: スキップ・エラー記録)
-            H->>S: UpsertRecord(key, path, hash, series, chunks, vectors)
-            H->>S: CleanOtherSeries(key, path, series, except=new_record_id)
+            H->>Ch: 見出し境界で分割
+            Ch-->>H: チャンク
+            H->>E: チャンクの Embedding
+            E-->>H: ベクトル (失敗時: スキップ・エラー記録)
+            H->>S: record・チャンク・ベクトルを保存する
+            H->>S: 同一 key+file_id の他の record から series を剥がす
         end
     end
     H-->>C: UpsertResult{processed, skipped, failed, errors}
@@ -467,15 +389,15 @@ sequenceDiagram
 
 **ハッシュ算出の正規化規則（M1）**:
 
-コンテンツの SHA-256 は以下の正規化を行った後の `[]byte` に対して算出する:
+コンテンツの SHA-256 は、以下の正規化を行った後のバイト列に対して算出する:
 
 1. **BOM 除去**: UTF-8 BOM（`0xEF 0xBB 0xBF`）が先頭にある場合は除去する
 2. **改行コード統一**: `\r\n` および単独 `\r` を `\n` に変換する
 3. **エンコーディング**: UTF-8 のみ。他のエンコーディングへの変換や、`Content-Type` の charset の参照はしない。不正な UTF-8 は失敗として報告する（DOC-01）
 
-クライアントが `hash` フィールドを送付しても、**無視する**（DOC-03）。サーバーは、上の正規化を行った本文から、SHA-256 を常に算出する。クライアントの値を信頼しないのは、正規化の違い（改行コード・BOM）で hash が食い違い、DIF-02 の再 Embedding の抑止が崩れ、API 課金が発生するのを防ぐためである（テスト `hash_is_computed_by_the_server_after_normalization_and_client_hash_is_not_trusted`）。
+クライアントが `hash` フィールドを送付しても、**無視する**（DOC-03）。サーバーは、上の正規化を行った本文から、SHA-256 を常に算出する。クライアントの値を信頼しないのは、正規化の違い（改行コード・BOM）で hash が食い違い、DIF-02 の再 Embedding の抑止が崩れ、API 課金が発生するのを防ぐためである。
 
-**1 行の長さの上限（DOC-05）**: チャンク分割は、1 行が 64 KiB（65,536 バイト）以上の文書を、失敗として扱う（`rust/chunker.rs`）。その文書だけが `errors` に報告され、ほかの文書の登録は続く。65,535 バイトの行までは受け入れる（テスト `a_line_of_64_kib_or_more_fails_only_that_document`）。
+**1 行の長さの上限（DOC-05）**: チャンク分割は、1 行が 64 KiB（65,536 バイト）以上の文書を、失敗として扱う。その文書だけが `errors` に報告され、ほかの文書の登録は続く。65,535 バイトの行までは受け入れる。
 
 **見出しとコードブロック（CHK-01）**: 見出しの行は、`#`（1〜6 個）で始まり、その後ろが空白（または行末）の行である。ただし、**コードブロックの中の行は、`#` で始まっても、見出しにしない**（本文のままにする）。シェルや Python のコメント（`# 手順`）で、チャンクが分かれたり、見出し階層パスが汚れたりするのを防ぐためである。コードブロックの規則は CommonMark に従う。
 
@@ -483,11 +405,9 @@ sequenceDiagram
 - 閉じ: 開きと同じ文字で、開き以上の長さの並びだけの行（後ろは空白のみ）。4 個の開きの中の 3 個、別の文字の並びは、閉じではない。
 - 閉じの無いコードブロックは、文書の終わりまでが、コードブロックである。
 
-テスト: `hash_line_inside_backtick_fence_is_not_a_heading`・`hash_line_inside_tilde_fence_is_not_a_heading`・`fence_closes_only_with_same_character_and_enough_length`・`unclosed_fence_runs_to_the_end_of_the_document`・`heading_path_is_not_polluted_by_lines_inside_a_fence`・`fence_opening_follows_commonmark_rules`（`rust/chunker.rs`）。
-
 **既存の索引への影響**: この規則は、チャンク分割のときに働く。全チャンクに Embedding がある、内容が変わらない文書は、再同期しても skip され（DIF-02。§10.2 の手順 2）、再び分割されないので、**古い規則（コードブロックの中の `#` の行も見出し）で分割したチャンクのまま残る**。内容が変わった文書と、Embedding が欠けたチャンクを持つ文書（§10.2 の手順 3・4。分割が一致しなければ、全チャンクを登録し直す）は、新しい規則で分割される。すべてを新しい規則にしたいときは、KEY を作り直して登録し直す（Embedding の再計算の費用がかかる）。
 
-**残る制約**: Embedding に渡す本文（`embed_text`）は、`#` で始まる行を、コードブロックの中でも取り除く（見出しの行を除くための処理で、コードブロックを区別しない）。チャンクの本文（`text`。BM25・GREP・返却に使う）には、コードブロックの中の行がすべて残る。
+**残る制約**: Embedding に渡す本文は、`#` で始まる行を、コードブロックの中でも取り除く（見出しの行を除くための処理で、コードブロックを区別しない）。チャンクの本文（`text`。BM25・GREP・返却に使う）には、コードブロックの中の行がすべて残る。
 
 **部分 Embed 失敗時の一貫性方針（M2）**:
 
@@ -501,22 +421,22 @@ sequenceDiagram
     participant H as query ハンドラ
     participant S as Store
     participant SP as 検索パイプライン
-    participant E as Embedder
-    participant R as Reranker
+    participant E as Embedding
+    participant R as Rerank
 
     C->>H: query(key, series?, query, literals?, mode, top_n)
-    H->>S: TouchKey(key)（最終アクセス日時の更新）
+    H->>S: KEY の最終アクセス日時を更新する
     H->>S: KEY の存在・ゴミ箱状態の判定と、チャンクの取得（単一の読み取り。KEY ロックは取らない）
-    S-->>H: []Chunk（文書パス・見出し階層パス・ベクトル。local_path の文書は、本文が空で、実ファイルの場所とチャンクのハッシュを持つ）
+    S-->>H: チャンク（文書パス・見出し階層パス・ベクトル。local_path の文書は、本文が空で、実ファイルの場所とチャンクのハッシュを持つ）
     H->>H: 実ファイルから本文を復元する（SRC-02）。復元できない文書は、結果から外し、警告にする（SRC-04）
-    H->>SP: Run(chunks, query, literals, mode, top_n)
+    H->>SP: 検索を実行する（チャンク, query, literals, mode, top_n）
     par CPU（語彙一致・GREP）
         SP->>SP: BM25(query) → lex、特殊な語の検出と GREP → grep
     and API（Embedding）
-        SP->>E: Embed([query])
-        E-->>SP: queryVector（失敗時: all / rerank は lex・grep のみに縮退し warnings、emb / hybrid はエラー）
+        SP->>E: 質問の Embedding
+        E-->>SP: 質問のベクトル（失敗時: all / rerank は lex・grep のみに縮退し warnings、emb / hybrid はエラー）
     end
-    SP->>SP: cosine(queryVector, chunkVectors) → emb
+    SP->>SP: cosine(質問のベクトル, チャンクのベクトル) → emb
     SP->>SP: mode ごとに候補を選ぶ（all / rerank は §6.5 の合算）
     alt mode == rerank
         SP->>R: Rerank(query, 候補)
@@ -526,34 +446,30 @@ sequenceDiagram
     H-->>C: results{path, heading_path, text, score, origin_signals, score_breakdown, series_keys}, stage_stats, warnings
 ```
 
-**実装状況（2026-12-02）**: Rust 版で実装済みである。KEY ロックを取らない単一の読み取り（QRY-LCK-01）、Embedding 失敗時の縮退（QRY-DEG-01）、特殊な語の検出（SPC-01）。
-
-**本文の復元（SRC-02 / SRC-04）**: `rust/original.rs` の `hydrate` が行う。`local_path` を持つ record ごとに、実ファイルを 1 回読み（`local_path` の読み取りの規則は DOC-06 と同じ）、登録時と同じ正規化（BOM の除去・改行の統一）と、登録時の最大文字数（`records.chunk_size`。SRC-07。旧版の record は、現在の設定）の分割（`chunker::split`）でチャンクを作り直し、`chunk_index` で本文を取り出す。取り出した本文の SHA-256 が、保存済みの `chunk_hash` と違うときは、その文書のチャンクを結果から外す。実ファイルが読めないときも同じである。外した文書ごとに、`warnings` に `original unavailable, skipped: <path> (<local_path>): <理由>。再同期してください` を 1 件出す。BM25・GREP・Rerank・返却は、復元した本文を使う。分割の設定（`chunker.max_chunk_size`）を、登録後に変えても、復元は登録時の値を使うので、内容が変わらない文書は影響を受けない（SRC-07。旧版の record は、登録時の値を持たないので、現在の設定を使い、設定を変えるとハッシュが合わなくなり、同じ警告になる）。
+**本文の復元（SRC-02 / SRC-04）**: `local_path` を持つ record ごとに、実ファイルを 1 回読み（`local_path` の読み取りの規則は DOC-06 と同じ）、登録時と同じ正規化（BOM の除去・改行の統一）と、登録時の最大文字数（`records.chunk_size`。SRC-07。旧版の record は、現在の設定）の分割でチャンクを作り直し、`chunk_index` で本文を取り出す。取り出した本文の SHA-256 が、保存済みの `chunk_hash` と違うときは、その文書のチャンクを結果から外す。実ファイルが読めないときも同じである。外した文書ごとに、`warnings` に `original unavailable, skipped: <path> (<local_path>): <理由>。再同期してください` を 1 件出す。BM25・GREP・Rerank・返却は、復元した本文を使う。分割の設定（`chunker.max_chunk_size`）を、登録後に変えても、復元は登録時の値を使うので、内容が変わらない文書は影響を受けない（SRC-07。旧版の record は、登録時の値を持たないので、現在の設定を使い、設定を変えるとハッシュが合わなくなり、同じ警告になる）。
 
 ### 5.4 sync_documents シーケンス（FNC-006 SYN-01〜08） <!-- dl-ywn5rz -->
 
-`upsert_documents` は追加専用の操作であり、クライアント側で削除されたファイルをインデックスから除去できない。`sync_documents` はクライアントが送る当該 key・series の**完全なファイル一覧**（desired-state）を正とし、各要素は既存の DIF-01〜03（`upsertOne`、無改造）で処理、一覧に含まれない既存 path は series から即時に切り離す。大量ファイルでも応答を遅延させないため、ジョブ投入（job_id 即時返却）+ `get_sync_status` ポーリングの 2 ツール構成とする（特別な非同期基盤は使わず、通常の同期 MCP ツールの組み合わせで実現する）。
+`upsert_documents` は追加専用の操作であり、クライアント側で削除されたファイルをインデックスから除去できない。`sync_documents` はクライアントが送る当該 key・series の**完全なファイル一覧**（desired-state）を正とし、各要素は既存の DIF-01〜03（`upsert_documents` と同じ処理）で処理し、一覧に含まれない既存の file_id は series から即時に切り離す。大量ファイルでも応答を遅延させないため、ジョブ投入（job_id 即時返却）+ `get_sync_status` ポーリングの 2 ツール構成とする（特別な非同期基盤は使わず、通常の同期 MCP ツールの組み合わせで実現する）。
 
 ```mermaid
 sequenceDiagram
     participant C as MCP クライアント
-    participant H as SyncHandler
-    participant J as SyncJob 状態
+    participant H as sync ハンドラ
+    participant J as ジョブ状態
     participant S as Store
 
     C->>H: sync_documents(key, series, documents)
     H->>J: job_id 発行・running 登録
     H-->>C: job_id (即時応答)
-    Note over H,S: 以降は root context 由来の goroutine で継続 (GC-05)
-    H->>S: WithKeyLock(key, fn) 開始 (SYN-08。fn 内でネスト取得しない)
-    H->>S: ListPendingDeletions(key, series)
-    H->>S: 各 document を既存 DIF-01〜03 (upsertOne) で処理
-    H->>S: ListPaths で既存 path 一覧取得、documents に無い path を検出
-    H->>S: DetachSeriesFromPath (series から即時切り離し)
-    H->>S: orphaned=true の path のみ MarkDocumentForDeletion
-    H->>S: 成功した予約中 path に DeleteOrphanRecords → ClearPendingDeletion
-    H->>S: series 全体の削除予約があれば解除 (SYN-04)
-    Note over H,S: fn 完了、WithKeyLock 解放
+    Note over H,S: 以降は、リクエストから独立したバックグラウンド処理で継続 (GC-05)
+    H->>S: KEY ロックを取得 (SYN-08。処理の内側で二重に取らない)
+    H->>S: 各 document を既存 DIF-01〜03 で処理する（成功した file_id の削除予約を、同じトランザクションで解除する）
+    H->>S: 登録済みの file_id 一覧を取得し、documents に無い file_id を検出する
+    H->>S: 検出した file_id を series から即時に切り離す
+    H->>S: orphan になった file_id だけを削除予約に記録する
+    H->>S: series 全体の削除予約があれば解除する (SYN-04)
+    Note over H,S: KEY ロックを解放
     H->>J: done・deleted_paths_marked 更新
 
     loop ポーリング
@@ -562,31 +478,28 @@ sequenceDiagram
     end
 ```
 
-**前提条件**: `key`・`series` は既存 KEY に対する呼び出しで、`documents` は当該 key・series の完全な現在状態であること（クライアントの責務）。要素形式は `upsert_documents` と同一（content / url / local_path 排他、§5.2）。**空リストも正当な desired-state として受理する**（「この series に現存ファイルがない」の宣言。既存 path は全て切り離し + orphan 予約となり、誤送信でも同一内容の再 sync で Embedding 再計算なしに復元できる。即時物理削除する `delete_series` への誘導は自己修復性を失うため行わない）。削除予約中の path の復活は `sync_documents` で行うこと（§4.5 既知の制約）。
+**前提条件**: `key`・`series` は既存 KEY に対する呼び出しで、`documents` は当該 key・series の完全な現在状態であること（クライアントの責務）。要素形式は `upsert_documents` と同一（content / url / local_path 排他、§5.2）。**空リストも正当な desired-state として受理する**（「この series に現存ファイルがない」の宣言。既存 path は全て切り離し + orphan 予約となり、誤送信でも同一内容の再 sync で Embedding 再計算なしに復元できる。即時物理削除する `delete_series` への誘導は自己修復性を失うため行わない）。削除予約中の file_id の復活は `sync_documents` で行うこと（§4.5 既知の制約）。
 
-**正常フロー**: 上図の通り。変更の無いファイルは DIF-02 によりそのまま skip される。desired-state から欠落した path は series から即時に切り離され、**当該 series を指定した検索には sync 完了直後から現れない**（SYN-03）。orphan になった record（chunks / embeddings 含む）は次回起動のスイープ、または保持期間経過後の `internal/trash.Worker` 定期実行のいずれか（§8.5）まで物理的には残り、series 未指定の KEY 全体検索には現れ得る（§4.5 既知の制約）。予約解除は成功 path のみを対象に `DeleteOrphanRecords` → `ClearPendingDeletion` の 2 段階で行う（§4.5 [MANDATORY]）。同一 KEY を対象とする他の書き込み・削除操作（series を問わず。`trash_index` によるゴミ箱投入・自動最終処分による KEY 削除を含む）は、処理完了までブロックされる（§4.3 SYN-08）。
+**正常フロー**: 上図の通り。変更の無いファイルは DIF-02 によりそのまま skip される。desired-state から欠落した file_id は series から即時に切り離され、**当該 series を指定した検索には sync 完了直後から現れない**（SYN-03）。orphan になった record（chunks / embeddings 含む）は次回起動のスイープ、または保持期間経過後の定期実行のいずれか（§8.5）まで物理的には残り、series 未指定の KEY 全体検索には現れ得る（§4.5 既知の制約）。予約の解除は、成功した file_id だけを対象に、orphan の回収と予約の削除を、同じトランザクションで順に行う（§4.5 [MANDATORY]）。同一 KEY を対象とする他の書き込み・削除操作（series を問わず。`trash_index` によるゴミ箱投入・自動最終処分による KEY 削除を含む）は、処理完了までブロックされる（§4.3 SYN-08）。
 
-**エラーフロー**: 個別ドキュメントの Embedding 失敗は既存 `upsertOne` の挙動を継承して処理継続（失敗 path の予約は解除しない）。存在しない・保持期限切れの `job_id` で `get_sync_status` を呼んだ場合はエラーを返す（SYN-06）。サーバーシャットダウンでジョブが中断された場合は `status="failed"` になる（GC-05）。
+**エラーフロー**: 個別ドキュメントの Embedding 失敗は、`upsert_documents` の挙動を継承して処理を継続する（失敗した file_id の予約は解除しない）。存在しない・保持期限切れの `job_id` で `get_sync_status` を呼んだ場合はエラーを返す（SYN-06）。サーバーシャットダウンでジョブが中断された場合は `status="failed"` になる（GC-05）。
 
 **ジョブ状態管理（SYN-06/07）**:
 
-```go
-type SyncJobStatus struct {
-    Status              string // "running" | "done" | "failed"
-    Processed, Skipped, Failed int
-    DeletedPathsMarked  int
-    Errors              []string
-}
-```
+| 項目                               | 内容                                     |
+| ---------------------------------- | ---------------------------------------- |
+| `status`                           | `running` / `done` / `failed` のいずれか |
+| `processed` / `skipped` / `failed` | 文書の処理結果の件数                     |
+| `deleted_paths_marked`             | 削除予約に記録した file_id の件数        |
+| `errors`                           | エラーの一覧                             |
 
-`internal/trash.Worker` の `Stats` + `sync.Mutex` パターン（旧 `internal/expiry.Worker` から継承）を踏襲し、`Handlers` 構造体に `sync.Mutex` で保護された `map[string]*SyncJobStatus` を持たせる。**メモリ保持のみ、永続化しない**（SYN-07。サーバー再起動でジョブ状態が失われても、クライアントが再度 `sync_documents` を呼べば冪等に補われる）。完了済みジョブの保持上限は 100 件（`maxCompletedSyncJobs`）とし、超過分は古い順に破棄する。
+ジョブの状態は、サーバーのメモリ上に、job_id ごとに持つ。**メモリ保持のみ、永続化しない**（SYN-07。サーバーの再起動でジョブ状態が失われても、クライアントが再度 `sync_documents` を呼べば、冪等に補われる）。完了済みジョブの保持上限は 100 件とし、超過分は古い順に破棄する。
 
-**ジョブ用 context の寿命（GC-05）**: バックグラウンド処理に MCP リクエストの context をそのまま渡すと、job_id 返却でリクエストが完了した時点でキャンセルされ、ジョブが途中停止する。これを避けるため:
+**ジョブの寿命（GC-05）**: バックグラウンド処理を MCP リクエストの寿命に結びつけると、job_id を返してリクエストが完了した時点で中断され、ジョブが途中で止まる。これを避けるため:
 
-- サーバー起動時（`cmd/docdb`）に生成する、シャットダウンシグナルで cancel される長寿命の root context（`trash.Worker.Start` に渡すものと同じ）を `Handlers` に保持させる
-- バックグラウンドゴルーチンは root context から派生させた context で実行する。クライアントが切断してもジョブは継続する
-- root context の cancel（シャットダウン）時は処理を中断し、`Status` を `"failed"` に更新してから終了する
-- `WithKeyLock` のロック待機中に cancel された場合も、channel ベース実装（§4.3）により `fn` を実行せず即座に戻れるため、ロック取得前・取得後のいずれの段階でもシャットダウンに応答できる
+- ジョブは、リクエストから独立して実行する。クライアントが切断しても、ジョブは継続する
+- ジョブは、サーバーのシャットダウンでだけ中断される。中断されたジョブは、`status` を `"failed"` に更新して終了する
+- KEY ロックの待機中でも、シャットダウンに応答する（§4.3）
 
 ### 5.5 KEY のゴミ箱投入・復活シーケンス（FNC-007 TRS-01/05） <!-- dl-51enyp -->
 
@@ -594,12 +507,12 @@ type SyncJobStatus struct {
 sequenceDiagram
     actor User
     participant SKILL as manage-db-indexes
-    participant MCP as internal/mcp
-    participant DB as internal/store
+    participant MCP as MCP ハンドラ
+    participant DB as Store
 
     User->>SKILL: 管理 SKILL を実行
     SKILL->>MCP: list_indexes
-    MCP->>DB: ListKeys（chunk_count 含む、ゴミ箱 KEY 除外）
+    MCP->>DB: KEY 一覧を取得（chunk_count 含む、ゴミ箱 KEY 除外）
     DB-->>MCP: KeyInfo[]
     MCP-->>SKILL: KEY メタデータ一覧
     SKILL-->>User: 一覧を提示
@@ -613,87 +526,85 @@ sequenceDiagram
     end
 
     SKILL->>MCP: trash_index(key)
-    MCP->>DB: WithKeyLock(key, fn)
-    MCP->>DB: fn 内: IsTrashed(key) 再確認 → false
-    MCP->>DB: fn 内: TrashKey(key) — trashed_at = now()
-    DB-->>MCP: trashedAt
+    MCP->>DB: KEY ロックを取得
+    MCP->>DB: ロックの内側: ゴミ箱にない KEY だけ trashed_at = now() に更新（条件付き更新）
+    DB-->>MCP: 更新できたか
     MCP-->>SKILL: 成功（trashed_at）
     SKILL-->>User: ゴミ箱へ投入完了を報告
 ```
 
 **前提条件**: 対象 KEY が存在し、まだゴミ箱に入っていない（`trashed_at IS NULL`）こと。
-**正常フロー**: 上図の通り。`restore_index` は同様に `WithKeyLock` + `RestoreKey` で `trashed_at` を `NULL` に戻す。
+**正常フロー**: 上図の通り。`restore_index` は同様に、KEY ロックの内側で、ゴミ箱にある KEY だけ `trashed_at` を `NULL` に戻す（条件付き更新）。
 **エラーフロー**: 対象 KEY が既にゴミ箱に入っている場合は `trash_index` がエラーを返す（多重投入防止）。存在しない KEY を指定した場合、またはゴミ箱に入っていない KEY に `restore_index` を呼んだ場合もエラーを返す。
 
 ### 5.6 自動最終処分シーケンス（FNC-007 TRS-06/07） <!-- dl-jfkmca -->
 
 ```mermaid
 sequenceDiagram
-    participant Worker as internal/trash.Worker
-    participant DB as internal/store
+    participant Worker as 自動最終処分
+    participant DB as Store
 
     loop 定期実行（trash.interval_seconds ごと）
-        Worker->>DB: ListTrashedKeys()
-        DB-->>Worker: TrashedKeyInfo[]
+        Worker->>DB: ゴミ箱の KEY 一覧を取得
+        DB-->>Worker: key・trashed_at
         loop trashed_at が trash.retention_days 超過の KEY ごと
-            Worker->>DB: WithKeyLock(key, fn)
-            Worker->>DB: fn 内: IsTrashed(key) 再確認
-            alt 再確認で false（復活済み）
-                Worker->>Worker: skip（削除しない）
-            else 再確認で true
-                Worker->>DB: fn 内: DeleteKey(key)
-                Worker->>Worker: slog.Info("trash: KEY を最終処分", key, trashed_at, deleted_at)
+            Worker->>DB: KEY ロックを取得
+            Worker->>DB: ロックの内側: trashed_at が一覧のときと同じ KEY だけ物理削除
+            alt 復活済み・再投入済み（trashed_at が違う）
+                Worker->>Worker: 削除しない
+            else 一致
+                Worker->>Worker: ログに記録（KEY を最終処分: key, trashed_at, 実行日時）
             end
         end
 
-        Worker->>DB: ListPendingDeletionsOlderThan(cutoff)
-        DB-->>Worker: []PendingDeletionEntry
+        Worker->>DB: 削除予約の一覧を取得
+        DB-->>Worker: key・series・file_id・marked_at
         loop marked_at が保持期間超過の予約 1 件ごと
-            Worker->>DB: WithKeyLock(entry.Key, fn)
-            Worker->>DB: fn 内: SweepOnePendingDeletion(entry)
-            DB-->>Worker: OK
-            Worker->>Worker: slog.Info("trash: orphan record を最終処分", key, path, marked_at, deleted_at)
+            Worker->>DB: 対象 KEY のロックを取得
+            Worker->>DB: ロックの内側: 予約 1 件を回収する
+            DB-->>Worker: 回収したか
+            Worker->>Worker: ログに記録（orphan record を最終処分: key, file_id, 実行日時）
         end
     end
 ```
 
-**前提条件**: なし（バックグラウンド定期実行）。
-**正常フロー**: 上図の通り。`ListTrashedKeys` / `ListPendingDeletionsOlderThan` は読み取り専用で `WithKeyLock` を取得しない。保持期間超過の判定は `trashed_at` / `marked_at` と設定値 `trash.retention_days`（§9.2）から Worker が算出する（Store 層は事実のみを返す。§4.6）。
-**エラーフロー**: 個別 KEY・record の削除失敗はログに記録し処理を継続する（silent failure 禁止。旧 `internal/expiry` の個別エラー継続パターンを踏襲）。`WithKeyLock` 内での `IsTrashed` 再確認は、ロック待機中に `restore_index` が先行して復活させた KEY を誤って削除しないための TOCTOU 対策（§4.6）。
+**前提条件**: なし（バックグラウンドの定期実行）。
+**正常フロー**: 上図の通り。ゴミ箱の KEY 一覧と削除予約の一覧は、読み取り専用で、ロックを取らない。保持期間超過の判定は、`trashed_at` / `marked_at` と、設定値 `trash.retention_days`（§9.2）から、呼び出し側（自動最終処分）が算出する（Store 層は事実のみを返す。§4.6）。
+**エラーフロー**: 個別の KEY・record の削除に失敗したときは、ログに記録して処理を継続する（silent failure 禁止）。ロックの内側で、投入時刻が一致する場合だけ削除するのは、ロック待機中に `restore_index` が先に復活させた KEY（や、再投入された KEY）を、誤って削除しないための TOCTOU 対策である（§4.6）。
 
-**監査記録の永続化方針**: 自動最終処分の記録は `slog.Info` によるログ出力のみとし、DB への監査テーブルは設けない。単一ユーザー運用のログファイルで事後追跡が成立する規模であり、監査テーブル追加の運用・実装コストに見合わないと判断した。ログローテーション・削除によって記録が失われるリスクは残るが許容する。
+**監査記録の永続化方針**: 自動最終処分の記録は、ログ出力のみとし、DB への監査テーブルは設けない。単一ユーザー運用のログファイルで事後追跡が成立する規模であり、監査テーブル追加の運用・実装コストに見合わないと判断した。ログローテーション・削除によって記録が失われるリスクは残るが許容する。
 
 ### 5.7 ゴミ箱 KEY への操作拒否シーケンス（FNC-007 TRS-02/03） <!-- dl-pts64k -->
 
 ```mermaid
 sequenceDiagram
     actor Caller as 書き込み系ツールの呼び出し元
-    participant MCP as internal/mcp
-    participant DB as internal/store
+    participant MCP as MCP ハンドラ
+    participant DB as Store
 
     Caller->>MCP: upsert_documents / delete_documents / delete_series /\nschedule_delete_series / sync_documents
-    MCP->>DB: IsTrashed(key)（事前チェック）
-    alt 事前チェックで true
+    MCP->>DB: KEY の状態を確認（事前チェック）
+    alt 事前チェックでゴミ箱
         MCP-->>Caller: エラー（ゴミ箱に入っています。restore_index で復活してください）
-    else 事前チェックで false
-        MCP->>DB: WithKeyLock(key, fn)
-        MCP->>DB: fn 内: IsTrashed(key) 再確認（TOCTOU 対策）
-        alt 再確認で true
+    else 事前チェックでゴミ箱でない
+        MCP->>DB: KEY ロックを取得
+        MCP->>DB: ロックの内側: KEY の状態を再確認（TOCTOU 対策）
+        alt 再確認でゴミ箱
             MCP-->>Caller: エラー（同上）
-        else 再確認で false
-            MCP->>DB: fn 内: 各ツールの既存処理を実行
+        else 再確認でゴミ箱でない
+            MCP->>DB: ロックの内側: 各ツールの処理を実行（Store の書き込みも、トランザクション内でゴミ箱状態を確認する）
             MCP-->>Caller: 成功
         end
     end
 ```
 
 **前提条件**: なし。
-**正常フロー**: `IsTrashed` が事前チェック・`WithKeyLock` 内再確認の両方で false の場合、各ツールの既存処理をそのまま実行する。
-**エラーフロー**: 上図の通り。書き込み系 5 ツールはいずれも処理を一切実行せず `trashed_at` も変更しない（黙って復活させない。復活は `restore_index` のユーザー明示操作のみで行う）。
+**正常フロー**: ゴミ箱状態が、事前チェックと、ロックの内側での再確認の両方で「ゴミ箱でない」場合、各ツールの処理をそのまま実行する。
+**エラーフロー**: 上図の通り。書き込み系 5 ツールはいずれも、処理を一切実行せず、`trashed_at` も変更しない（黙って復活させない。復活は、`restore_index` のユーザーの明示操作のみで行う）。
 
-**設計判断**: 書き込み系の対象は種類を問わずすべて（`upsert_documents` / `delete_documents` / `delete_series` / `schedule_delete_series` / `sync_documents`）。`delete_series`・`schedule_delete_series` も series_keys が空になった record を即時物理削除し得るため、他 3 ツールと同じ理由で拒否対象に含める。既存の `UpsertRecord` の `ON CONFLICT(key) DO UPDATE SET` は `trashed_at` を更新対象に含めないため、対策なしにゴミ箱 KEY へ upsert すると、データは書き込まれるのに `trashed_at` が残ったまま＝`query` から検索できない状態になり得る。書き込み自体を拒否することで、この不整合を構造的に防ぐ。
+**設計判断**: 書き込み系の対象は種類を問わずすべて（`upsert_documents` / `delete_documents` / `delete_series` / `schedule_delete_series` / `sync_documents`）。`delete_series`・`schedule_delete_series` も series_keys が空になった record を即時物理削除し得るため、他 3 ツールと同じ理由で拒否対象に含める。既存の登録処理は、KEY の行を更新するときに `trashed_at` を変えないため、対策なしにゴミ箱 KEY へ upsert すると、データは書き込まれるのに `trashed_at` が残ったまま＝`query` から検索できない状態になり得る。書き込み自体を拒否することで、この不整合を構造的に防ぐ。
 
-**`query` は `WithKeyLock` を取らない（QRY-LCK-01、設計判断）**: `query` は、空結果ではなく明示エラーを返す（空結果では「データが無い」のか「ゴミ箱に入っている」のかをユーザーが区別できないため）。`query` は読み取り専用パスであり、KEY 単位ロックは書き込み系操作の排他にだけ用いる（§4.2 / §4.3）。KEY ロックで直列化すると、長い `sync_documents`（Embedding API の待機を含む）の間、同じ KEY への `query` が待たされ、NFR-01（同時クエリ）を損なう。ゴミ箱状態の判定と検索対象チャンクの取得は、**単一の読み取り**（検索対象取得の SQL が `keys.trashed_at IS NULL` を条件に含める、または同一の読み取りトランザクション内で判定する）で行う。これにより、判定とチャンク取得の間に `trash_index` が割り込む競合ウィンドウは生じず、読み取りロックも要らない（旧設計は、この競合を一時的な表示ラグとして許容していた。今回、ウィンドウを塞ぐ方式に確定した）。**実装状況（2026-12-02）**: Rust 版の `query` は KEY ロックを取らず、判定とチャンクの取得を、同一の読み取りトランザクション（`store::query_chunks`）で行う。
+**`query` は KEY 単位ロックを取らない（QRY-LCK-01、設計判断）**: `query` は、空の結果ではなく、明示的なエラーを返す（空の結果では、「データが無い」のか「ゴミ箱に入っている」のかを、ユーザーが区別できないため）。`query` は読み取り専用の経路であり、KEY 単位ロックは、書き込み系の操作の排他にだけ用いる（§4.2 / §4.3）。KEY ロックで直列化すると、長い `sync_documents`（Embedding API の待機を含む）の間、同じ KEY への `query` が待たされ、NFR-01（同時クエリ）を損なう。ゴミ箱状態の判定と、検索対象チャンクの取得は、**単一の読み取り**（同じスナップショット）で行う。これにより、判定とチャンクの取得の間に `trash_index` が割り込む競合のウィンドウは生じず、読み取りロックも要らない。
 
 ## 6. 検索パイプライン詳細 <!-- dl-xwnsne -->
 
@@ -931,11 +842,11 @@ OpenAI は `server.db_path`、ローカルは `local.db_path`（省略時は拡�
   - `::1`、`fc00::/7`（IPv6 ループバック / ユニークローカル）
 - ホワイトリストが必要な場合は設定ファイルの `fetcher.allow_private: true` で無効化できる（デプロイ管理者が責任を持つ）。
 
-## 8. ゴミ箱管理と自動最終処分（自動最終処分ワーカー） <!-- dl-79mz1c -->
+## 8. ゴミ箱管理と自動最終処分 <!-- dl-79mz1c -->
 
-自動最終処分ワーカー（Go 参照実装の `internal/trash.Worker`。Rust 版は `rust/main.rs` の定期処理と `rust/server.rs` の最終処分）は、バックグラウンドで起動し、定期的（`trash.interval_seconds`。デフォルト 3600 秒）に実行する。旧 `internal/expiry.Worker`（TTL/LRU による自動判定廃棄）を FNC-007（ADR-003）で廃止し、削除は必ずユーザー主導のゴミ箱投入（`trash_index`）を経由するモデルへ置き換えた。KEY のゴミ箱状態は `trashed_at`（§4.1）で表現し、削除の実行（`DeleteKey`）は KEY 単位排他の対象であり、対象 KEY ごとに `WithKeyLock` で囲んで呼び出す（FNC-006 SYN-08、§4.3。`sync_documents` 処理中の KEY を自動最終処分が同時に消す競合を防ぐ）。
+自動最終処分は、バックグラウンドの定期処理として起動し、定期的（`trash.interval_seconds`。デフォルト 3600 秒）に実行する。TTL/LRU による自動判定廃棄（旧 EXP-01/02）を FNC-007（ADR-003）で廃止し、削除は必ず、ユーザー主導のゴミ箱投入（`trash_index`）を経由するモデルへ置き換えた。KEY のゴミ箱状態は `trashed_at`（§4.1）で表現し、KEY の削除は KEY 単位排他の対象であり、対象 KEY ごとに、ロックで囲んで実行する（FNC-006 SYN-08、§4.3。`sync_documents` の処理中の KEY を、自動最終処分が同時に消す競合を防ぐ）。
 
-**シャットダウン時の扱い**: Rust 版は、ワーカーを中断（abort）して終了を待ってから終了する（`rust/main.rs`）。Go 参照実装は、`Done()` で終了を待ってから `Store.Close()` を呼んでいた。最終処分と削除予約の回収は冪等であり、中断された分は、次回の起動時スイープ・定期実行が再試行する。中断が SQLite のトランザクションに与える影響（途中の書き込みが破損しないこと）は**未検証**であり、テストで確認する。
+**シャットダウン時の扱い**: 定期処理のタスクを中断（abort）して、終了を待ってから終了する。最終処分と削除予約の回収は冪等であり、中断された分は、次回の起動時スイープ・定期実行が再試行する。中断が SQLite のトランザクションに与える影響（途中の書き込みが破損しないこと）は**未検証**であり、テストで確認する。
 
 **設計判断（旧 TTL/LRU からの転換理由）**: `last_accessed_at`（TTL）や `total_chunks`（LRU）という推測的な指標に基づく自動判定廃棄は、実運用で投入直後の唯一の KEY を無警告のまま削除する事故を起こした。doc-db は「削除すべきかどうか」の判定を一切行わない設計へ転換し、KEY ごとの正確なメタデータ（chunk 数・doc 数・最終アクセス日時等）をユーザーの近辺まで届けることに徹し、削除の要否判断と実行はその情報を見た人間・AI エージェントに委ねる（詳細は ADR-003 参照）。
 
@@ -948,20 +859,16 @@ OpenAI は `server.db_path`、ローカルは `local.db_path`（省略時は拡�
 
 ### 8.2 自動最終処分（FNC-007 TRS-06/07） <!-- dl-7vk85v -->
 
-```
-SELECT key, trashed_at FROM keys WHERE trashed_at IS NOT NULL ORDER BY trashed_at
-```
+ゴミ箱の KEY を `trashed_at` の昇順で取得し、そのうち、`trashed_at` から `trash.retention_days`（デフォルト 3 日）以上経過したもの（`trashed_at` ≦ 現在時刻 − 保持期間）を、KEY ごとに、ロックの内側で、取得時と同じ `trashed_at` のものだけ物理削除する（§4.6 TOCTOU 対策）。対象 KEY のすべての records・chunks・embeddings・series_keys と削除予約を削除したあと、`keys` の行も削除する。シーケンスは §5.6 参照。
 
-上記で取得した KEY のうち、`trashed_at` から `trash.retention_days`（デフォルト 3 日）以上経過したもの（`trashed_at` ≦ 現在時刻 − 保持期間）を、KEY ごとに `WithKeyLock` + `IsTrashed` 再確認（§4.6 TOCTOU 対策）+ `DeleteKey` で物理削除する。対象 KEY のすべての records・chunks・embeddings・series_keys を削除後、`keys` レコードも削除する。シーケンスは §5.6 参照。
-
-**監査記録**: 自動最終処分の記録は、運用ログ（INFO レベル。Go 参照実装は `slog.Info`）のみとし、DB への監査テーブルは設けない（§5.6 設計判断）。**実装状況（2026-12-02）**: Rust 版は、自動最終処分と削除予約の回収を、対象 KEY・実行日時（`executed_at`）つきの INFO ログに残す。初期化・登録・同期の完了も INFO ログに出す（TRS-07、NFR-06。テスト `final_disposal_of_a_trashed_key_is_recorded_with_key_and_time` ほか。記録の内容は `Server::sweep` の戻り値（`SweepReport`）で確かめ、ログへの書き出しは、子プロセスのテストで確かめる）
+**監査記録**: 自動最終処分の記録は、運用ログ（INFO レベル）のみとし、DB への監査テーブルは設けない（§5.6 設計判断）。自動最終処分と削除予約の回収は、対象 KEY・実行日時（`executed_at`）つきの INFO ログに残す。初期化・登録・同期の完了も INFO ログに出す（TRS-07、NFR-06）。
 
 ### 8.3 series 廃棄ポリシー（解決済み — 削除予約 + 起動時スイープ） <!-- dl-03yfxf -->
 
 feature ブランチ運用ではブランチ削除後も series が残存し続ける問題があり、当初は廃棄ポリシー未確定（旧 TBD、APP-001 TBD-009）だった。FNC-006 で以下の方式により解決した:
 
 - **`schedule_delete_series`（GC-01）**: クライアントが branch 削除等の事実を検知した時点で series 全体の削除予約を記録する（§4.5）。**即時削除はしない**
-- **起動時スイープ + 定期実行（GC-02、§8.5）**: 予約された series を、サーバー起動時と `internal/trash.Worker` の定期実行の双方で物理削除する
+- **起動時スイープ + 定期実行（GC-02、§8.5）**: 予約された series を、サーバーの起動時と、定期実行の双方で物理削除する
 - **自己修復（SYN-04）**: 予約後に同一 key・series へ `sync_documents` が呼ばれた場合は予約を解除する。予約は処理まで完全に無害であり、誤操作しても取り消せる
 
 **TTL/LRU の単位を series に拡張する案は不採用**（FNC-007 により TTL/LRU 自体も廃止済み）。`last_accessed_at` という推測的指標に基づく自動廃棄を series へ広げるより、クライアントが確実に把握している事実（「この series はもう使われない」）だけを根拠にする方が、必要なデータが推測で消える事故を構造的に避けられるためである。ファイル単位の削除追従は `sync_documents` の desired-state 同期（§5.4）が担う。
@@ -972,21 +879,21 @@ feature ブランチ運用ではブランチ削除後も series が残存し続�
 
 ### 8.5 削除予約の最終処分（GC-02〜04） <!-- dl-qp1w9s -->
 
-`pending_deletions`（§4.5）に記録された削除予約は、以下の 2 メソッドに分割された API で処理する（旧 `SweepPendingDeletions` は KEY をまたいで無条件一括処理する 1 メソッドであり、§4.3 の「呼び出し元が対象 KEY への Store 呼び出し一式を 1 回の `WithKeyLock` で囲む」規約と両立しなかったため分割した）:
+`pending_deletions`（§4.5）に記録された削除予約は、次の 2 つの操作で処理する（KEY をまたいで無条件に一括処理する 1 つの操作にしないのは、§4.3 の「呼び出し側が、対象 KEY への Store 操作一式を、1 回の KEY ロックで囲む」規約と両立しないためである）:
 
-- `ListPendingDeletionsOlderThan(ctx, cutoff)`: `marked_at <= cutoff`（保持期間以上経過）の予約一覧を返す読み取り専用メソッド（ロック不要）
-- `SweepOnePendingDeletion(ctx, entry)`: 1 件（1 KEY 分）の予約を物理削除し、予約を解除する。呼び出し元がエントリごとに `WithKeyLock(entry.Key, ...)` で囲んで呼ぶ
+- **予約の一覧**: すべての予約を返す読み取り専用の操作（ロック不要）。保持期間の判定（`marked_at <= cutoff`）は、呼び出し側が行う
+- **予約 1 件の回収**: 1 件の予約を物理削除し、予約を解除する（§4.5）。呼び出し側が、予約 1 件ごとに、対象 KEY のロックで囲んで呼ぶ
 
-**起動時スイープ**: 起動シーケンスは、ストアを開いた直後・**MCP の待受を始める前**に、削除予約を同期的にスイープする（GC-03。起動直後のリクエストが、削除予約処理の途中の状態を見ないようにする）。Rust 版（`rust/main.rs` の `server.sweep(false)`）は、起動時に DB の統計（keyCount / totalChunkCount）を表示しない。統計を表示する場合は、スイープの後に算出する。Go 参照実装（`cmd/docdb`）は、スイープの後に統計を表示する。
-**定期実行**: `internal/trash.Worker` が §8.2 の KEY 自動最終処分と同じ実行サイクルで、上記 2 メソッドを使って定期的にスイープする（§5.6）。
+**起動時スイープ**: 起動シーケンスは、ストアを開いた直後・**MCP の待受を始める前**に、削除予約を同期的にスイープする（GC-03。起動直後のリクエストが、削除予約処理の途中の状態を見ないようにする）。起動時に、DB の統計（keyCount / totalChunkCount）は表示しない。統計を表示する場合は、スイープの後に算出する。
+**定期実行**: §8.2 の KEY の自動最終処分と同じ実行サイクルで、同じ 2 つの操作を使って、定期的にスイープする（§5.6）。
 
-- `path=''` の行（series 全体予約）: `SweepOnePendingDeletion` 内部で `DeleteSeriesAll` を呼ぶ（他 series が参照する record は保持する既存の安全な不変条件込み）
-- path 単位の行: `SweepOnePendingDeletion` 内部で `DeleteOrphanRecords` を呼ぶ（orphan-only。stale な予約行が残っていても live record を壊さない。§4.5）
-- 成功した行は `pending_deletions` から削除する。個別失敗は警告ログ + エラー集約で記録し**処理を継続**する（GC-04、silent failure 禁止方針）。失敗行・消し忘れ行は次回のスイープで再試行されるだけで安全（両処理とも冪等）
+- series 全体の予約（`file_id=''`）: series の削除として回収する（他の series が参照する record は保持する、既存の安全な不変条件を含む）
+- file_id 単位の予約: orphan の物理削除として回収する（orphan だけが対象。stale な予約行が残っていても、生きている record を壊さない。§4.5）
+- 回収に成功した予約は、`pending_deletions` から削除する。個別の失敗は、警告ログとエラーの集約で記録し、**処理を継続**する（GC-04、silent failure 禁止の方針）。失敗した行・消し忘れた行は、次回のスイープで再試行されるだけで安全（どちらの処理も冪等）
 
-起動時スイープは MCP リクエストを受け付ける前の時間帯にのみ実行されるため、エントリごとの `WithKeyLock` は理論上不要だが、`internal/trash.Worker` の定期実行と処理を共通化するため両者とも一貫して `WithKeyLock` で囲む。
+起動時スイープは、MCP リクエストを受け付ける前の時間帯にだけ実行されるため、予約ごとのロックは理論上不要だが、定期実行と処理を共通化するため、両者とも一貫して、ロックで囲む。
 
-**ゴミ箱状態の KEY への削除予約はスキップする [MANDATORY]（レビュー反映）**: `pending_deletions.marked_at` は当該 KEY の `trashed_at`（§8.1）と完全に独立して進行する。対策なしでは、`schedule_delete_series` で series 全体予約を作った**後に**当該 KEY を `trash_index` した場合、KEY 自体はまだ猶予期間内（`restore_index` で復活可能）であっても、予約作成済みの `marked_at` が保持期間を超過していれば `SweepOnePendingDeletion` が series を物理削除してしまい、その後 `restore_index` で KEY を復活させても series データは戻らない（ADR-003 の「猶予期間中いつでも復活できる」という保証に反する）。これを防ぐため、`WithKeyLock(entry.Key, ...)` の `fn` 内で `IsTrashed(entry.Key)` を確認し、true の場合は `SweepOnePendingDeletion` を呼ばずスキップする（今回のスイープでは処理せず、次回以降 KEY が Active に戻った時点、または KEY 自体が最終処分（`DeleteKey`）された時点のいずれかで解消させる。`DeleteKey` は当該 KEY の全 `pending_deletions` 行を同一トランザクションで除去するため、スキップした予約行が孤立して残り続けることはない。§4.5 [MANDATORY] 参照）。起動時スイープ・`internal/trash.Worker` の定期実行の両方に同一の対策を適用する。
+**ゴミ箱状態の KEY への削除予約は、スキップする [MANDATORY]（レビュー反映）**: `pending_deletions.marked_at` は、当該 KEY の `trashed_at`（§8.1）と完全に独立して進行する。対策がなければ、`schedule_delete_series` で series 全体の予約を作った**後に**、当該 KEY を `trash_index` した場合、KEY 自体はまだ猶予期間内（`restore_index` で復活できる）であっても、予約を作った時点の `marked_at` が保持期間を超過していれば、スイープが series を物理削除してしまい、その後 `restore_index` で KEY を復活させても、series のデータは戻らない（ADR-003 の「猶予期間中いつでも復活できる」という保証に反する）。これを防ぐため、予約 1 件の回収は、KEY がゴミ箱にあるときは、回収せずにスキップする（判定は、回収と同じトランザクションの中で行う）。今回のスイープでは処理せず、次回以降、KEY が Active に戻った時点、または KEY 自体が最終処分された時点のいずれかで解消する。KEY の物理削除は、当該 KEY の全予約の行を、同一のトランザクションで除去するため、スキップした予約の行が孤立して残り続けることはない（§4.5 [MANDATORY] 参照）。起動時スイープと定期実行の両方に、同一の対策を適用する。
 
 ## 9. 設定 <!-- dl-nfswe9 -->
 
@@ -1001,7 +908,7 @@ feature ブランチ運用ではブランチ削除後も series が残存し続�
 
 **設定ファイルパス（CFG-01）**: `~/.doc-db/doc-db.yaml`（固定）。Rust 版では、起動または `provider set` の際、未配置ならバイナリに埋め込んだ `doc-db.yaml.example` から設定を作成する。同じディレクトリの一時ファイルへ書き終えてから、既存パスを置き換えずに公開する。既存の設定が不正・読み取り不能なら、既定値で置き換えずに終了する。`--show-config` と `provider get` は未配置なら既定値を表示し、ファイルは作らない。ホームを解決できない場合は終了する。CLI フラグ・環境変数によるパス変更は提供しない。
 
-**ロード方式（CFG-02）**: 起動時に 1 回だけ読み込み、`internal/config` パッケージが `Config` 構造体を返す。サーバー稼働中の設定再読み込みは行わない（変更時は再起動）。
+**ロード方式（CFG-02）**: 起動時に 1 回だけ読み込み、設定モジュールが設定値を返す。サーバー稼働中の設定再読み込みは行わない（変更時は再起動）。
 
 **検証（CFG-03）**: パース後にバリデーションを行う。未知のキー、型不一致、必須項目欠落、値域外（ポート範囲・正の整数等）は fail-fast で起動を中止する。
 
@@ -1080,38 +987,32 @@ log:
 
 | レイヤー                       | 方針                                                                                                                                                                                                                                        |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 起動時                         | `OPENAI_API_DOCDB_KEY` と `OPENAI_API_KEY` の両方が未設定の場合、サーバーを即座に終了する（PRE-01 fail-fast）。実際の API 疎通確認はしない（遅延検出コストが不要）。起動後に無効キーだと判明した場合は Embedder レイヤーでエラーを返す      |
-| Fetcher                        | タイムアウト・HTTP エラーをキャッチし、該当 document をスキップして error 情報を返す                                                                                                                                                        |
-| Embedder                       | API エラーをキャッチし、失敗したチャンクの位置は全件保持して caller に返す（`document_errors`）。エラーの文言は、複数バッチが失敗した場合、最後のバッチの分だけが残る（Rust 版の現状。全件保持は未対応）。指数バックオフで最大 3 回リトライ |
-| Reranker                       | エラー時は merge 順結果にフォールバック（RR-02）。フォールバック発生は `QueryResult.warnings` に記録し caller が観測可能にする（silent failure 禁止方針）                                                                                   |
+| 起動時                         | `OPENAI_API_DOCDB_KEY` と `OPENAI_API_KEY` の両方が未設定の場合、サーバーを即座に終了する（PRE-01 fail-fast）。実際の API 疎通確認はしない（遅延検出コストが不要）。起動後に無効キーだと判明した場合は、Embedding の層でエラーを返す        |
+| URL 取得                       | タイムアウト・HTTP エラーをキャッチし、該当 document をスキップして error 情報を返す                                                                                                                                                        |
+| Embedding                      | API エラーをキャッチし、失敗したチャンクの位置は全件保持して caller に返す（`document_errors`）。エラーの文言は、複数バッチが失敗した場合、最後のバッチの分だけが残る（Rust 版の現状。全件保持は未対応）。指数バックオフで最大 3 回リトライ |
+| Rerank                         | エラー時は merge 順結果にフォールバック（RR-02）。フォールバック発生は `QueryResult.warnings` に記録し caller が観測可能にする（silent failure 禁止方針）                                                                                   |
 | 検索（Embedding 失敗）         | `mode=all` / `rerank` は、lex と grep に縮退し、`warnings` に記録する（QRY-DEG-01、§6.5）。`mode=emb` / `hybrid` は、`EMBEDDING_FAILED` のエラーを返す                                                                                      |
-| Store                          | DB エラーは内部バグとして伝播させる（panic または error return で MCP エラーレスポンス）。tx.Rollback 失敗は `errors.Join` で caller に伝達                                                                                                 |
-| TrashWorker                    | 個別 KEY・record 削除失敗はログに記録し、サーバー停止はしない（Go 参照実装は加えて `Worker.Stats().LastKeyErrors` に記録していた。Rust 版はログのみ）                                                                                       |
+| Store                          | DB エラーは内部バグとして伝播させ、MCP のエラーレスポンスにする（`INTERNAL_ERROR`。§10.2）                                                                                                                                                  |
+| 自動最終処分                   | 個別 KEY・record 削除失敗はログに記録し、サーバー停止はしない                                                                                                                                                                               |
 | MCP 書き込み系ハンドラ / query | ゴミ箱状態の KEY への操作はエラーとして拒否する（黙って復活・スキップしない。FNC-007 TRS-02/03、§4.6）                                                                                                                                      |
 
 **silent failure 禁止方針**: 全エラー経路で「ログのみ」で終わらせず caller / observable state
-に必ず伝達する。詳細は memory `feedback_no_silent_failure.md` 参照。
+に必ず伝達する。詳細は CLAUDE.md の「避けるべきこと」（silent failure）を参照する。
 
 ### 10.1 エラー種別の機械判別（APP-001 ERR-01） <!-- dl-atjy4p -->
 
-`internal/mcp/errcode.go` に識別子と組み立て関数を集約する。
+識別子と、エラーの組み立ては、1 か所に集約する。
 
 識別子は、本節の 2 種と §10.2 の 2 種（`EMBEDDING_FAILED`・`INTERNAL_ERROR`）の計 4 種が公開契約である（ERR-01）。
 
 **識別子（公開契約。値を変更しない）**:
 
-| 識別子          | 意味                            | クライアントが取るべき行動                        | 生成箇所                                |
-| --------------- | ------------------------------- | ------------------------------------------------- | --------------------------------------- |
-| `KEY_NOT_FOUND` | 指定 KEY が存在しない           | 索引の作成（`sync_documents` 等）へ進んでよい     | `query` の KeyExists 判定（§5.3）       |
-| `KEY_TRASHED`   | KEY がゴミ箱状態（TRS-02 / 03） | 索引を作成してはならず `restore_index` を案内する | `rejectIfTrashed`（§4.6。1 箇所に集約） |
+| 識別子          | 意味                            | クライアントが取るべき行動                        | 生成箇所                               |
+| --------------- | ------------------------------- | ------------------------------------------------- | -------------------------------------- |
+| `KEY_NOT_FOUND` | 指定 KEY が存在しない           | 索引の作成（`sync_documents` 等）へ進んでよい     | `query` の KEY の存在判定（§5.3）      |
+| `KEY_TRASHED`   | KEY がゴミ箱状態（TRS-02 / 03） | 索引を作成してはならず `restore_index` を案内する | ゴミ箱状態の判定（§4.6。1 か所に集約） |
 
-**載せ方 — `*jsonrpc.Error` を返す**: go-sdk の `ToolHandlerFor` ラッパー（`mcp/server.go`）は
-handler が返した error を次の 2 通りに分岐させる。
-
-- `*jsonrpc.Error` → **そのまま JSON-RPC error として返す**（`code` / `message` / `data` が保持される）
-- それ以外の error → `CallToolResult{IsError: true}` に包み、**`content[].text` の文言だけが残る**（handler が返した `res` は破棄される）
-
-したがって後者では構造化情報を載せる余地がなく、クライアントは文言一致に退行する。ERR-01 の 2 種は前者で返す。
+**載せ方 — JSON-RPC エラーとして返す**: 識別子は、ツールの結果の文言（エラーの結果）に包まず、JSON-RPC のエラー（`code` / `message` / `data`）として返す。結果の文言に包むと、構造化情報を載せる余地がなく、クライアントが文言の一致に退行するためである。ERR-01 の 2 種は、JSON-RPC エラーで返す。
 
 **識別子は Message 先頭と Data の両方に載せる**（経路によって `data` がクライアントへ届くとは限らないため）:
 
@@ -1119,11 +1020,9 @@ handler が返した error を次の 2 通りに分岐させる。
 - `Message` 先頭: `<識別子>: <日本語の説明>`。MCP クライアント経由で `data` が AI agent へ提示されない場合のフォールバック
 - `Code`（数値）: JSON-RPC 2.0 の予約域（-32768〜-32000）を避けたアプリケーション固有値。判別の正本は `Data.code` の文字列であり、数値は補助
 
-**回帰テスト**: `internal/mcp/errcode_test.go` が「`*jsonrpc.Error` であること・`Message` 先頭の識別子・`Data.code` / `Data.key`」を handler 経路込みで検証する。`fmt.Errorf` へ戻す変更はこのテストが落ちる。
-
 ### 10.2 Embedding 失敗の識別子と欠けた Embedding の補充（Rust 版） <!-- dl-ddb2x1 -->
 
-doc-link など、推論の失敗を機械で判別する client のための契約。**Rust 版（`rust/`）のみ**が対象で、比較用の Go 版には入れない（owner 承認済み）。**Rust 版と Go 版のふるまいの差**: Go 版は識別子が `KEY_NOT_FOUND` / `KEY_TRASHED` のみで、`document_errors` を返さず、Embedding が欠けた record も同一ハッシュなら skip する（DIF-02 の従来のふるまい）。既存の tool 名・入力・出力の項目は変えず、追加のみである。
+doc-link など、推論の失敗を機械で判別する client のための契約。既存の tool 名・入力・出力の項目は変えず、追加のみである。比較用の Go 参照実装には入れない（owner 承認済み）。参照実装は、識別子が `KEY_NOT_FOUND` / `KEY_TRASHED` のみで、`document_errors` を返さず、Embedding が欠けた record も、同一ハッシュなら skip する（DIF-02 の従来のふるまい）。
 
 **識別子（追加）**:
 
@@ -1141,23 +1040,20 @@ doc-link など、推論の失敗を機械で判別する client のための契
 **エラー文・警告に認証情報を含めない契約（doc-link など、エラー文をそのまま利用者へ見せる client のため）**: 次の出力に、API キー・`Authorization` ヘッダの値・URL に埋め込まれた資格情報を含めない。
 
 - `error.message`、`error.data`、同期ジョブの `errors`・`document_errors`、`query` の `warnings`
-- 守る方法: HTTP クライアントの失敗は URL を落として（`reqwest::Error::without_url`）文にする。推論 API が成功以外の状態を返したときの文言は、固定の「推論 API が HTTP n を返しました」とする（DES-004 §6.8）。応答本文の生の文字列は、これらの出力には載せない
+- 守る方法: HTTP クライアントの失敗は、URL を落として文にする。推論 API が成功以外の状態を返したときの文言は、固定の「推論 API が HTTP n を返しました」とする（DES-004 §6.8）。応答本文の生の文字列は、これらの出力には載せない
 - **例外（`query` の `warnings` のうち、Rerank の失敗の行）**: `rerank failed, kept merged order: <失敗の連鎖>（<要点>）` の `<要点>` に、応答本文の JSON の `error.type`・`error.code`・`error.message` を取り出した文字列を添える。次を満たす。API キーそのものと、`sk-` で始まるキーらしい文字列は `***` に伏せる。300 文字以内にする。JSON から取り出せないとき（HTML・空・形の違う JSON）は、要点を添えない。同じ要点は、伏せたうえで doc-db のログ（WARN）にも残る。目的は、状態コードだけでは区別できない原因（権限不足・キーの無効など）を、呼び出し側が利用者へ届けられるようにすることである
-- 確認: `tests::all_returns_merged_pool_and_greps_only_literals`（Rerank の失敗の警告の全文と、キーが出ないこと）、`network::tests::raw_body_text_is_never_offered_as_a_warning_cause`（生の本文を要点にしないこと）
 
 **Embedding が欠けた record の補充（DIF-02 の精緻化）**: 同一 KEY・path・内容ハッシュの record があっても、Embedding が保存されていないチャンクを持つ record は skip しない。
 
 1. record を series へ紐づける（従来の DIF-02 と同じ）
 2. 全チャンクに Embedding があれば skip（`skipped` に数える。Embedding を呼ばない）
-3. 欠けたチャンクがあれば、本文を再度チャンクに分け、保存済みのチャンクと分割が一致するとき（チャンク数・欠けたチャンクの見出しと本文が一致）、欠けたチャンクの `embed_text` だけを Embedding して保存する（`processed` に数える）
+3. 欠けたチャンクがあれば、本文を再度チャンクに分け、保存済みのチャンクと分割が一致するとき（チャンク数・欠けたチャンクの見出しと本文が一致）、欠けたチャンクの Embedding 用の本文だけを Embedding して保存する（`processed` に数える）
 4. 分割が一致しないとき（`chunker.max_chunk_size` の変更など）は、record の全チャンクを登録し直す
 5. 補充が再び失敗しても、record は series に紐づいたまま `document_errors` に `EMBEDDING_FAILED` を報告する。次の同期が再び補う
 
-**回帰テスト**: `rust/tests.rs::embedding_failure_is_coded_and_next_sync_repairs_missing_chunks` が、OpenAI の mock の失敗・復旧で、上記の識別子・`document_errors`・欠けたチャンクだけの再 Embedding・完全な文書の skip を検証する。
-
 ## 11. テスト設計 <!-- dl-safn8g -->
 
-以下の観点の関数名・テスト名・インターフェース名には、Go 参照実装のものが含まれる。**Rust 版のテスト**は、`rust/tests.rs`・`rust/tests/`・各モジュールの `#[cfg(test)]` にある。Rust 版は、OpenAI を mock の HTTP サーバーに向け、SQLite は一時ファイルを使う（インメモリは使わない）。KEY 単位排他・ワーカーの `Done()` 待機などの Go 固有の記述は、§4.3・§8 の読み替えに従う。
+Rust 版のテストは、`rust/tests.rs`・`rust/tests/`・各モジュールの単体テストにある。OpenAI は mock の HTTP サーバーに向け、SQLite は一時ファイルを使う（インメモリは使わない）。以下の観点は、テストの対象と考え方を示す。
 
 ### 11.1 要件・設計とテストの対応表（VER-01 / VER-02） <!-- dl-9xqpgw -->
 
@@ -1328,17 +1224,16 @@ doc-link など、推論の失敗を機械で判別する client のための契
 
 <!-- spec-matrix:end -->
 
-- **単体テスト対象**: `store`（SQL クエリ正確性）、`chunker`（Markdown 分割境界）、`search`（コサイン類似度・BM25・RRF の計算結果）、`embedder`（リトライロジック）
-- **統合テスト対象**: `upsert_documents` の series_keys 共有フロー（同一ハッシュで Embedding スキップされること）、`query` の mode 別結果差異、ゴミ箱投入・自動最終処分の削除動作
-- **モック方針**: `Embedder` と `Fetcher` はインターフェース経由でモック可能にする。SQLite は通常の単体テストではインメモリ（`file::memory:`）を使用する
-- **WAL 並行テスト**: WAL モードはファイルベースでしか有効化されない。並行アクセスの統合テスト（複数ゴルーチンの同時読み書き）は `os.MkdirTemp` で作成したテンポラリディレクトリに実 SQLite ファイルを使用する。インメモリ DB では WAL の挙動を検証できないため代替不可
-- **KEY 単位排他（§4.3）**: `WithKeyLock` の直接排他性（同一 KEY ブロック / 異 KEY 非ブロック / 待機中 ctx キャンセル / 参照カウントによるエントリ解放）と、MCP ハンドラ層での排他（`sync_documents` 処理中の同一 KEY への `upsert_documents` / `trash_index` / 自動最終処分相当呼び出しがブロックされること = SYN-08）を検証する
-- **削除予約と orphan 回収（§4.5 / §8.5）**: 予約の冪等性、`DetachSeriesFromPath` の即時切り離し（series 指定検索から直ちに消え、record は物理残存）、stale 予約行の無害性（復活済み record をスイープが壊さないこと）、`DeleteKey` / `DeleteSeriesAll` の予約除去（非対称込み）、共有 content_hash record の保全、`DeleteOrphanRecords` の orphan-only 性を回帰テストとして常時検証する
-- **sync_documents（§5.4）**: job_id 即時返却（SYN-05）、検索最新性（欠落 path が sync 完了直後の series 指定検索に現れないこと = SYN-03）、自己修復の API 課金ゼロ（Embedder spy で呼び出し 0 回 = SYN-04）、空 desired-state の受理、リクエスト context 非依存・root context キャンセルでの failed 遷移（GC-05）を検証する
-- **DIF-02 不変条件**: 同一 `key + path + content_hash` で Embedding を再計算しないことを Store 層・ハンドラ層・Embedder spy の 3 テストで常時保証する（これらのテストを壊す変更は不変条件の破壊を意味する）
-- **KEY ゴミ箱状態と TOCTOU 対策（§4.6 / §5.5〜§5.7、FNC-007）**: `TrashKey` / `RestoreKey` / `ListTrashedKeys` / `IsTrashed` の正常系・多重投入エラー・存在しない KEY のエラー、`trash_index` 実行後に `query` が当該 KEY へ明示エラーを返すこと（空結果ではないこと）、ゴミ箱状態の KEY に対する書き込み系 5 ツールが拒否され `trashed_at` が変化しないこと、`WithKeyLock` 内での `IsTrashed` 再確認により事前チェック後の割り込み投入・復活が正しく反映されること（TOCTOU 回帰テスト）、`TrashWorker.runOnce` が保持期間超過分のみを処理し未超過分に触れないこと、`ListPendingDeletionsOlderThan` の cutoff 絞り込み・`SweepOnePendingDeletion` の単発処理、起動時マイグレーション（`trashed_at` カラムが存在しない DB に対して `ALTER TABLE` が実行されること）を検証する
-- **ゴミ箱状態 KEY への削除予約先送り（§8.5 [MANDATORY]、レビュー回帰テスト）**: `sweepPendingDeletions`/`startupSweep` が、`marked_at` 超過済みでも対象 KEY が現在ゴミ箱状態なら `SweepOnePendingDeletion` を呼ばずスキップすること、`IsTrashed` 自体のエラーは silent failure にせず記録して継続すること、KEY を `trash_index` → 保持期間内の `restore_index` で復活させた場合に series データ（chunk）が失われていないことを検証する
-- **シャットダウン時の Worker 待機（Go 参照実装。Rust 版に `Done()` はない。§8）**: `internal/trash.Worker.Done()` が `Start` の goroutine 終了後に close されること（`ctx` キャンセル前は close されないこと・キャンセル後は妥当な時間内に close されること）を検証する
+- **単体テストの対象**: Store（SQL の正確性）、チャンク分割（Markdown の分割境界）、検索（コサイン類似度・BM25・RRF の計算結果）、推論 API の呼び出し（リトライ）
+- **統合テストの対象**: `upsert_documents` の series_keys 共有フロー（同一ハッシュで Embedding がスキップされること）、`query` の mode ごとの結果の違い、ゴミ箱投入・自動最終処分の削除動作
+- **WAL の並行テスト**: WAL モードは、ファイルベースの DB でしか有効にならない。並行アクセスの統合テスト（複数の読み書きの同時実行）は、一時ディレクトリの実 SQLite ファイルで行う。インメモリ DB では WAL の挙動を検証できないため、代替できない
+- **KEY 単位排他（§4.3）**: 同じ KEY はブロックし、異なる KEY はブロックしないこと、ロックのエントリが解放されること、ロックの待機中にシャットダウンで中断できることと、MCP ハンドラの層での排他（`sync_documents` の処理中に、同じ KEY への `upsert_documents`・`trash_index`・自動最終処分がブロックされること = SYN-08）を検証する
+- **削除予約と orphan 回収（§4.5 / §8.5）**: 予約の冪等性、series からの即時の切り離し（series 指定の検索から直ちに消え、record は物理的に残ること）、stale な予約行の無害性（復活済みの record をスイープが壊さないこと）、KEY の物理削除と series の削除による予約の除去（非対称を含む）、共有 content_hash の record の保全、orphan の物理削除が orphan だけを対象にすることを、回帰テストとして常時検証する
+- **sync_documents（§5.4）**: job_id の即時返却（SYN-05）、検索の最新性（欠落した file_id が、sync の完了直後の series 指定の検索に現れないこと = SYN-03）、自己修復の API 課金ゼロ（Embedding の呼び出しが 0 回であること = SYN-04）、空の desired-state の受理、リクエストの寿命に依存しないこと、シャットダウンでの `failed` への遷移（GC-05）を検証する
+- **DIF-02 の不変条件**: 同一の `key + file_id + content_hash` で、Embedding を再計算しないことを、Store 層・ハンドラ層・Embedding の呼び出しの観測の 3 つのテストで常時保証する（これらのテストを壊す変更は、不変条件の破壊を意味する）
+- **KEY のゴミ箱状態と TOCTOU 対策（§4.6 / §5.5〜§5.7、FNC-007）**: 投入・復活・一覧の正常系、多重投入のエラー、存在しない KEY のエラー、`trash_index` の後に `query` が当該 KEY へ明示的なエラーを返すこと（空の結果ではないこと）、ゴミ箱状態の KEY に対する書き込み系 5 ツールが拒否され `trashed_at` が変化しないこと、ロックの内側での再確認により、事前チェックの後の割り込みによる投入・復活が正しく反映されること（TOCTOU の回帰テスト）、自動最終処分が保持期間を超えた分だけを処理し、超えていない分に触れないこと、削除予約の保持期間による絞り込みと 1 件ごとの回収、起動時のマイグレーション（`trashed_at` の列が無い DB に、列が追加されること）を検証する
+- **ゴミ箱状態の KEY への削除予約の先送り（§8.5 [MANDATORY]、レビューの回帰テスト）**: 起動時スイープと定期実行が、`marked_at` を超過していても、対象 KEY が現在ゴミ箱状態なら、回収せずにスキップすること、ゴミ箱状態の判定自体のエラーを silent failure にせず、記録して継続すること、KEY を `trash_index` したあと、保持期間内に `restore_index` で復活させた場合に、series のデータ（チャンク）が失われていないことを検証する
+- **シャットダウン時の扱い（§8）**: 定期処理の中断が、SQLite のトランザクションを壊さないこと（未検証。テストで確認する）
 
 ### 11.2 検索品質の評価（QLT-02 / QLT-03） <!-- dl-k4geck -->
 
@@ -1353,32 +1248,28 @@ doc-link など、推論の失敗を機械で判別する client のための契
 
 ## 12. 使用する既存コンポーネント <!-- dl-12b9f3 -->
 
-初版は新規プロジェクトのため再利用対象なし。以下の表の名称は Go 参照実装のものであり、Rust 版に同名の型・メソッドはない（対応は README のレイヤー構成）。FNC-006（desired-state 同期 + 削除予約 GC）は以下の既存コンポーネントを再利用して実装されている:
+FNC-006（desired-state 同期 + 削除予約 GC）は、次の既存の処理を再利用して実装されている:
 
-| コンポーネント                                                                     | 場所              | 利用方法                                                                                                                                                                         |
-| ---------------------------------------------------------------------------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `upsertOne`（DIF-01〜03 差分管理）                                                 | `internal/mcp`    | `sync_documents` の documents 処理で無改造再利用（SYN-02）                                                                                                                       |
-| `Store.DeleteSeriesAll`                                                            | `internal/store`  | series 全体予約のスイープで再利用（series-wide 予約行の同一 tx 除去を追加、§4.5 [MANDATORY]）                                                                                    |
-| `Store.deleteRecordWithBM25Tx`                                                     | `internal/store`  | `DeleteOrphanRecords` の物理削除（chunks / embeddings / BM25 整合）で再利用                                                                                                      |
-| `Store.DeleteKey`                                                                  | `internal/store`  | 自動最終処分（`internal/trash.Worker`）の削除実行。呼び出し側が `WithKeyLock` で囲む（§4.3。予約行の同一 tx 全行除去を追加）                                                     |
-| `expiry.Worker` の Stats パターン（`Start`, `runOnce`, `Stats`, `KeyDeleteError`） | `internal/expiry` | `internal/trash.Worker`（FNC-007）の実装土台として構造を踏襲。`SyncJobStatus`（`sync.Mutex` 保護 map）の設計も同パターンを踏襲（§5.4）。TTL/LRU の判定ロジック自体は再利用しない |
-| `.claude/skills/delete-db-series/`（SKILL.md, `scripts/docdb_client.py`）          | `.claude/skills/` | 新規 SKILL `manage-db-indexes`（FNC-007）の雛形（frontmatter 構成、MCP HTTP 直叩き方式、Step 構成）として再利用                                                                  |
+| 既存の処理                                           | 利用方法                                                                                                                                      |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| 登録の差分管理（DIF-01〜03）                         | `sync_documents` の documents の処理で、改造せずに再利用する（SYN-02）                                                                        |
+| series の削除                                        | series 全体の予約のスイープで再利用する（series 全体の予約行を、同一のトランザクションで除去する処理を追加した。§4.5 [MANDATORY]）            |
+| record の物理削除（chunks・embeddings・BM25 の整合） | orphan の物理削除で再利用する                                                                                                                 |
+| KEY の物理削除                                       | 自動最終処分の削除の実行で再利用する。呼び出し側が KEY ロックで囲む（§4.3）。予約の行を、同一のトランザクションですべて除去する処理を追加した |
+| 定期処理の構造（旧 TTL/LRU の自動廃棄の構造）        | 自動最終処分（FNC-007）の土台として、構造を踏襲した。ジョブ状態の管理（§5.4）も同じ考え方である。TTL/LRU の判定そのものは再利用しない         |
+| `.claude/skills/delete-db-series/`                   | 新規の SKILL `manage-db-indexes`（FNC-007）の雛形（frontmatter の構成、MCP を HTTP で直接呼ぶ方式、Step の構成）として再利用した              |
 
 ## 13. マイグレーション（FNC-007: TTL/LRU → ゴミ箱への移行） <!-- dl-a63gjy -->
 
-（本節は Go 参照実装での記述である。Rust 版でも、`trashed_at` 列の追加（起動時のマイグレーション）と、`expiry:` から `trash:` への置き換えは同じである。）
+マイグレーションは、起動時に、列の有無を確認して、無ければ追加する（冪等。列があれば何もしない）。
 
-**DB スキーマ**: 既存の `initSchema` は `CREATE TABLE IF NOT EXISTS` のみで、既存テーブルへのカラム追加を行わない。起動時に `PRAGMA table_info(keys)` で `trashed_at` 列の有無を確認し、無ければ `ALTER TABLE keys ADD COLUMN trashed_at TEXT` を実行してから起動を継続する（旧 `expiry_policy` カラムは残置してよい。読み書きしないため実害はない）。
+- **DB スキーマ（ゴミ箱）**: `keys.trashed_at`（TEXT、NULL 可）の列が無ければ追加してから、起動を継続する（旧 `expiry_policy` の列は残してよい。読み書きしないため、実害はない）。
+- **本文のコピーの廃止（SRC-01）**: `records.local_path` と `chunks.chunk_hash`（TEXT、NULL 可）の列が無ければ追加する。既存のチャンクは、列が NULL のまま、本文を DB に持ち続ける（SRC-06）。既存の DB を作り直す必要はない。
+- **series ごとの場所（SRC-05）**: `series_keys.local_path`（TEXT、NULL 可）の列が無ければ追加し、追加した時点の既存の行は、record の場所（`records.local_path`）で埋める。列の追加と埋めは、一度だけ行う。
+- **登録時の分割条件（SRC-07）**: `records.chunk_size`（INTEGER、NULL 可）の列が無ければ追加する。既存の record は NULL のままで、現在の設定で再分割する（登録時の値は分からない）。
+- **文書の識別子の列名（FID-03）**: `records` と `pending_deletions` に `path` の列があれば、`file_id` に列名を変える（SQLite の機能で、`UNIQUE`・`PRIMARY KEY` の制約も追従する）。列名が既に `file_id` なら、何もしない。列名を変えた DB は、旧版の doc-db（`path` の列を前提にする版）と Go 参照実装では読めない。Go 参照実装が必要になったときは、Go 参照実装を `file_id` に合わせて直す。API は、入力は `file_id` と `path` のどちらでも受け付け、出力は同じ値を両方の名前で返す（FID-01・FID-02）。本書の `path` の語は、特に断りがなければ `file_id` と同じ識別子を指す。
 
-**本文のコピーの廃止（SRC-01）**: 起動時に、`records.local_path` と `chunks.chunk_hash` の列の有無を `pragma_table_info` で確認し、無ければ `ALTER TABLE ... ADD COLUMN`（TEXT、NULL 可）を実行する。既存のチャンクは、列が NULL のまま、本文を DB に持ち続ける（SRC-06）。既存の DB を作り直す必要はない。
-
-**series ごとの場所（SRC-05）**: 同じく起動時に、`series_keys.local_path` の列が無ければ `ALTER TABLE ... ADD COLUMN`（TEXT、NULL 可）を実行し、追加した時点の既存の行は、record の場所（`records.local_path`）で埋める。列の追加と埋めは、一度だけ行う（列があれば何もしない）。
-
-**登録時の分割条件（SRC-07）**: 同じく起動時に、`records.chunk_size` の列が無ければ `ALTER TABLE ... ADD COLUMN`（INTEGER、NULL 可）を実行する。既存の record は NULL のままで、現在の設定で再分割する（登録時の値は分からない）。
-
-**文書の識別子の列名（FID-03）**: 起動時に、`records` と `pending_deletions` に `path` 列があれば、`ALTER TABLE ... RENAME COLUMN path TO file_id` を実行する（SQLite の機能で、`UNIQUE`・`PRIMARY KEY` の制約も追従する）。列名が既に `file_id` なら何もしない（冪等）。列名を変えた DB は、旧版の doc-db（`path` の列を前提にする版）と Go 版では読めない。Go 版が必要になったときは、Go 版を `file_id` に合わせて直す。API は、入力は `file_id` と `path` のどちらでも受け付け、出力は同じ値を両方の名前で返す（FID-01・FID-02）。本書の `path` の語は、特に断りがなければ `file_id` と同じ識別子を指す。
-
-**設定ファイル（`doc-db.yaml`）**: `expiry:` セクションの削除に伴う既存設定ファイルとの後方互換性は考慮しない（本プロジェクトは単一ユーザー運用のため、利用者自身が `doc-db.yaml` から `expiry:` セクションを手動で削除し `trash:` セクション（§9.2）に置き換える前提とする）。`KnownFields(true)`（CFG-03）により、`expiry:` セクションが残ったままの設定ファイルは起動時にエラーになる。この点は CHANGELOG に明記する。`internal/config.Config` の `ExpiryConfig` は `TrashConfig{RetentionDays int, IntervalSeconds int}` に置き換える。
+**設定ファイル（`doc-db.yaml`）**: `expiry:` セクションの削除に伴う、既存の設定ファイルとの後方互換性は、考慮しない（本プロジェクトは単一ユーザー運用のため、利用者自身が `doc-db.yaml` から `expiry:` セクションを手動で削除し、`trash:` セクション（§9.2）に置き換える前提とする）。未知の設定キーは起動エラーになる（CFG-03）ので、`expiry:` セクションが残ったままの設定ファイルは、起動時にエラーになる。この点は CHANGELOG に明記する。設定の構造は、`expiry` から `trash`（`retention_days`・`interval_seconds`）に置き換える。
 
 ## 改定履歴 <!-- dl-6bma89 -->
 
@@ -1409,5 +1300,6 @@ doc-link など、推論の失敗を機械で判別する client のための契
 | 2026-12-03 | 1.13 | 文書の識別子の正式な名前を `file_id` にした（APP-001 FID-01〜03）。§4.1: `records.path`・`pending_deletions.path` を `file_id` に変更。§13: 起動時の列名の変更（一度だけ・冪等）と、旧版・Go 版で読めなくなることを追記。API は、入力は `file_id` と `path` のどちらでも受け付け、出力は同じ値を両方の名前で返す。本書の他の `path` の語は、`file_id` と同じ識別子を指す。 §7.2・§9.2: URL 取得を既定で無効にした（`fetcher.enabled`。EXT-03）。 |
 | 2026-12-03 | 1.14 | 実ファイルの場所を series ごとに持つ（APP-001 SRC-05）。§4.1: `series_keys.local_path` を追加。§5.2: 登録・再登録で、その series の場所を更新し、`query` は問い合わせの series の場所から本文を復元する。§13: 起動時の列の追加と、record の場所での埋め（一度だけ）。 |
 | 2026-12-04 | 1.15 | 本文の復元を、登録時の分割の最大文字数で行う（APP-001 SRC-07）。§4.1: `records.chunk_size` を追加。§5.2・§6: 登録は値を保存し、復元は保存した値で再分割する（旧版の record は現在の設定）。§13: 起動時の列の追加（一度だけ）。 |
+| 2026-12-21 | 1.16 | 設計書から実装の名前・Go 固有の記述・不要なコードを除いた（設計の理解に役立つものだけを残す）。§3: 「モジュール一覧」「主要なデータの定義」に改め、Go の対応表と型の図を削除。§4.3: KEY 単位排他の見出しから実装名を除き、ロックを取る呼び出し元の表を追加。§4.5・§4.6: Store メソッドの署名の表を、操作の振る舞いの表に変更。§5・§8: 図と本文から実装の名前を除いた。§10.1: 公開契約を、実装の手段に依らない記述にした。§11・§12・§13: Go のテスト記述・再利用コンポーネントの表・マイグレーションを、Rust 版の振る舞いに合わせて書き直した。仕様の変更はない。 |
 
-[des-004]: ../../local-embedding/design/DES-004_local_inference_design.md "ee1c91ae4f9c dl-p01qxn"
+[des-004]: ../../local-embedding/design/DES-004_local_inference_design.md "a7faabe9c68a dl-p01qxn"

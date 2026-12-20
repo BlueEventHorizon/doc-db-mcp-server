@@ -26,7 +26,7 @@ doc_link_id: dl-p01qxn
 | [DES-001][des-001] §7.1 OpenAI への接続（接続先・batch・再試行・timeout）                                                        | §6.2・§6.5   |
 | [DES-001][des-001] §9.1 の必須の項目の一覧（CFG-03）と、§9.2 の設定のスキーマ（embedding / rerank の節）                         | §6.1         |
 | [DES-001][des-001] §10 の表の「起動時」の行（キーが無ければ終了し、疎通を確かめない）                                            | §6.3         |
-| [DES-001][des-001] §10 の表の「Reranker」の行（失敗したら merge 順に戻す）                                                       | §6.5         |
+| [DES-001][des-001] §10 の表の「Rerank」の行（失敗したら merge 順に戻す）                                                         | §6.5         |
 | [DES-001][des-001] §10.2 の `EMBEDDING_FAILED` の文言                                                                            | §6.8         |
 | [DES-001][des-001] §11.2 の実行（OpenAI の API キーで測る）                                                                      | §6.10        |
 | [DES-002][des-002] §3.3 の `caveats`・`test` の行、§5.1 の caveats の API キーの項目（ほかの 4 項目は残す）、§7.1 の `brew test` | §6.9         |
@@ -507,6 +507,6 @@ local: # 節ごと省略できる
 
 [gls-001]: ../glossary/GLS-001_local_embedding_glossary.md "09acd16d948b dl-f7rb85"
 [app-004]: ../requirements/APP-004_local_embedding_spec.md "82b8168c4fe1 dl-jxy5ch"
-[des-001]: ../../base/design/DES-001_doc_db_mcp_server_design.md "95647dfcfcef dl-1k1nt8"
+[des-001]: ../../base/design/DES-001_doc_db_mcp_server_design.md "ade5b8e8dd48 dl-1k1nt8"
 [des-002]: ../../install/design/DES-002_install_design.md "69bc7de494d8 dl-kc5xj5"
 [adr-005]: ../adr/ADR-005_local_embedding.md "e13361433e4d dl-badszx"
