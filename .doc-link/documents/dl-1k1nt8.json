@@ -1,5 +1,5 @@
 {
-  "applied_hash": "178c958b1674e7144368065e17fca0f9a843e8ae7d8d64cf7410b92a97a7c335",
+  "applied_hash": "791208e8bc052f35067ae453eae06e3c5aecde7790be460cd1d1e5ccf7562d70",
   "content_hash": "296ff0fc32f6a5aed54b5d6848b0a0bc647625ef0957b98eb51eff3cc4e37612",
   "doc_link_id": "dl-1k1nt8",
   "keywords": [
@@ -48,16 +48,16 @@
       "section_id": "dl-xwnsne"
     },
     {
+      "content_hash": "0ee398e0bfebe99f6da26f2ce084d64b371d96ceb4b7b58a0e364d4859ba4b05",
+      "heading": "4. データモデル",
+      "position": 9,
+      "section_id": "dl-rzy9af"
+    },
+    {
       "content_hash": "1a66b0b4181295011a828704b1fc2a523f41064e984333d6f89ec18e785f6820",
       "heading": "9.3 設計判断",
       "position": 47,
       "section_id": "dl-mtqr3w"
-    },
-    {
-      "content_hash": "1c5ee8901b29283985a58c0e1ab4b185d2792cdc3bba5180156522de79ddd3c4",
-      "heading": "3. モジュール設計",
-      "position": 6,
-      "section_id": "dl-6fp3wq"
     },
     {
       "content_hash": "23b856fe72643133c12a612b94cb49bf6c69fea0114829acac159869bdca4019",
@@ -72,6 +72,12 @@
       "section_id": "dl-nfswe9"
     },
     {
+      "content_hash": "27ef434453fd84753ec06076197082e599ac016579cef43c39500e68ba6dc6e5",
+      "heading": "レイヤー構成と依存方向",
+      "position": 5,
+      "section_id": "dl-xtkxbq"
+    },
+    {
       "content_hash": "2fac6f6a2a063c06b13df67a0aa27e36559a05429434f2c1deec8ed2fa543378",
       "heading": "7.1 推論の起動と Embedding API",
       "position": 36,
@@ -84,22 +90,28 @@
       "section_id": "dl-9xqpgw"
     },
     {
+      "content_hash": "33e5a9804bef96b656d3d2fdda9d8481cda21f09b6cc00117d22fffafd2e6bc1",
+      "heading": "2. アーキテクチャ概要",
+      "position": 3,
+      "section_id": "dl-k8myz0"
+    },
+    {
       "content_hash": "35e22317b4c5e79d6c1a4b1f22d1b9ed27cab927e0484c38ada0e904e849aded",
       "heading": "アルゴリズム",
       "position": 31,
       "section_id": "dl-kczwyv"
     },
     {
-      "content_hash": "398505c3129c8e3ff2c1d05533b29f966230df3c075ee938497f4036ec22590c",
-      "heading": "レイヤー構成と依存方向",
-      "position": 5,
-      "section_id": "dl-xtkxbq"
-    },
-    {
       "content_hash": "3d0c81451b98703712c1621156d89bfdb2729c42ef3d7ecd20da5227bae941aa",
       "heading": "5.5 KEY のゴミ箱投入・復活シーケンス（FNC-007 TRS-01/05）",
       "position": 22,
       "section_id": "dl-51enyp"
+    },
+    {
+      "content_hash": "3d248ea5a0d7addbf1ae7cb36126c0671c5423968c5762a49ab87374af315bc5",
+      "heading": "4.2 並行アクセス方針（NFR-02）",
+      "position": 11,
+      "section_id": "dl-y7qe24"
     },
     {
       "content_hash": "4032a2800e10fb4d2f98cca5c07cce95c3994865e99350336d224af87edd5ab3",
@@ -124,12 +136,6 @@
       "heading": "6.1 ベクトル検索（emb）",
       "position": 26,
       "section_id": "dl-0cgr7w"
-    },
-    {
-      "content_hash": "4c9d0a32806b13cfc1b801b372d0233609eb5b282a86cc590224557c6a61df6c",
-      "heading": "DES-001 doc-db MCP Server 設計書",
-      "position": 0,
-      "section_id": "dl-n43nhd"
     },
     {
       "content_hash": "4dfd8f3a376aef734a57d221522e0c586704fe09d8b0e1d46fbad85e87ff86a7",
@@ -198,6 +204,12 @@
       "section_id": "dl-7rm6g9"
     },
     {
+      "content_hash": "7fce0b69df964ed9edd57f849b949e74290870d53d40c3d219c1799ddc554242",
+      "heading": "DES-001 doc-db MCP Server 設計書",
+      "position": 0,
+      "section_id": "dl-n43nhd"
+    },
+    {
       "content_hash": "80ce9af6f63d10b5731423aa26e2956bcf23907b74f280836f5c83fe4090c257",
       "heading": "9.1 設定方式",
       "position": 45,
@@ -234,6 +246,12 @@
       "section_id": "dl-ddb2x1"
     },
     {
+      "content_hash": "a0fa39affd1dadea6dce0927f91502214155522b659d677cb2cdedbf1042adb1",
+      "heading": "3.1 パッケージ一覧",
+      "position": 7,
+      "section_id": "dl-qz47cg"
+    },
+    {
       "content_hash": "a1665abacf5bf80972bf009ed3de1737f3ed3dcfc2b767d12174aa127d270a74",
       "heading": "10. エラーハンドリング方針",
       "position": 48,
@@ -268,12 +286,6 @@
       "heading": "12. 使用する既存コンポーネント",
       "position": 54,
       "section_id": "dl-12b9f3"
-    },
-    {
-      "content_hash": "b4c66542b6394a3afbe4a9f14e7dd99bd819ec8163ca05167312f2a4f9630f3c",
-      "heading": "3.1 パッケージ一覧",
-      "position": 7,
-      "section_id": "dl-qz47cg"
     },
     {
       "content_hash": "b63eb4aee22abf73aa138f2251fbd1b6db2012ade9103501a2ea1a82110b95ef",
@@ -324,12 +336,6 @@
       "section_id": "dl-xr7xk0"
     },
     {
-      "content_hash": "d07aa24a349a55bbed4083f2eff750d7f56d2738641b47cc1de0b6b5d9d269de",
-      "heading": "4.2 並行アクセス方針（NFR-02）",
-      "position": 11,
-      "section_id": "dl-y7qe24"
-    },
-    {
       "content_hash": "d2935b08d26ea4d30e2573d1e7eff3fbc603b65b55bc5e95d4ed2471a3cfdd59",
       "heading": "3.2 主要な型関係",
       "position": 8,
@@ -348,22 +354,16 @@
       "section_id": "dl-5zkrps"
     },
     {
-      "content_hash": "e6c9c31fe6e8fdb7e7f69b6d0be8782a9e68c0eb44c5c1a40d18e51f85bd0c12",
-      "heading": "2. アーキテクチャ概要",
-      "position": 3,
-      "section_id": "dl-k8myz0"
-    },
-    {
-      "content_hash": "e74340a2dc1f99fcb5048bdb5dfbc8f0b556217e7f72ffb4f9c0f494b0fb61b1",
-      "heading": "4. データモデル",
-      "position": 9,
-      "section_id": "dl-rzy9af"
-    },
-    {
       "content_hash": "e7e085557a3f870395fb084f1b318cbbe424eabff2620b3f9de7e3379749eb4d",
       "heading": "10.1 エラー種別の機械判別（APP-001 ERR-01）",
       "position": 49,
       "section_id": "dl-atjy4p"
+    },
+    {
+      "content_hash": "eae75c31430bcc16d70b54a82d1a10b5d485cb8ce2cd340a45cbd2ca4d230e68",
+      "heading": "3. モジュール設計",
+      "position": 6,
+      "section_id": "dl-6fp3wq"
     },
     {
       "content_hash": "ee69857837b664c4ff95332510af25a8bac1c69fc5d48959287c361b2d268ed1",

@@ -45,7 +45,7 @@
       "kind": "A",
       "query": "TTL や LRU による自動削除をやめたと聞いた。投入したばかりのデータが警告なしで消えた事故があったらしいが、原因は何で、代わりにどんな方式を採ったのか。",
       "truth": [
-        "docs/specs/base/design/ADR-003_ttl_lru_replaced_by_user_driven_trash.md",
+        "docs/specs/base/adr/ADR-003_ttl_lru_replaced_by_user_driven_trash.md",
         "docs/specs/base/requirements/APP-001_doc_db_mcp_server_requirements.md"
       ]
     },
@@ -54,7 +54,7 @@
       "kind": "A",
       "query": "新しい機能を追加するとき、要件定義書を新規に作ったかどうかだけで、別ディレクトリで管理する追加機能として扱うか、既存文書への追記で済ませるかを決めてよいのか。判定の基準を知りたい。",
       "truth": [
-        "docs/specs/base/design/ADR-001_feature_split_criteria_for_additive_changes.md"
+        "docs/specs/base/adr/ADR-006_feature_split_criteria_for_additive_changes.md"
       ]
     },
     {
@@ -115,7 +115,7 @@
       "kind": "B",
       "query": "追加機能の判定基準",
       "truth": [
-        "docs/specs/base/design/ADR-001_feature_split_criteria_for_additive_changes.md"
+        "docs/specs/base/adr/ADR-006_feature_split_criteria_for_additive_changes.md"
       ]
     },
     {
@@ -333,7 +333,7 @@
       "kind": "D",
       "query": "Why was the TTL and LRU automatic deletion removed in favor of a trash can?",
       "truth": [
-        "docs/specs/base/design/ADR-003_ttl_lru_replaced_by_user_driven_trash.md",
+        "docs/specs/base/adr/ADR-003_ttl_lru_replaced_by_user_driven_trash.md",
         "docs/specs/base/requirements/APP-001_doc_db_mcp_server_requirements.md"
       ]
     },
@@ -342,7 +342,7 @@
       "kind": "D",
       "query": "How should I decide whether a change counts as an additive feature that needs its own directory?",
       "truth": [
-        "docs/specs/base/design/ADR-001_feature_split_criteria_for_additive_changes.md"
+        "docs/specs/base/adr/ADR-006_feature_split_criteria_for_additive_changes.md"
       ]
     },
     {

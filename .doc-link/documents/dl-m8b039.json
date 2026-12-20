@@ -1,5 +1,5 @@
 {
-  "applied_hash": "f37fcbfe5802f6d8fa38678ce282ef4d6490262a4fcf266278e654db8f07482a",
+  "applied_hash": "1b037cc201504d9a35857298920545c2919893e7d2bd358d31851984179e320e",
   "content_hash": "97c59a46363e482ea4ed3ec18a935b0544c363f1d57327927f0b71da06e4a77b",
   "doc_link_id": "dl-m8b039",
   "keywords": [
@@ -14,7 +14,7 @@
   "last_check": {
     "result": "success"
   },
-  "path": "docs/specs/base/design/ADR-001_feature_split_criteria_for_additive_changes.md",
+  "path": "docs/specs/base/adr/ADR-006_feature_split_criteria_for_additive_changes.md",
   "purpose": "要件定義書を新設したかどうかだけに頼らず、変更の実質的な影響範囲で追加featureとして分離管理する基準を定める。",
   "references": [],
   "sections": [
@@ -49,8 +49,8 @@
       "section_id": "dl-pcmc2e"
     },
     {
-      "content_hash": "c883cd8198927ac411d6b7d35a1f781e002fb66a1861f53e4d0e543aadcc2697",
-      "heading": "ADR-001 追加feature判定は「新規要件定義書の作成有無」だけでなく実質的な影響範囲で行う",
+      "content_hash": "caae4df4e872e082d139b91f4547d434187b5433f68edfc6badc8318cec5f2fd",
+      "heading": "ADR-006 追加feature判定は「新規要件定義書の作成有無」だけでなく実質的な影響範囲で行う",
       "position": 0,
       "section_id": "dl-rwhwzp"
     }

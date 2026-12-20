@@ -73,19 +73,42 @@ flowchart TB
 
 ### レイヤー構成と依存方向 <!-- dl-xtkxbq -->
 
+Rust 版（`rust/`）の依存方向。矢印の先が参照される側である（各 `.rs` の `use crate::…` から確認した）。
+
 ```
-cmd/          → internal/mcp
-internal/mcp  → internal/store, internal/search, internal/chunker, internal/embedder, internal/fetcher
-internal/search → internal/store
-internal/trash  → internal/store
-internal/store  → (外部依存なし)
+main.rs     → server, config, provider_cli, startup（`mod` で全モジュールを束ねる）
+server.rs   → search, network, store, chunker, config, original
+search.rs   → network, store, config
+original.rs → network, store, chunker
+network.rs  → store, config, tei, startup
+tei.rs      → config, startup
+store.rs    → chunker
+provider_cli.rs → config
+chunker.rs, config.rs, startup.rs → （内部モジュールへの依存なし）
 ```
 
-上位レイヤーのみが下位を参照する。循環依存は禁止。
+上位レイヤーのみが下位を参照する。循環依存は禁止。Go 参照実装の依存方向（`cmd/` → `internal/mcp` → `internal/store` ほか）は、§3.1 の対応表で Rust 版のモジュールに対応づける。
 
 ## 3. モジュール設計 <!-- dl-6fp3wq -->
 
 ### 3.1 パッケージ一覧 <!-- dl-qz47cg -->
+
+本文の Go のパッケージ名・型名・関数名は、次の表で Rust 版のモジュールに読み替える。Go 参照実装にあって Rust 版で担当が移ったもの（KEY 単位排他、自動最終処分、Embedding の接続先の選択）は、備考に示す。
+
+| Rust 版のモジュール                       | 責務                                                                                              | Go 参照実装の対応                                                   | 備考                                                                                                                 |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `rust/main.rs`                            | CLI・設定読み込み・MCP 待受・起動時スイープ・定期回収の起動                                       | `cmd/docdb`                                                         | 自動最終処分の定期実行（`trash.interval_seconds`）はここのタスクが担う                                               |
+| `rust/server.rs`                          | MCP ツールハンドラ・同期ジョブ状態管理・KEY 単位排他（`key_lock`）・自動最終処分の実行（`sweep`） | `internal/mcp`、`internal/trash`、`internal/store` の `WithKeyLock` | Go では `store` にあった KEY 単位排他は、Rust では `server.rs` にある                                                |
+| `rust/store.rs`                           | SQLite の読み書き・トランザクション・削除予約の記録と回収                                         | `internal/store`                                                    | 書き込みは `AsyncMutex<Connection>` で直列化し、読み取りは接続プールで並行する（§4.2）                               |
+| `rust/chunker.rs`                         | Markdown を見出し境界でチャンク分割                                                               | `internal/chunker`                                                  |                                                                                                                      |
+| `rust/network.rs`                         | 推論窓口（`Inference`: Embedding と Rerank）・URL 取得・`local_path` の読み取り                   | `internal/embedder`、`internal/reranker`、`internal/fetcher`        | Rerank は `Reranker::Llm`（OpenAI）と `Reranker::CrossEncoder`（ローカル TEI）。provider の詳細は [DES-004][des-004] |
+| `rust/search.rs`                          | 3 signal 検索（emb / BM25 lex / 全文 GREP）・候補 merge・Rerank の呼び出し                        | `internal/search`                                                   |                                                                                                                      |
+| `rust/original.rs`                        | `local_path` 文書の原本を、検索時に読む                                                           | （Go 参照実装に無い）                                               | ローカル推論とあわせて追加                                                                                           |
+| `rust/tei.rs`                             | ローカル TEI の子プロセスの起動と停止                                                             | （Go 参照実装に無い）                                               | [DES-004][des-004]                                                                                                   |
+| `rust/config.rs`                          | YAML 設定の読み込みと検証                                                                         | `internal/config`                                                   |                                                                                                                      |
+| `rust/provider_cli.rs`、`rust/startup.rs` | `provider get/set`、起動の進捗通知                                                                | （Go 参照実装に無い）                                               | ローカル推論とあわせて追加                                                                                           |
+
+次の表は、Go 参照実装の構成である。
 
 | パッケージ          | 責務                                                                                                                                                                   | 主な依存                                                                                         |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
@@ -250,6 +273,8 @@ CREATE TABLE pending_deletions (
 ### 4.2 並行アクセス方針（NFR-02） <!-- dl-y7qe24 -->
 
 SQLite WAL モードと Go 側ミューテックスの組み合わせで並行アクセスを制御する。
+
+**Rust 版の対応**: 以下の Go の記述は、Rust 版（`rust/store.rs`）では次のとおり読み替える。WAL モードと `busy_timeout` は同じである。書き込み用の接続は 1 本で、`AsyncMutex<Connection>` により直列化する。読み取り用の接続は複数をプールし、`Semaphore` で同時に借りる数を制限する。`sync.Mutex`・`sync.RWMutex`・`database/sql` の接続プール・`runtime.GOMAXPROCS` は Go 参照実装の部品であり、Rust 版にはない。KEY 単位排他（`WithKeyLock`）は Store ではなく `rust/server.rs` の `key_lock` が担う（§4.3）。
 
 - **WAL モード採用**: 起動時に `PRAGMA journal_mode=WAL` を実行する。WAL モードでは読み取りと書き込みが並行して実行可能になる（書き込み中も読み取りをブロックしない）。
 - **接続プール（複数接続）**: `database/sql` のデフォルト接続プールを使用し `SetMaxOpenConns(N)` で複数接続を許可する（N は `runtime.GOMAXPROCS(0)` を基準に設定）。複数の読み取りゴルーチンが独立した接続を取得し WAL の並行読み取り性能を活用する。`SetMaxOpenConns(1)` は採用しない — 単一接続では WAL モードの効果がなく、読み書きが全て直列化される。

@@ -15,7 +15,7 @@
   "last_check": {
     "result": "success"
   },
-  "path": "docs/specs/base/design/ADR-003_ttl_lru_replaced_by_user_driven_trash.md",
+  "path": "docs/specs/base/adr/ADR-003_ttl_lru_replaced_by_user_driven_trash.md",
   "purpose": "必要なインデックスの誤削除を防ぐため、TTL/LRU の自動削除を廃止し、利用者の明示操作と復活猶予を備えたゴミ箱方式へ転換した理由を記録する。",
   "references": [],
   "sections": [
