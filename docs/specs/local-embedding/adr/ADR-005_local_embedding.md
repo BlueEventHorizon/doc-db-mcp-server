@@ -69,9 +69,9 @@ llama.cpp（llama-server）は、棄却していない。`--rerank` と `--embed
 - 本決定の理由は、現在の要件での再確認であり、当時の比較に基づかない
 - llama.cpp の採否は決まっておらず、§1.3 の 4 点が未確認である
 
-[app-004]: ../requirements/APP-004_local_embedding_spec.md "44989a973bb9 dl-jxy5ch"
+[app-004]: ../requirements/APP-004_local_embedding_spec.md "82b8168c4fe1 dl-jxy5ch"
 [dl-1th94w]: ../requirements/APP-004_local_embedding_spec.md#fnc-403-embedding "5bc1ec6b7dbc dl-1th94w"
-[dl-3kfw8e]: ../requirements/APP-004_local_embedding_spec.md#fnc-404-rerank "bc0c8efc0b32 dl-3kfw8e"
+[dl-3kfw8e]: ../requirements/APP-004_local_embedding_spec.md#fnc-404-rerank "256513637ad4 dl-3kfw8e"
 [dl-2qa5fd]: ../requirements/APP-004_local_embedding_spec.md#fnc-405-準備の手順 "70aeea975c7c dl-2qa5fd"
 [dl-h4x5tt]: ../requirements/APP-004_local_embedding_spec.md#fnc-406-動作環境の確認 "e0f2a9a5aecb dl-h4x5tt"
 [dl-z8hszw]: ../requirements/APP-004_local_embedding_spec.md#fnc-407-セキュリティ "2fc789b4eae2 dl-z8hszw"

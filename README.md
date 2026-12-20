@@ -101,7 +101,7 @@ embedding:
   dim: 3072 # -3-large=3072 / -3-small=1536
   timeout_seconds: 60
 rerank:
-  model: "gpt-4o-mini"
+  model: "gpt-6-luna"
   factor: 3
   timeout_seconds: 30
 chunker:

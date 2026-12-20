@@ -367,7 +367,7 @@ embedding: # openai の値。節ごと省略できる
   dim: 3072 # 省略時
   timeout_seconds: 60 # 省略時
 rerank:
-  model: gpt-4o-mini # openai の値。省略時（現行の既定のまま）
+  model: gpt-6-luna # openai の値。省略時（現行の既定のまま）
   factor: 3 # 両 provider 共通（CFG-406）。省略時 3
   timeout_seconds: 30 # openai の値。省略時
 local: # 節ごと省略できる
@@ -506,7 +506,7 @@ local: # 節ごと省略できる
 なし。[APP-004][app-004] の TBD-401（必要なメモリ 32GB。§6.9）と TBD-403（指紋の許容差 0.999。§6.4）は、2026-12-13 に利用者の判断で確定した。
 
 [gls-001]: ../glossary/GLS-001_local_embedding_glossary.md "09acd16d948b dl-f7rb85"
-[app-004]: ../requirements/APP-004_local_embedding_spec.md "44989a973bb9 dl-jxy5ch"
-[des-001]: ../../base/design/DES-001_doc_db_mcp_server_design.md "54e6e7cb11bc dl-1k1nt8"
+[app-004]: ../requirements/APP-004_local_embedding_spec.md "82b8168c4fe1 dl-jxy5ch"
+[des-001]: ../../base/design/DES-001_doc_db_mcp_server_design.md "95647dfcfcef dl-1k1nt8"
 [des-002]: ../../install/design/DES-002_install_design.md "69bc7de494d8 dl-kc5xj5"
 [adr-005]: ../adr/ADR-005_local_embedding.md "e13361433e4d dl-badszx"

@@ -876,7 +876,7 @@ fine-tuning は最小限とする（PHIL-01）。
 
 ### 6.6 Rerank（オプション） <!-- dl-trrn09 -->
 
-- `openai` では OpenAI Chat Completions（既定 `gpt-4o-mini`）、`local` では TEI の cross-encoder を使う
+- `openai` では OpenAI Chat Completions（既定 `gpt-6-luna`。v0.6.5 までは `gpt-4o-mini`。OpenAI が 2027-01-14 に停止するため変更した。要求に `temperature` は載せない。`gpt-6-luna` は 0 を拒否する）、`local` では TEI の cross-encoder を使う
 - `mode=rerank` のときのみ実行
 - §6.5 の merge 結果上位を選択した Rerank に渡し、関連度順に並び替える
 - LLM には候補チャンクとクエリを JSON で渡し、`{"ranking":[{"id","score":0..1}]}` を返させる。プロンプトは固定で、設定では上書きできない
@@ -1040,7 +1040,7 @@ embedding:
   timeout_seconds: 60 # API タイムアウト
 
 rerank:
-  model: "gpt-4o-mini" # LLM Rerank モデル
+  model: "gpt-6-luna" # LLM Rerank モデル
   factor: 3 # top_n × factor 件を Rerank に渡す
   timeout_seconds: 30 # API タイムアウト
 
@@ -1410,4 +1410,4 @@ doc-link など、推論の失敗を機械で判別する client のための契
 | 2026-12-03 | 1.14 | 実ファイルの場所を series ごとに持つ（APP-001 SRC-05）。§4.1: `series_keys.local_path` を追加。§5.2: 登録・再登録で、その series の場所を更新し、`query` は問い合わせの series の場所から本文を復元する。§13: 起動時の列の追加と、record の場所での埋め（一度だけ）。 |
 | 2026-12-04 | 1.15 | 本文の復元を、登録時の分割の最大文字数で行う（APP-001 SRC-07）。§4.1: `records.chunk_size` を追加。§5.2・§6: 登録は値を保存し、復元は保存した値で再分割する（旧版の record は現在の設定）。§13: 起動時の列の追加（一度だけ）。 |
 
-[des-004]: ../../local-embedding/design/DES-004_local_inference_design.md "a0b70c1980b2 dl-p01qxn"
+[des-004]: ../../local-embedding/design/DES-004_local_inference_design.md "ee1c91ae4f9c dl-p01qxn"

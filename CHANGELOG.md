@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - 推論 API が成功以外の HTTP 状態を返したとき、応答本文の要点（OpenAI 形式なら `error.type`・`error.code`・`error.message`）をログに WARN で残すようにしました。401 などで、権限不足・キーの無効といった原因を、状態コードだけでは区別できなかったためです。API キーと `sk-` で始まるキーらしい文字列は伏せます。エラーの文言（`推論 API が HTTP n を返しました`）は変えていません。
 - `query` の `warnings` のうち、Rerank の失敗の行（`rerank failed, kept merged order: …`）の末尾に、同じ要点を `（type=… code=… message=…）` の形で添えるようにしました。応答本文が OpenAI 形式の JSON のときだけで、HTML など生の本文は載せません。doc-link など、警告をそのまま利用者へ見せる client が、権限不足・キーの無効といった原因を伝えられるようにするためです。あわせて、エラー文と警告に認証情報を含めない契約を DES-001 §10.2 に明記しました。
+- LLM Rerank（`provider.select: openai`）の既定のモデルを `gpt-4o-mini` から `gpt-6-luna` に変えました。OpenAI が `gpt-4o-mini` を 2027-01-14 に停止するためです（公式の廃止予定の表）。`gpt-6-luna` は `temperature: 0` を 400 で拒否するので、Rerank の要求に `temperature` を載せないようにしました。`rerank.model` を明示している設定は、そのまま使われます。2027-01-14 までに、明示している場合は変更してください。
 - 文書の整理: ADR-001 を ADR-006 に改番し（DES-001 と番号が重複していたため）、ADR を `docs/specs/base/adr/` に移しました。DES-001 に、Rust 版のモジュールと Go 参照実装の対応を加えました。
 
 ## [0.6.5] - 2026-12-17

@@ -1,4 +1,4 @@
-<!-- bilingual-docs: source=README.md sha256=51e52ac2e858 -->
+<!-- bilingual-docs: source=README.md sha256=097d824cb2e0 -->
 
 [English](../README.md) | 日本語
 
@@ -294,7 +294,7 @@ embedding:
   dim: 3072 # -3-large=3072 / -3-small=1536
   timeout_seconds: 60
 rerank:
-  model: "gpt-4o-mini"
+  model: "gpt-6-luna"
   factor: 3
   timeout_seconds: 30
 chunker:

@@ -1,5 +1,5 @@
 {
-  "applied_hash": "54e6e7cb11bc3e3b0d8397f556c308b038b0859ce0a06f573aacd703be2c126c",
+  "applied_hash": "95647dfcfcef4410882ddfca0ac0b1575a45323b4a9a7c950f38e82b95a97f6b",
   "content_hash": "296ff0fc32f6a5aed54b5d6848b0a0bc647625ef0957b98eb51eff3cc4e37612",
   "doc_link_id": "dl-1k1nt8",
   "keywords": [
@@ -42,12 +42,6 @@
       "section_id": "dl-d0ckyw"
     },
     {
-      "content_hash": "0de69b6b9fbf1f5464dd06eb6ed2bf5110159cb843370c047c4ec6fe5008a2b5",
-      "heading": "6. 検索パイプライン詳細",
-      "position": 25,
-      "section_id": "dl-xwnsne"
-    },
-    {
       "content_hash": "0ee398e0bfebe99f6da26f2ce084d64b371d96ceb4b7b58a0e364d4859ba4b05",
       "heading": "4. データモデル",
       "position": 9,
@@ -64,12 +58,6 @@
       "heading": "5. ユースケース設計",
       "position": 17,
       "section_id": "dl-73t4fg"
-    },
-    {
-      "content_hash": "25473924ed2412a723ac57cb7467e4303e5376fdb788de54b5ec87dd83c7342b",
-      "heading": "9. 設定",
-      "position": 44,
-      "section_id": "dl-nfswe9"
     },
     {
       "content_hash": "27ef434453fd84753ec06076197082e599ac016579cef43c39500e68ba6dc6e5",
@@ -100,6 +88,12 @@
       "heading": "アルゴリズム",
       "position": 31,
       "section_id": "dl-kczwyv"
+    },
+    {
+      "content_hash": "361a63f79d943b0283e874fd0484385080fd4185e4808e84e0c3043a66e2f334",
+      "heading": "6.6 Rerank（オプション）",
+      "position": 34,
+      "section_id": "dl-trrn09"
     },
     {
       "content_hash": "3d0c81451b98703712c1621156d89bfdb2729c42ef3d7ecd20da5227bae941aa",
@@ -138,12 +132,6 @@
       "section_id": "dl-0cgr7w"
     },
     {
-      "content_hash": "4b16a639d8e5d4a6860d82086d04107afbfeabb4abe34dc94dd78bbf923c30c3",
-      "heading": "DES-001 doc-db MCP Server 設計書",
-      "position": 0,
-      "section_id": "dl-n43nhd"
-    },
-    {
       "content_hash": "4dfd8f3a376aef734a57d221522e0c586704fe09d8b0e1d46fbad85e87ff86a7",
       "heading": "8.1 KEY のゴミ箱投入・復活（FNC-007 TRS-01/04/05）",
       "position": 39,
@@ -180,6 +168,12 @@
       "section_id": "dl-9ycyjn"
     },
     {
+      "content_hash": "649dbb9ab440849477838d33fefbb7c07f2a768bb4f405ca56101d4153212955",
+      "heading": "6. 検索パイプライン詳細",
+      "position": 25,
+      "section_id": "dl-xwnsne"
+    },
+    {
       "content_hash": "66525c70a946948905f3d62c62140ea6cbfbe1216747d2399f3cee76418e1596",
       "heading": "6.5 Candidate Merge（ALL-01 / QRY-OUT-03）",
       "position": 33,
@@ -196,6 +190,12 @@
       "heading": "6.2 BM25 語彙検索（lex）",
       "position": 27,
       "section_id": "dl-8v9d71"
+    },
+    {
+      "content_hash": "6fd7fed80d5965f7e1e66b83bb4169b858f20a88ad4e3ec5f9896c5fbff1b6f0",
+      "heading": "9.2 設定ファイルスキーマ",
+      "position": 46,
+      "section_id": "dl-nhbzqx"
     },
     {
       "content_hash": "74814fd1fb681f1cdb05a37cd918f1205e93fa84cfd672e7fcbc7fb260ba11ae",
@@ -270,12 +270,6 @@
       "section_id": "dl-ywn5rz"
     },
     {
-      "content_hash": "a8d561b3bfb4dd257464b4ba726b092a6534d840c053fdb91cd0955a1a993d89",
-      "heading": "9.2 設定ファイルスキーマ",
-      "position": 46,
-      "section_id": "dl-nhbzqx"
-    },
-    {
       "content_hash": "ab81a56ac1e7841901592849527284ed6ee37acc52971e7821272d21d9a2083d",
       "heading": "2.1 二層検索アーキテクチャ (PHIL-01 / PHIL-02)",
       "position": 4,
@@ -342,10 +336,16 @@
       "section_id": "dl-3t4e84"
     },
     {
-      "content_hash": "dad7266d493ca124cf4cf293eea24c56ce145b21978d23407900d0346762b085",
-      "heading": "6.6 Rerank（オプション）",
-      "position": 34,
-      "section_id": "dl-trrn09"
+      "content_hash": "dc4c11a4d3c3da4c263c15fafa446220ee00acc2716610ce864d172aa9456c40",
+      "heading": "9. 設定",
+      "position": 44,
+      "section_id": "dl-nfswe9"
+    },
+    {
+      "content_hash": "dda0fd5bd6fe30bb708c6b4db7b6aaa66bfb09b2f8a51895aca163ffa16d5db4",
+      "heading": "DES-001 doc-db MCP Server 設計書",
+      "position": 0,
+      "section_id": "dl-n43nhd"
     },
     {
       "content_hash": "dfd81727b9c21b6f58e027e712cc3d35abe1625a6a4a3ae23cc8f6f5bde10233",

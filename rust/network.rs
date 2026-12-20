@@ -1061,7 +1061,7 @@ async fn rerank_llm(
     let payload = json!({
         "model": model,
         "response_format": {"type": "json_object"},
-        "temperature": 0,
+        // `temperature` は送らない（モデルの既定を使う）。`gpt-6-luna` は 0 を 400 で拒否するため。
         "messages": [
             {"role": "system", "content": "You rerank candidates by relevance to the query. Return JSON: {\"ranking\":[{\"id\":\"...\",\"score\":0..1}, ...]} with all ids included exactly once."},
             {"role": "user", "content": input}
@@ -1352,6 +1352,57 @@ mod tests {
         assert!(log.contains("/v1/chat/completions"), "{log}");
         assert!(log.contains("Missing scopes: model.request."), "{log}");
         assert!(!log.contains("proj-abc123"), "{log}");
+    }
+
+    /// LLM Rerank の要求。既定のモデルは `gpt-6-luna` で、`temperature` を送らない（0 を 400 で拒否するため）。
+    #[tokio::test]
+    async fn llm_rerank_request_uses_the_default_model_and_sends_no_temperature() {
+        use std::sync::{Arc, Mutex};
+
+        let seen: Arc<Mutex<Option<Value>>> = Arc::default();
+        let sink = seen.clone();
+        let app = axum::Router::new().route(
+            "/v1/chat/completions",
+            axum::routing::post(move |body: axum::body::Bytes| {
+                let sink = sink.clone();
+                async move {
+                    *sink.lock().unwrap() = serde_json::from_slice(&body).ok();
+                    r#"{"choices":[{"message":{"content":"{\"ranking\":[{\"id\":\"0\",\"score\":0.9},{\"id\":\"1\",\"score\":0.1}]}"}}]}"#
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = Url::parse(&format!(
+            "http://{}/v1/chat/completions",
+            listener.local_addr().unwrap()
+        ))
+        .unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let endpoint = Endpoint {
+            client: Client::new(),
+            url,
+            timeout: Duration::from_secs(5),
+        };
+
+        let model = config::Rerank::default().model;
+        assert_eq!(model, "gpt-6-luna");
+        let (scores, dropped) = rerank_llm(
+            &endpoint,
+            "test-key",
+            &model,
+            "query",
+            &["a".to_string(), "b".to_string()],
+        )
+        .await
+        .unwrap();
+        server.abort();
+
+        assert_eq!(scores, vec![Some(0.9), Some(0.1)]);
+        assert!(dropped.is_empty());
+        let body = seen.lock().unwrap().clone().expect("要求を受けた");
+        assert_eq!(body["model"], "gpt-6-luna");
+        assert!(body.get("temperature").is_none(), "{body}");
+        assert_eq!(body["response_format"]["type"], "json_object");
     }
 
     /// 本文の生の文字列は、ログにだけ残す。`warnings` に載せる原因は、JSON の `error.*` を取り出せたときだけ持つ。
