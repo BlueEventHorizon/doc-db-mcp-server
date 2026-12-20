@@ -1,5 +1,5 @@
 {
-  "applied_hash": "791208e8bc052f35067ae453eae06e3c5aecde7790be460cd1d1e5ccf7562d70",
+  "applied_hash": "54e6e7cb11bc3e3b0d8397f556c308b038b0859ce0a06f573aacd703be2c126c",
   "content_hash": "296ff0fc32f6a5aed54b5d6848b0a0bc647625ef0957b98eb51eff3cc4e37612",
   "doc_link_id": "dl-1k1nt8",
   "keywords": [
@@ -138,6 +138,12 @@
       "section_id": "dl-0cgr7w"
     },
     {
+      "content_hash": "4b16a639d8e5d4a6860d82086d04107afbfeabb4abe34dc94dd78bbf923c30c3",
+      "heading": "DES-001 doc-db MCP Server 設計書",
+      "position": 0,
+      "section_id": "dl-n43nhd"
+    },
+    {
       "content_hash": "4dfd8f3a376aef734a57d221522e0c586704fe09d8b0e1d46fbad85e87ff86a7",
       "heading": "8.1 KEY のゴミ箱投入・復活（FNC-007 TRS-01/04/05）",
       "position": 39,
@@ -180,10 +186,22 @@
       "section_id": "dl-svhj7d"
     },
     {
+      "content_hash": "68c34f0dd38f9ac9330318c417451e5cc1d4114fdf1e31be8f00b0bdc9d86356",
+      "heading": "10. エラーハンドリング方針",
+      "position": 48,
+      "section_id": "dl-8bj3b1"
+    },
+    {
       "content_hash": "68ee66cc2b8d55cf29bfe9985b9e0a86d2d4c2e7372a84d49936daef049f56a7",
       "heading": "6.2 BM25 語彙検索（lex）",
       "position": 27,
       "section_id": "dl-8v9d71"
+    },
+    {
+      "content_hash": "74814fd1fb681f1cdb05a37cd918f1205e93fa84cfd672e7fcbc7fb260ba11ae",
+      "heading": "10.2 Embedding 失敗の識別子と欠けた Embedding の補充（Rust 版）",
+      "position": 50,
+      "section_id": "dl-ddb2x1"
     },
     {
       "content_hash": "7612836739820fcb517019bf9cb71aa6a154477c6263bc348efab2156cfacaaa",
@@ -202,12 +220,6 @@
       "heading": "4.5 削除予約と orphan 回収（pending_deletions）",
       "position": 14,
       "section_id": "dl-7rm6g9"
-    },
-    {
-      "content_hash": "7fce0b69df964ed9edd57f849b949e74290870d53d40c3d219c1799ddc554242",
-      "heading": "DES-001 doc-db MCP Server 設計書",
-      "position": 0,
-      "section_id": "dl-n43nhd"
     },
     {
       "content_hash": "80ce9af6f63d10b5731423aa26e2956bcf23907b74f280836f5c83fe4090c257",
@@ -240,22 +252,10 @@
       "section_id": "dl-6bma89"
     },
     {
-      "content_hash": "9756c7425c76b97a7fc1e9f284b9edc97219eb55c135dfc2027012bbafb5c57c",
-      "heading": "10.2 Embedding 失敗の識別子と欠けた Embedding の補充（Rust 版）",
-      "position": 50,
-      "section_id": "dl-ddb2x1"
-    },
-    {
       "content_hash": "a0fa39affd1dadea6dce0927f91502214155522b659d677cb2cdedbf1042adb1",
       "heading": "3.1 パッケージ一覧",
       "position": 7,
       "section_id": "dl-qz47cg"
-    },
-    {
-      "content_hash": "a1665abacf5bf80972bf009ed3de1737f3ed3dcfc2b767d12174aa127d270a74",
-      "heading": "10. エラーハンドリング方針",
-      "position": 48,
-      "section_id": "dl-8bj3b1"
     },
     {
       "content_hash": "a5a3d21815c34cb1eb4c65a95b52a9f6d49c7911cfd0a09c772f306bf944bb74",

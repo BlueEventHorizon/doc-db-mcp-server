@@ -183,7 +183,7 @@ const ERROR_BODY_READ_LIMIT: usize = 4096;
 const ERROR_DETAIL_CHARS: usize = 300;
 
 /// 推論 API のエラー応答の本文から、原因の要点を取り出す。読めなければ空文字を返す（失敗を隠さないため、呼び出し側は状態コードを別に持つ）。
-async fn error_detail(mut response: Response, api_key: Option<&str>) -> String {
+async fn error_detail(mut response: Response, api_key: Option<&str>) -> (String, Option<String>) {
     let mut bytes = Vec::new();
     while bytes.len() < ERROR_BODY_READ_LIMIT {
         match response.chunk().await {
@@ -192,26 +192,42 @@ async fn error_detail(mut response: Response, api_key: Option<&str>) -> String {
         }
     }
     bytes.truncate(ERROR_BODY_READ_LIMIT);
-    summarize_error_body(&bytes, api_key)
+    summarize_error_body_parts(&bytes, api_key)
 }
 
 /// エラー本文の要点（OpenAI 形式なら `error.type`・`error.code`・`error.message`、それ以外は本文の先頭）。
 /// API キーと、`sk-` で始まるキーらしい文字列は伏せる（OpenAI は、無効なキーの本文に、キーの一部を載せる）。
 fn summarize_error_body(body: &[u8], api_key: Option<&str>) -> String {
+    summarize_error_body_parts(body, api_key).0
+}
+
+/// ログ用の要点と、`warnings` に載せてよい原因を返す。原因は、JSON の `error.type`・`error.code`・
+/// `error.message` を取り出せたときだけ `Some`（伏せ字と長さの制限は同じ）。本文の生の文字列は載せない（DES-001 §10.2）。
+fn summarize_error_body_parts(body: &[u8], api_key: Option<&str>) -> (String, Option<String>) {
     let text = String::from_utf8_lossy(body);
-    let summary = serde_json::from_str::<Value>(&text)
-        .ok()
-        .and_then(|value| {
-            let error = value.get("error")?;
-            let field = |name: &str| error.get(name).and_then(Value::as_str);
-            let parts: Vec<String> = [("type", field("type")), ("code", field("code"))]
-                .into_iter()
-                .filter_map(|(name, value)| value.map(|value| format!("{name}={value}")))
-                .chain(field("message").map(|message| format!("message={message}")))
-                .collect();
-            (!parts.is_empty()).then(|| parts.join(" "))
-        })
-        .unwrap_or_else(|| text.trim().to_string());
+    let structured = serde_json::from_str::<Value>(&text).ok().and_then(|value| {
+        let error = value.get("error")?;
+        let field = |name: &str| error.get(name).and_then(Value::as_str);
+        let parts: Vec<String> = [("type", field("type")), ("code", field("code"))]
+            .into_iter()
+            .filter_map(|(name, value)| value.map(|value| format!("{name}={value}")))
+            .chain(field("message").map(|message| format!("message={message}")))
+            .collect();
+        (!parts.is_empty()).then(|| parts.join(" "))
+    });
+    let log = redact_error_text(
+        structured
+            .clone()
+            .unwrap_or_else(|| text.trim().to_string()),
+        api_key,
+    );
+    (
+        log,
+        structured.map(|cause| redact_error_text(cause, api_key)),
+    )
+}
+
+fn redact_error_text(summary: String, api_key: Option<&str>) -> String {
     let mut redacted = summary;
     if let Some(key) = api_key.filter(|key| !key.is_empty()) {
         redacted = redacted.replace(key, "***");
@@ -274,16 +290,28 @@ pub fn read_local(path: &Path) -> Result<String> {
 }
 
 /// 推論 API（OpenAI またはローカル推論サーバー）が成功以外の HTTP 状態を返した。
+/// `cause` は応答本文の要点（JSON の `error.*`。伏せ字済み）。表示（`Display`）には含めない。
 #[derive(Debug)]
-pub struct ApiStatus(pub u16);
+pub struct ApiStatus {
+    pub status: u16,
+    pub cause: Option<String>,
+}
 
 impl std::fmt::Display for ApiStatus {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "推論 API が HTTP {} を返しました", self.0)
+        write!(f, "推論 API が HTTP {} を返しました", self.status)
     }
 }
 
 impl std::error::Error for ApiStatus {}
+
+/// 失敗の原因の連鎖に含まれる、推論 API の応答本文の要点。`warnings` に添える（取り出せなければ `None`）。
+pub fn api_cause(error: &anyhow::Error) -> Option<&str> {
+    error
+        .chain()
+        .find_map(|cause| cause.downcast_ref::<ApiStatus>())
+        .and_then(|status| status.cause.as_deref())
+}
 
 /// 再試行を尽くしても、選んだ provider から Embedding を得られなかった（ERR-401）。
 /// 認証・通信・HTTP エラー・応答の不正を含む。MCP エラーの識別子 `EMBEDDING_FAILED` に対応する。
@@ -296,7 +324,7 @@ impl EmbeddingFailed {
         self.0
             .chain()
             .find_map(|cause| cause.downcast_ref::<ApiStatus>())
-            .map(|status| status.0)
+            .map(|status| status.status)
     }
 }
 
@@ -374,14 +402,14 @@ impl Endpoint {
             let path = self.url.path().to_string();
             // 状態コードだけでは、権限不足・キーの無効などを区別できない。本文の要点を、ログにだけ残す。
             // エラーの文言（`ApiStatus`）は、既存のクライアントが読むため変えない（DES-004 §6.8）。
-            let detail = error_detail(response, api_key).await;
+            let (detail, cause) = error_detail(response, api_key).await;
             tracing::warn!(
                 status,
                 path,
                 detail,
                 "推論 API が成功以外の状態を返しました"
             );
-            return Err(ApiStatus(status).into());
+            return Err(ApiStatus { status, cause }.into());
         }
         limited_body(response, API_RESPONSE_LIMIT).await
     }
@@ -1314,12 +1342,44 @@ mod tests {
         server.abort();
 
         assert_eq!(error.to_string(), "推論 API が HTTP 401 を返しました");
+        // `warnings` に添える原因は、表示とは別に持つ。キーらしい文字列は伏せてある。
+        let cause = api_cause(&error).expect("JSON の error.* を取り出せる");
+        assert!(cause.contains("Missing scopes: model.request."), "{cause}");
+        assert!(!cause.contains("proj-abc123"), "{cause}");
         let log = String::from_utf8(sink.0.lock().unwrap().clone()).unwrap();
         assert!(log.contains("WARN"), "{log}");
         assert!(log.contains("status=401"), "{log}");
         assert!(log.contains("/v1/chat/completions"), "{log}");
         assert!(log.contains("Missing scopes: model.request."), "{log}");
         assert!(!log.contains("proj-abc123"), "{log}");
+    }
+
+    /// 本文の生の文字列は、ログにだけ残す。`warnings` に載せる原因は、JSON の `error.*` を取り出せたときだけ持つ。
+    #[test]
+    fn raw_body_text_is_never_offered_as_a_warning_cause() {
+        for body in [
+            &b"<html>bad gateway sk-proj-x</html>"[..],
+            b"",
+            b"{}",
+            br#"{"error":{}}"#,
+        ] {
+            let (_, cause) = summarize_error_body_parts(body, None);
+            assert_eq!(cause, None, "{}", String::from_utf8_lossy(body));
+        }
+        let (_, cause) = summarize_error_body_parts(
+            br#"{"error":{"code":"invalid_api_key","message":"bad key dummy-key"}}"#,
+            Some("dummy-key"),
+        );
+        assert_eq!(
+            cause.as_deref(),
+            Some("code=invalid_api_key message=bad key ***")
+        );
+        let error: anyhow::Error = ApiStatus {
+            status: 502,
+            cause: None,
+        }
+        .into();
+        assert_eq!(api_cause(&error), None);
     }
 
     /// OpenAI 形式でない本文は先頭を使い、長さを制限する。空の本文は空文字になる。

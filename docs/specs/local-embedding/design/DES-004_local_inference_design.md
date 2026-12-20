@@ -507,6 +507,6 @@ local: # 節ごと省略できる
 
 [gls-001]: ../glossary/GLS-001_local_embedding_glossary.md "09acd16d948b dl-f7rb85"
 [app-004]: ../requirements/APP-004_local_embedding_spec.md "44989a973bb9 dl-jxy5ch"
-[des-001]: ../../base/design/DES-001_doc_db_mcp_server_design.md "791208e8bc05 dl-1k1nt8"
+[des-001]: ../../base/design/DES-001_doc_db_mcp_server_design.md "54e6e7cb11bc dl-1k1nt8"
 [des-002]: ../../install/design/DES-002_install_design.md "69bc7de494d8 dl-kc5xj5"
 [adr-005]: ../adr/ADR-005_local_embedding.md "e13361433e4d dl-badszx"

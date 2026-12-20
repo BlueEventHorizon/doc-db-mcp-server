@@ -1138,6 +1138,13 @@ doc-link など、推論の失敗を機械で判別する client のための契
 - 入力の不正（`-32602`）には識別子を付けない（呼び出し側の誤りであり、サーバー内部の失敗ではない）。
 - 既存の `errors`（文字列の一覧。Embedding の失敗は `embed: ` で始まる）は変更しない。
 
+**エラー文・警告に認証情報を含めない契約（doc-link など、エラー文をそのまま利用者へ見せる client のため）**: 次の出力に、API キー・`Authorization` ヘッダの値・URL に埋め込まれた資格情報を含めない。
+
+- `error.message`、`error.data`、同期ジョブの `errors`・`document_errors`、`query` の `warnings`
+- 守る方法: HTTP クライアントの失敗は URL を落として（`reqwest::Error::without_url`）文にする。推論 API が成功以外の状態を返したときの文言は、固定の「推論 API が HTTP n を返しました」とする（DES-004 §6.8）。応答本文の生の文字列は、これらの出力には載せない
+- **例外（`query` の `warnings` のうち、Rerank の失敗の行）**: `rerank failed, kept merged order: <失敗の連鎖>（<要点>）` の `<要点>` に、応答本文の JSON の `error.type`・`error.code`・`error.message` を取り出した文字列を添える。次を満たす。API キーそのものと、`sk-` で始まるキーらしい文字列は `***` に伏せる。300 文字以内にする。JSON から取り出せないとき（HTML・空・形の違う JSON）は、要点を添えない。同じ要点は、伏せたうえで doc-db のログ（WARN）にも残る。目的は、状態コードだけでは区別できない原因（権限不足・キーの無効など）を、呼び出し側が利用者へ届けられるようにすることである
+- 確認: `tests::all_returns_merged_pool_and_greps_only_literals`（Rerank の失敗の警告の全文と、キーが出ないこと）、`network::tests::raw_body_text_is_never_offered_as_a_warning_cause`（生の本文を要点にしないこと）
+
 **Embedding が欠けた record の補充（DIF-02 の精緻化）**: 同一 KEY・path・内容ハッシュの record があっても、Embedding が保存されていないチャンクを持つ record は skip しない。
 
 1. record を series へ紐づける（従来の DIF-02 と同じ）
