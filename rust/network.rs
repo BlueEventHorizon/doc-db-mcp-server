@@ -1254,6 +1254,74 @@ mod tests {
         assert!(summary.contains("code=invalid_api_key"), "{summary}");
     }
 
+    /// 通しの確認: 401 を受けると、本文の要点が WARN ログに残る（キーは伏せる）。エラーの文言は変わらない（DES-004 §6.8）。
+    #[tokio::test]
+    async fn non_success_status_logs_the_body_summary_and_keeps_the_error_text() {
+        use std::sync::{Arc, Mutex};
+
+        #[derive(Clone)]
+        struct Sink(Arc<Mutex<Vec<u8>>>);
+        impl std::io::Write for Sink {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(buf);
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Sink {
+            type Writer = Sink;
+            fn make_writer(&'a self) -> Sink {
+                self.clone()
+            }
+        }
+
+        let app = axum::Router::new().route(
+            "/v1/chat/completions",
+            axum::routing::post(|| async {
+                (
+                    axum::http::StatusCode::UNAUTHORIZED,
+                    r#"{"error":{"message":"You have insufficient permissions. Missing scopes: model.request. Key sk-proj-abc123***","type":"invalid_request_error","code":null}}"#,
+                )
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = Url::parse(&format!(
+            "http://{}/v1/chat/completions",
+            listener.local_addr().unwrap()
+        ))
+        .unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let endpoint = Endpoint {
+            client: Client::new(),
+            url,
+            timeout: Duration::from_secs(5),
+        };
+
+        let sink = Sink(Arc::default());
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(sink.clone())
+            .with_ansi(false)
+            .finish();
+        let error = {
+            let _guard = tracing::subscriber::set_default(subscriber);
+            endpoint
+                .post(&json!({}), Duration::from_secs(5), Some("test-key"))
+                .await
+                .unwrap_err()
+        };
+        server.abort();
+
+        assert_eq!(error.to_string(), "推論 API が HTTP 401 を返しました");
+        let log = String::from_utf8(sink.0.lock().unwrap().clone()).unwrap();
+        assert!(log.contains("WARN"), "{log}");
+        assert!(log.contains("status=401"), "{log}");
+        assert!(log.contains("/v1/chat/completions"), "{log}");
+        assert!(log.contains("Missing scopes: model.request."), "{log}");
+        assert!(!log.contains("proj-abc123"), "{log}");
+    }
+
     /// OpenAI 形式でない本文は先頭を使い、長さを制限する。空の本文は空文字になる。
     #[test]
     fn error_body_summary_falls_back_to_text_and_limits_length() {
