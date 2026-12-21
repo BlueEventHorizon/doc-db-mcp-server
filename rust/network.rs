@@ -197,6 +197,7 @@ async fn error_detail(mut response: Response, api_key: Option<&str>) -> (String,
 
 /// エラー本文の要点（OpenAI 形式なら `error.type`・`error.code`・`error.message`、それ以外は本文の先頭）。
 /// API キーと、`sk-` で始まるキーらしい文字列は伏せる（OpenAI は、無効なキーの本文に、キーの一部を載せる）。
+#[cfg(test)]
 fn summarize_error_body(body: &[u8], api_key: Option<&str>) -> String {
     summarize_error_body_parts(body, api_key).0
 }
