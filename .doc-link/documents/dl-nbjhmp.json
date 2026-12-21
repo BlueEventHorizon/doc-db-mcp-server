@@ -1,5 +1,5 @@
 {
-  "applied_hash": "b596dadd1b9496133958ebcac2ad2d46568accf3efe2bc80dd9140d676f1ede5",
+  "applied_hash": "ba4395b87b21a25d0a232897f20201179ab34bcb1e69e784aff401e7ad77e0c1",
   "content_hash": "187a56dea6c4318dcbc7dbc6eeb5250bac5ce681be043c9a037dbc8997341fef",
   "doc_link_id": "dl-nbjhmp",
   "keywords": [
@@ -19,271 +19,285 @@
   },
   "path": "docs/specs/base/requirements/APP-001_doc_db_mcp_server_requirements.md",
   "purpose": "日本語・英語の自然文や特殊な語を含む質問から必要な文書を取りこぼさず引き当てるため、doc-db MCP Server の文書登録・検索・同期・インデックス管理の契約と検証基準を定める。",
-  "references": [],
+  "references": [
+    {
+      "check": {
+        "found_path": "docs/specs/local-embedding/requirements/APP-004_local_embedding_spec.md",
+        "result": "match",
+        "scope": "docs/specs/local-embedding/requirements"
+      },
+      "kind": "document",
+      "position": 0,
+      "recorded_path": "../../local-embedding/requirements/APP-004_local_embedding_spec.md",
+      "source_section_id": null,
+      "target_doc_id": "dl-jxy5ch",
+      "target_section_id": null
+    }
+  ],
   "sections": [
     {
-      "content_hash": "014e82407b1791cc3c5f061126f8cf5e349cd3b8bdfe3d4cf054e7af463e2203",
-      "heading": "検索品質（QLT）",
-      "position": 21,
-      "section_id": "dl-t0na99"
-    },
-    {
-      "content_hash": "04d5111c5ffa9a3666b35519f7c4e032fc9e3d57baf0bf7f7407956098b9909c",
-      "heading": "自動最終処分",
-      "position": 34,
-      "section_id": "dl-wcxvrf"
-    },
-    {
-      "content_hash": "053b752bc1bd675d4da3ce53263809b9cf178b959c405ee2498743fe73c1cca5",
-      "heading": "文書の取り込み",
-      "position": 11,
-      "section_id": "dl-hd3x8j"
-    },
-    {
-      "content_hash": "11feaa890cec66a625023ed46dddebed446a8f87f7502faea82f3d07921f7869",
-      "heading": "前提条件",
-      "position": 4,
-      "section_id": "dl-fvdchq"
-    },
-    {
-      "content_hash": "1750becfa1d484baef89482e9d3a1c65f03abf8e358646ea772394b97847d04d",
-      "heading": "FNC-005 廃棄ポリシー（廃止 — FNC-007 参照）",
-      "position": 25,
-      "section_id": "dl-2k9ymh"
-    },
-    {
-      "content_hash": "192801d46d184c22bd5b05811ab6eaf8000cf5691bb783128f5e8eed1731ada3",
-      "heading": "削除予約と起動時ガベージコレクション",
-      "position": 30,
-      "section_id": "dl-beykc6"
-    },
-    {
-      "content_hash": "1feb3a75693d46f076875b0266d1e54d6b7e710266b44d09ff7bcf9dfea15107",
-      "heading": "入力パラメータ",
-      "position": 19,
-      "section_id": "dl-5qttzj"
-    },
-    {
-      "content_hash": "2449d677efbf54ba371430ed172fb5db329096c6aac718864974b5b010f49861",
-      "heading": "実ファイルからの本文の復元（本文を DB にコピーしない）",
-      "position": 12,
-      "section_id": "dl-h77037"
-    },
-    {
-      "content_hash": "274d98fe64620d1f5fcff4cd08d60b0843bbb868e34537529d42015a64da604c",
-      "heading": "出力",
-      "position": 14,
-      "section_id": "dl-k1yshm"
-    },
-    {
-      "content_hash": "2abc71d64ff4901c5444cb91ae0d517731351616918cb59684b99a1443846e82",
-      "heading": "設定（CFG）",
-      "position": 38,
-      "section_id": "dl-0x9mdh"
-    },
-    {
-      "content_hash": "2ae88545488674092cd2519d137b3e0c24cc47aaa2cda105527883394ccf85c2",
-      "heading": "入力パラメータ",
-      "position": 7,
-      "section_id": "dl-ccbnvy"
-    },
-    {
-      "content_hash": "2b5d7ba1ccfc8bc2536215c2cbd44768c9b6986a35b728e5ce8f81c0dc05d9d0",
-      "heading": "未確定事項",
-      "position": 42,
-      "section_id": "dl-txnk6b"
-    },
-    {
-      "content_hash": "33454e4299bcf9bf266c159135dbd155bd88ce38257153317e756b192c9fff2e",
-      "heading": "ゴミ箱一覧・復活",
-      "position": 33,
-      "section_id": "dl-hrasj3"
-    },
-    {
-      "content_hash": "373f8e9957b2d4cba569a016e658a4d60b097ca3fc1a6cfc59eeeecbb979549a",
-      "heading": "エラーケース",
-      "position": 35,
-      "section_id": "dl-jr4k3f"
-    },
-    {
-      "content_hash": "39f7cca30be0be8d3093426d6ccee677ac7349556e7f4b59922340e39d6317c2",
-      "heading": "出力仕様",
-      "position": 29,
-      "section_id": "dl-amzj50"
-    },
-    {
-      "content_hash": "3f01d844dbea2653d117f4eda16cbd38c10cfcd6a335f99a3f9f2b198a13c299",
-      "heading": "設計と実装の一致 (VER)",
-      "position": 39,
-      "section_id": "dl-jrfdf6"
-    },
-    {
-      "content_hash": "3f0dfed06a034ea5fb35f429517451673c61041cc3ba3f7b4c4e624cabbe27e2",
-      "heading": "要件一覧",
-      "position": 5,
-      "section_id": "dl-svpf60"
-    },
-    {
-      "content_hash": "44a21926d64e3a6b8273e42fce02d87958f9938d876e83af5302e0073d183376",
-      "heading": "検索処理",
-      "position": 20,
-      "section_id": "dl-rg7gdf"
-    },
-    {
-      "content_hash": "5658a7b018fbd8c96dbf8aac2e67a64f4706a4a9818aa9094b138c18206de1e2",
-      "heading": "特殊な語（SPC）",
-      "position": 22,
-      "section_id": "dl-znksqx"
-    },
-    {
-      "content_hash": "580501d0578c3eb21f4b93f263d21694752d7ac8e0d5ae22882406c5ced23de9",
-      "heading": "差分管理",
-      "position": 9,
-      "section_id": "dl-nq3kc4"
-    },
-    {
-      "content_hash": "5844269f13e2a14f9097589e689daaab008c2bad058d6fa0dd3bcdc8831aa2f5",
-      "heading": "FNC-001 ドキュメント追加・更新（upsert_documents）",
-      "position": 6,
-      "section_id": "dl-g17ncy"
-    },
-    {
-      "content_hash": "5a570d93fa6b5c6fa9209e660a488a0aea33ce0fbce6908f1751edbcc4aee013",
+      "content_hash": "04d5baddf071c6f9345d05d99ff4324b3f0971f22eb075e4f251e2053200d9c2",
       "heading": "FNC-006 desired-state 同期 + 削除予約の起動時ガベージコレクション（sync_documents / get_sync_status / schedule_delete_series）",
       "position": 26,
       "section_id": "dl-h0e50w"
     },
     {
-      "content_hash": "5ca3587ff0c97ded4fea02e6f8725224c5a709dea788579575eb18748153c719",
-      "heading": "外部依存",
-      "position": 37,
-      "section_id": "dl-j86zd7"
+      "content_hash": "0536a13be2eafe4de7e80fc0c84772dc26d124c8acfd5b0e67cf418c7864b860",
+      "heading": "出力仕様",
+      "position": 29,
+      "section_id": "dl-amzj50"
     },
     {
-      "content_hash": "6734f00152ba91bdc32285005295e73358b8a62f1983830e3e32f5e21c0d7c34",
-      "heading": "FNC-004 インデックス管理",
-      "position": 24,
-      "section_id": "dl-3zqnsd"
-    },
-    {
-      "content_hash": "67e3d6b25aa21e6667130ad6ac852b2cc25bf9199e06373ff5728a9e8dc3aa2e",
-      "heading": "スコープ外（後回し）",
-      "position": 41,
-      "section_id": "dl-vy8vp5"
-    },
-    {
-      "content_hash": "69b331a0962f93cc54a0fdc77e208e29cc7b35faf22a84834868c46fa470b4db",
-      "heading": "目的 (PUR)",
-      "position": 2,
-      "section_id": "dl-hj5aja"
-    },
-    {
-      "content_hash": "80e270c7df33d609714e6bb334bc20aecc950767992a7402cfc93d6fc3baaac9",
-      "heading": "文書の識別子（file_id）",
-      "position": 13,
-      "section_id": "dl-ad30h8"
-    },
-    {
-      "content_hash": "87fcb33567f3385eb5fd26e467ae7a4febfa8b8b829f6a59f4f76b72afb892c2",
-      "heading": "ゴミ箱投入・操作拒否",
-      "position": 32,
-      "section_id": "dl-ehpg9j"
-    },
-    {
-      "content_hash": "895abe4778c90b0fcad04f474cf3f26f893800685a17fe90fb8c896896485b65",
-      "heading": "設計思想 — 二層検索アーキテクチャ (PHIL-01)",
-      "position": 3,
-      "section_id": "dl-nrj3cb"
-    },
-    {
-      "content_hash": "91ad0e83c53534f4e3a9bcb48c102917f21c5d1d249bacc9bd9e3f8056b7d816",
+      "content_hash": "072e4142949c013b3ef1fd5b5d9964e4ef6b3f265397b69df3510721f8ade9fe",
       "heading": "処理",
       "position": 17,
       "section_id": "dl-j5prz8"
     },
     {
-      "content_hash": "920463b6f5f4a5ee9a955cca220fb9b9e842f7082503e412ee656a8b25c12a8c",
-      "heading": "FNC-007 KEY のゴミ箱管理（ユーザー主導のゴミ箱投入・自動最終処分）",
-      "position": 31,
-      "section_id": "dl-8r71xf"
-    },
-    {
-      "content_hash": "9dbb42cfea90f3c664299af0258d4435b85d71440824c774c374a63e124dbb7d",
-      "heading": "変更履歴",
-      "position": 43,
-      "section_id": "dl-0vygtx"
-    },
-    {
-      "content_hash": "a14ab139536aa28626b5a13c7823eb1c527459f0af0997220a8a225dfb1f34bf",
-      "heading": "処理",
-      "position": 28,
-      "section_id": "dl-y9kx20"
-    },
-    {
-      "content_hash": "a7a28653bc1790731f7dbe2f33685c124be5e94d604cba156e49fc43b7279d32",
-      "heading": "入力パラメータ",
-      "position": 16,
-      "section_id": "dl-vrjcrm"
-    },
-    {
-      "content_hash": "b44fa218232c3cf8d192753cf6aa90bd69596a0ba8eb380b129a60dd7f4acbd7",
-      "heading": "出力",
-      "position": 23,
-      "section_id": "dl-cs6498"
-    },
-    {
-      "content_hash": "b4ee14803a8ff12da02c0ebbb5dd46075f09fd3af627042c15391a992cd5166e",
-      "heading": "入力パラメータ（sync_documents）",
-      "position": 27,
-      "section_id": "dl-zq44xs"
-    },
-    {
-      "content_hash": "bd2810a89a75e51efaa7aec5ca5376b8b36279f5cf6e7727fd233ef5d8d6edd5",
-      "heading": "FNC-003 ドキュメント検索（query）",
-      "position": 18,
-      "section_id": "dl-wzdz4z"
-    },
-    {
-      "content_hash": "c1bdbb2219229cfd503f9dcb7240c8a3010297ca342d2176a2a241e56cf61b44",
-      "heading": "Embedding",
-      "position": 10,
-      "section_id": "dl-5xgmz6"
-    },
-    {
-      "content_hash": "c272fe80d00cfe15ae04aa864bf7b529da07aa3a94e54fca4587da24090eb2bd",
-      "heading": "非機能要件",
-      "position": 40,
-      "section_id": "dl-wj6j9p"
-    },
-    {
-      "content_hash": "de2a9817781305c971d951d4786f8c28d35c1be2e05c429c81bf1adb7e20e1f6",
+      "content_hash": "161de231e2162cecf5351b87018f316b9771e97d98e3df975d68f0daf5ac82a8",
       "heading": "APP-001 doc-db MCP Server 要件定義書",
       "position": 0,
       "section_id": "dl-7xvdfh"
     },
     {
-      "content_hash": "e2e6b14e36632b99bbea06e28153d0feb4ecbe8d8e1d64dd92f15ab3f50fa39a",
-      "heading": "チャンク分割",
-      "position": 8,
-      "section_id": "dl-pr26xy"
+      "content_hash": "189c6f5d0b1828cf858bfac81008a4e927a4219ecc4839e18594b475a4c37dda",
+      "heading": "出力",
+      "position": 23,
+      "section_id": "dl-cs6498"
     },
     {
-      "content_hash": "e7b51d8e4e787e6ef2fbac7ecbdba384e56efebdaa4b26f5f77f57f365a336d3",
+      "content_hash": "2a709df557e93cbc6b6d054f3bbf8f510d5a34920d27b26c17269637e7b4324e",
+      "heading": "検索品質（QLT）",
+      "position": 21,
+      "section_id": "dl-t0na99"
+    },
+    {
+      "content_hash": "2e489b40a13565c3019093a82b8b7467d8e3fc56bc5c4ea9ee5643b2c301c81a",
+      "heading": "入力パラメータ（sync_documents）",
+      "position": 27,
+      "section_id": "dl-zq44xs"
+    },
+    {
+      "content_hash": "2fdfbf7fd5f35db2bbc9d2af2619cc6c0c413e7c84385bb6e90da2d17ff89311",
+      "heading": "目的 (PUR)",
+      "position": 2,
+      "section_id": "dl-hj5aja"
+    },
+    {
+      "content_hash": "2ff3b1c4a5ff7b849db4fb591e924cfc43ea4c0ada13f24c9c2cbaf872afbaa9",
+      "heading": "Embedding",
+      "position": 10,
+      "section_id": "dl-5xgmz6"
+    },
+    {
+      "content_hash": "3c562f954e6b84f7a7fc57a151da27065eb262ab25b3eed2af5567d2c69afc20",
+      "heading": "FNC-007 KEY のゴミ箱管理（ユーザー主導のゴミ箱投入・自動最終処分）",
+      "position": 31,
+      "section_id": "dl-8r71xf"
+    },
+    {
+      "content_hash": "3e6f8cf7b14cd78b2507d675036a047c84296e20acdd4f0360c571e940d99162",
+      "heading": "非機能要件",
+      "position": 40,
+      "section_id": "dl-wj6j9p"
+    },
+    {
+      "content_hash": "423b2680037aaa17b223b42933eaf3e2028c17efe31ff2ede4c00de498248773",
+      "heading": "外部依存",
+      "position": 37,
+      "section_id": "dl-j86zd7"
+    },
+    {
+      "content_hash": "48944756c54c261139fc4a6008312df7b27c26f4830c91d10239041378011aa2",
+      "heading": "入力パラメータ",
+      "position": 19,
+      "section_id": "dl-5qttzj"
+    },
+    {
+      "content_hash": "4a015d3fd4f7fdaaa03d7272f3a47fc1842844f12d3cbfaf671602c5d8a88ad8",
+      "heading": "FNC-004 インデックス管理",
+      "position": 24,
+      "section_id": "dl-3zqnsd"
+    },
+    {
+      "content_hash": "4cb1a2ff2019ce21994ae5a878db1298b83ad7cda39c1b6aa4ca334f16d2a7d8",
+      "heading": "FNC-005 廃棄ポリシー（廃止 — FNC-007 参照）",
+      "position": 25,
+      "section_id": "dl-2k9ymh"
+    },
+    {
+      "content_hash": "4dab33e7b3ba2092fcd473af52c91623faa076a092f9e2c307f0c4534347d68b",
+      "heading": "処理",
+      "position": 28,
+      "section_id": "dl-y9kx20"
+    },
+    {
+      "content_hash": "4ede4bdcc2d1efd8668f77f534393b86b60b2989bd4dab70e76b35935c476f99",
+      "heading": "前提条件",
+      "position": 4,
+      "section_id": "dl-fvdchq"
+    },
+    {
+      "content_hash": "54a1e73df1d5e18608da9c1187e1b90934b22d7948e1877730f2b68f5bf10032",
+      "heading": "削除予約と起動時ガベージコレクション",
+      "position": 30,
+      "section_id": "dl-beykc6"
+    },
+    {
+      "content_hash": "5fdd34d413c712fe2dffd4472a002e376b225a765695f4746966e7d5ff022e42",
+      "heading": "設計と実装の一致 (VER)",
+      "position": 39,
+      "section_id": "dl-jrfdf6"
+    },
+    {
+      "content_hash": "635d494c3fa7c60717c41607ea50d54ac16694b0fb83b690759f5dfe3bdbaad6",
+      "heading": "文書の取り込み",
+      "position": 11,
+      "section_id": "dl-hd3x8j"
+    },
+    {
+      "content_hash": "6dc6c9ef3ffcf92771bf3edc7cf1e0da6346f6dda2d9ff04cc87674280e1fdb5",
       "heading": "FNC-002 ドキュメント削除（delete_documents / delete_series）",
       "position": 15,
       "section_id": "dl-kqp87c"
     },
     {
-      "content_hash": "e92056b3d1c9715ca4ec01d10db03956c7292f1a093f3bb399a00d877ea13046",
+      "content_hash": "74a64577528728307ca0cc39efc02a83f2fb89d5e0c845872cdacd92113cde36",
+      "heading": "自動最終処分",
+      "position": 34,
+      "section_id": "dl-wcxvrf"
+    },
+    {
+      "content_hash": "8f61f13b9ddb9d1cdfff7a237120849685ca822fbe1333780c8482e96018cbc1",
+      "heading": "検索処理",
+      "position": 20,
+      "section_id": "dl-rg7gdf"
+    },
+    {
+      "content_hash": "9650693ae2d30aa73859c3c7bd639b00f6f79a315ba1d8af37781987bfd3cb2d",
+      "heading": "概要",
+      "position": 1,
+      "section_id": "dl-yhrvvm"
+    },
+    {
+      "content_hash": "9d24dbf7fac8860c6d3e7bac477f7c4ba631463d5b7fb82f159ba7445e331f37",
+      "heading": "要件一覧",
+      "position": 5,
+      "section_id": "dl-svpf60"
+    },
+    {
+      "content_hash": "9d4788992b0dc6eb56abf3ad439c06160a205704f59a9d11da68b18061b553bb",
+      "heading": "未確定事項",
+      "position": 42,
+      "section_id": "dl-txnk6b"
+    },
+    {
+      "content_hash": "9ebb5ea760417be2ac37de40f6de144f5271ccca6c4f79bd448e06829d131174",
+      "heading": "ゴミ箱投入・操作拒否",
+      "position": 32,
+      "section_id": "dl-ehpg9j"
+    },
+    {
+      "content_hash": "a326bde2dd626a5973a808566991970b0518155b008cca6a508378410e7005c2",
+      "heading": "入力パラメータ",
+      "position": 16,
+      "section_id": "dl-vrjcrm"
+    },
+    {
+      "content_hash": "a4b12ee8506a61f4808c91304f8a9bcebf4e3ef6f1aeb0ce7d1a871b07bdeb7c",
+      "heading": "スコープ外（後回し）",
+      "position": 41,
+      "section_id": "dl-vy8vp5"
+    },
+    {
+      "content_hash": "a5cc96bafed6b868fdfc9341f035fc4f55a28fd6dc9be19d184727c104c27188",
+      "heading": "エラーケース",
+      "position": 35,
+      "section_id": "dl-jr4k3f"
+    },
+    {
+      "content_hash": "acfd35ab67396c8bb3cb71c842107182c3037546f07e30152b709771fcc0f9cd",
+      "heading": "FNC-003 ドキュメント検索（query）",
+      "position": 18,
+      "section_id": "dl-wzdz4z"
+    },
+    {
+      "content_hash": "b38ac47cdced5a4fe59416a240d7e3eca342bbb956d97b79f13af200f81cdec4",
+      "heading": "出力",
+      "position": 14,
+      "section_id": "dl-k1yshm"
+    },
+    {
+      "content_hash": "b938d5d871e744c261db8ab19cbb0013ba396fb24e704f5fe5d4a606fc58966a",
+      "heading": "チャンク分割",
+      "position": 8,
+      "section_id": "dl-pr26xy"
+    },
+    {
+      "content_hash": "be2131b24be568880abdac95d07e4c4428f4b8135c77a51716eff91b40646b22",
+      "heading": "差分管理",
+      "position": 9,
+      "section_id": "dl-nq3kc4"
+    },
+    {
+      "content_hash": "c22b80b40a41643c590fe728e71c70b6dc77ea5dab99fc6bdc208d02da58228f",
+      "heading": "設定（CFG）",
+      "position": 38,
+      "section_id": "dl-0x9mdh"
+    },
+    {
+      "content_hash": "c91c8d4ee6f6765dc411dc91bcad077063882e1111ae31dbd17358a162596ef1",
+      "heading": "FNC-001 ドキュメント追加・更新（upsert_documents）",
+      "position": 6,
+      "section_id": "dl-g17ncy"
+    },
+    {
+      "content_hash": "ca40ce53923340494ed6fe91fdec62337e9fb28d53e01d63122253b5251017c5",
+      "heading": "特殊な語（SPC）",
+      "position": 22,
+      "section_id": "dl-znksqx"
+    },
+    {
+      "content_hash": "d268514981ef3caa62d38e13edc6892b0e74858bd4c9c01e94905c227f4f336b",
+      "heading": "実ファイルからの本文の復元（本文を DB にコピーしない）",
+      "position": 12,
+      "section_id": "dl-h77037"
+    },
+    {
+      "content_hash": "d68fdc535decd60203df94727ca77d3e5a4d565f4b4aff97950872fb9181961e",
       "heading": "エラー種別の機械判別（ERR-01）",
       "position": 36,
       "section_id": "dl-jbsggr"
     },
     {
-      "content_hash": "f3b4251b2c302261d29f8bd47b26250dc704e95eb158545626b5a89c3d412298",
-      "heading": "概要",
-      "position": 1,
-      "section_id": "dl-yhrvvm"
+      "content_hash": "d77ad182e60f34ebc246ebd259a77568008abf970e16f465b6a30f6033f58994",
+      "heading": "入力パラメータ",
+      "position": 7,
+      "section_id": "dl-ccbnvy"
+    },
+    {
+      "content_hash": "f208f924818f8960162535562842e93aaa54df868625aca83166e86ff70d3ef1",
+      "heading": "ゴミ箱一覧・復活",
+      "position": 33,
+      "section_id": "dl-hrasj3"
+    },
+    {
+      "content_hash": "f6ec16b145a383adbac32a069c49e3ca5cca4940a4ed4acf9242882d4035ad31",
+      "heading": "文書の識別子（file_id）",
+      "position": 13,
+      "section_id": "dl-ad30h8"
+    },
+    {
+      "content_hash": "f93d83c0b6df26f9725adc7a10f84aa29a79fb220531ae64bb85e8c6b89a33ba",
+      "heading": "変更履歴",
+      "position": 43,
+      "section_id": "dl-0vygtx"
+    },
+    {
+      "content_hash": "fd4c357800c214f60f03b53d46d30b6b763d1a1d72887152ae0f7db05e3cff4d",
+      "heading": "設計思想 — 二層検索アーキテクチャ (PHIL-01)",
+      "position": 3,
+      "section_id": "dl-nrj3cb"
     }
   ],
   "summary": [

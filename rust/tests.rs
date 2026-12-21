@@ -925,7 +925,12 @@ async fn all_returns_merged_pool_and_greps_only_literals() {
         )
         .route(
             "/chat/completions",
-            post(|| async { (axum::http::StatusCode::INTERNAL_SERVER_ERROR, "{}") }),
+            post(|| async {
+                (
+                    axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                    r#"{"error":{"type":"server_error","code":"overloaded","message":"busy; key sk-proj-secret123"}}"#,
+                )
+            }),
         );
     let (api_url, api_task) = bind(mock).await;
     let inference = Inference::mock(&cfg, api_url).unwrap();
@@ -990,13 +995,14 @@ async fn all_returns_merged_pool_and_greps_only_literals() {
         rerank["results"][0]["score"].as_f64().unwrap() > 0.0,
         "{rerank}"
     );
-    assert!(
-        rerank["warnings"][0]
-            .as_str()
-            .unwrap()
-            .starts_with("rerank failed, kept merged order"),
+    // 警告には、状態コードに加えて応答本文の要点（JSON の error.*）を添える。キーらしい文字列は伏せる（DES-001 §10.2）。
+    assert_eq!(
+        rerank["warnings"][0].as_str().unwrap(),
+        "rerank failed, kept merged order: 推論 API が HTTP 500 を返しました\
+         （type=server_error code=overloaded message=busy; key sk-***）",
         "{rerank}"
     );
+    assert!(!rerank.to_string().contains("secret123"), "{rerank}");
 
     server.stop_jobs().await;
     task.abort();

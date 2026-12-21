@@ -1,5 +1,5 @@
 {
-  "applied_hash": "0b8b653befbaf849022ba9b0ad17b17d06a9447d96f12955a83b13b2070a34ca",
+  "applied_hash": "ade5b8e8dd482b9f556f0870458498211910e0d69bbbd886de655220335201c6",
   "content_hash": "296ff0fc32f6a5aed54b5d6848b0a0bc647625ef0957b98eb51eff3cc4e37612",
   "doc_link_id": "dl-1k1nt8",
   "keywords": [
@@ -19,349 +19,363 @@
   },
   "path": "docs/specs/base/design/DES-001_doc_db_mcp_server_design.md",
   "purpose": "APP-001 に基づき、Rust 版 doc-db MCP Server の文書登録・ハイブリッド検索・インデックス管理の設計と、その検証方法を定義する。",
-  "references": [],
+  "references": [
+    {
+      "check": {
+        "found_path": "docs/specs/local-embedding/design/DES-004_local_inference_design.md",
+        "result": "match",
+        "scope": "docs/specs/local-embedding/design"
+      },
+      "kind": "document",
+      "position": 0,
+      "recorded_path": "../../local-embedding/design/DES-004_local_inference_design.md",
+      "source_section_id": null,
+      "target_doc_id": "dl-p01qxn",
+      "target_section_id": null
+    }
+  ],
   "sections": [
     {
-      "content_hash": "07c7d3751ed156f25a5686aeaec0abee1723c957de2c469f56b6a02b3dd37d0c",
-      "heading": "4. データモデル",
-      "position": 9,
-      "section_id": "dl-rzy9af"
-    },
-    {
-      "content_hash": "17ff358490d19e64c13992ac78522265ae861209129ded670fd31fdb4aefe2c4",
-      "heading": "3.2 主要な型関係",
-      "position": 8,
-      "section_id": "dl-3t4e84"
-    },
-    {
-      "content_hash": "19d71281e4c36d93c0511f366759ddf582858d28c956cb0d4943bf31128b8c1a",
-      "heading": "10. エラーハンドリング方針",
-      "position": 48,
-      "section_id": "dl-8bj3b1"
-    },
-    {
-      "content_hash": "1a55de4b2707f82f90c43afd119197276c9e0816d54c25f38d13c58c9cb847c0",
-      "heading": "4.3 KEY 単位排他制御（WithKeyLock）",
+      "content_hash": "0096bd6d5455a9da9deac36e31f119543bf26c85a798e506ff9aba49c92a8fa9",
+      "heading": "4.3 KEY 単位排他制御",
       "position": 12,
       "section_id": "dl-62hfx2"
     },
     {
-      "content_hash": "1cfccafe8c135e729c5bdcd8330d849d94eabea0f87d867b06b23563384be992",
-      "heading": "アルゴリズム",
-      "position": 31,
-      "section_id": "dl-kczwyv"
-    },
-    {
-      "content_hash": "1f6eb730c6295caa84946a19727d486189c20a395aeae1d82e89fe65b4b872c3",
-      "heading": "13. マイグレーション（FNC-007: TTL/LRU → ゴミ箱への移行）",
-      "position": 55,
-      "section_id": "dl-a63gjy"
-    },
-    {
-      "content_hash": "20e45b6f03cd72c93172165577fb34f81011bcb9864f9694deb68f5452842b39",
-      "heading": "10.2 Embedding 失敗の識別子と欠けた Embedding の補充（Rust 版）",
-      "position": 50,
-      "section_id": "dl-ddb2x1"
-    },
-    {
-      "content_hash": "2155343000a6eabaf798abb45c23c6bf6bb5ad4b9d108557ce7fe8218f15a9f5",
-      "heading": "5.4 sync_documents シーケンス（FNC-006 SYN-01〜08）",
-      "position": 21,
-      "section_id": "dl-ywn5rz"
-    },
-    {
-      "content_hash": "248a8846e46329694554fbf5b002c6e72727eee8b8aaf013755526720be031ee",
-      "heading": "3.1 パッケージ一覧",
-      "position": 7,
-      "section_id": "dl-qz47cg"
-    },
-    {
-      "content_hash": "25fc4d283fc4d0623c0edc3ee0dd3ff0fbe6452f483dfac35dba5458135ed51d",
-      "heading": "2. アーキテクチャ概要",
-      "position": 3,
-      "section_id": "dl-k8myz0"
-    },
-    {
-      "content_hash": "2d35b23215a69228e6165ee70b4ab1c45a120a4ebf247dd40a8318bfba65bb5a",
-      "heading": "6.6 Rerank（オプション）",
-      "position": 34,
-      "section_id": "dl-trrn09"
-    },
-    {
-      "content_hash": "34e3046da20284b1ff95e8feafa33c67f8d58cf3095eee10993bc28532e93861",
-      "heading": "8. ゴミ箱管理と自動最終処分（自動最終処分ワーカー）",
-      "position": 38,
-      "section_id": "dl-79mz1c"
-    },
-    {
-      "content_hash": "40594846471e8f03515a8b0351a53af00ff99cab3d5597bb95dd3a061fcd352d",
-      "heading": "出力",
-      "position": 32,
-      "section_id": "dl-zt56hg"
-    },
-    {
-      "content_hash": "46755a0dbafc664b6004d36d5923f2ab3f5ccfac8ce684be743dc39496e45823",
-      "heading": "7.2 URL コンテンツ取得（Fetcher）",
-      "position": 37,
-      "section_id": "dl-d4h0zv"
-    },
-    {
-      "content_hash": "4bba803e4556d71ab843ab87dfbf5929518247c8062cf833e98d28fe133f4c94",
-      "heading": "レイヤー構成と依存方向",
-      "position": 5,
-      "section_id": "dl-xtkxbq"
-    },
-    {
-      "content_hash": "4c4401298bfa857f17935998d4c6dc6f822b9a177c87530bfa17e08a0186759d",
-      "heading": "メタデータ",
-      "position": 1,
-      "section_id": "dl-2scaaw"
-    },
-    {
-      "content_hash": "4cbb8a43f07999eeda741c5be9d7b967c02408d1ca18fd087eed453484b8e6b9",
-      "heading": "6. 検索パイプライン詳細",
-      "position": 25,
-      "section_id": "dl-xwnsne"
-    },
-    {
-      "content_hash": "4d76299e6ddf7e2f95bcc8cdb171345fa7893f2742d7844b778138793732bc9a",
-      "heading": "6.1 ベクトル検索（emb）",
-      "position": 26,
-      "section_id": "dl-0cgr7w"
-    },
-    {
-      "content_hash": "4fe213a4cf979b83db2ffe2ad9c30d39634ffa62c1489907cd481c2eea449f00",
-      "heading": "8.5 削除予約の最終処分（GC-02〜04）",
-      "position": 43,
-      "section_id": "dl-qp1w9s"
-    },
-    {
-      "content_hash": "56100a0bbabaa8698f5f136e8edc7b1812779f22b28a647ca2c8d8d0cfdeddbe",
-      "heading": "4.1 SQLite スキーマ",
-      "position": 10,
-      "section_id": "dl-ntx77e"
-    },
-    {
-      "content_hash": "570f8f94f2376e0704611338d88219b30587cba75fa294eb0acf0bab147d30e4",
-      "heading": "9.1 設定方式",
-      "position": 45,
-      "section_id": "dl-02dksd"
-    },
-    {
-      "content_hash": "6118b3a37d5ac9cb632394e6052d60dcee9ddda70ff5fc5f187bc4c6bdfe0049",
-      "heading": "4.5 削除予約と orphan 回収（pending_deletions）",
-      "position": 14,
-      "section_id": "dl-7rm6g9"
-    },
-    {
-      "content_hash": "61b49a3be197c1f1b98a581c5dc8754e887f0fb133a18bb830534dc96322ec76",
-      "heading": "5. ユースケース設計",
-      "position": 17,
-      "section_id": "dl-73t4fg"
-    },
-    {
-      "content_hash": "6fe2b302d72629ee340096358c8a50d151c6f0e3839c8d034ef00eb45a80b25f",
-      "heading": "2.1 二層検索アーキテクチャ (PHIL-01 / PHIL-02)",
-      "position": 4,
-      "section_id": "dl-1yw8ar"
-    },
-    {
-      "content_hash": "782abfdc741082ec22e91a3b018dd5edfa9eec2feb118cef8f3b3e0263464d9b",
-      "heading": "4.6 KEY 単位ゴミ箱状態（keys.trashed_at）と TOCTOU 対策",
-      "position": 16,
-      "section_id": "dl-9vhh2p"
-    },
-    {
-      "content_hash": "78ba60bbdb48add503a05fdf8c34cea6d555bb69fbf25e13dbf6701054d26bbc",
-      "heading": "8.4 KEY ごとのポリシーオーバーライド（廃止）",
-      "position": 42,
-      "section_id": "dl-nt865k"
-    },
-    {
-      "content_hash": "7a1f21aa2206c9b18e1d6d6c6b04b1609090a437c0c34e94e9ebca0e50709b38",
-      "heading": "11.2 検索品質の評価（QLT-02 / QLT-03）",
-      "position": 53,
-      "section_id": "dl-k4geck"
-    },
-    {
-      "content_hash": "84be17a4501e31176c2f78c58fde6af9915965938d4d3f40fc5d2c22b58d7c76",
-      "heading": "5.7 ゴミ箱 KEY への操作拒否シーケンス（FNC-007 TRS-02/03）",
-      "position": 24,
-      "section_id": "dl-pts64k"
-    },
-    {
-      "content_hash": "87eb9b4335843020ca83cc37f848ecc49e7a3220032dd3d737d37dca587c5039",
-      "heading": "改定履歴",
-      "position": 56,
-      "section_id": "dl-6bma89"
-    },
-    {
-      "content_hash": "889d9cba3d2120450012f9c93b143563b5c5a2bee4724c26677ae890c357554e",
-      "heading": "5.2 upsert_documents シーケンス",
-      "position": 19,
-      "section_id": "dl-9ycyjn"
-    },
-    {
-      "content_hash": "948463a6fdff2b2bd4442b664ee94c2f01ed7d90c62783ec4539c35b59910d82",
-      "heading": "7.1 推論の起動と Embedding API",
-      "position": 36,
-      "section_id": "dl-q8sg28"
-    },
-    {
-      "content_hash": "9d17cfffb6445a1e521f7f8ea2fd6ca857e7af5190c10941705dfb1da67401bc",
-      "heading": "3. モジュール設計",
-      "position": 6,
-      "section_id": "dl-6fp3wq"
-    },
-    {
-      "content_hash": "9d775d78eca83a63cfaa392e90afa7b7104f7fa161b9f9ca8f3a4a9db0fbb5be",
-      "heading": "Store メソッド仕様",
-      "position": 15,
-      "section_id": "dl-5zkrps"
-    },
-    {
-      "content_hash": "9f01c3fc61e1e2d374a1723ddde12095f8d0bd35f4205a635482f85353d07aa0",
-      "heading": "11. テスト設計",
-      "position": 51,
-      "section_id": "dl-safn8g"
-    },
-    {
-      "content_hash": "a61eef1fa56c0d8bb0df8af0830d4cf732d3bfad7407dc1eaf25fb371629bdc4",
-      "heading": "6.3 スコア融合（hybrid）",
-      "position": 28,
-      "section_id": "dl-846tab"
-    },
-    {
-      "content_hash": "a65ec3e963f6eacf6c49b4ccb03666c5b1c97461dc5e60787c7d02ae1094d8b3",
-      "heading": "8.1 KEY のゴミ箱投入・復活（FNC-007 TRS-01/04/05）",
-      "position": 39,
-      "section_id": "dl-3hmfsy"
-    },
-    {
-      "content_hash": "a882b86d8776c3290069736a114dd81c8343073649489f8f33263f3adc95a775",
-      "heading": "6.2 BM25 語彙検索（lex）",
-      "position": 27,
-      "section_id": "dl-8v9d71"
-    },
-    {
-      "content_hash": "af6580bf07b5d26540065fb441e3693d1cfea2061bb50a2351cad2d176581f51",
-      "heading": "9. 設定",
-      "position": 44,
-      "section_id": "dl-nfswe9"
-    },
-    {
-      "content_hash": "b06ec11234e04843618a481e0d15cf8a039832ad86bf5e961ac7c930028782e5",
-      "heading": "DES-001 doc-db MCP Server 設計書",
-      "position": 0,
-      "section_id": "dl-n43nhd"
-    },
-    {
-      "content_hash": "b0778444dc7be294f1fdf4afc78a5790d0192567df0fed5faa6f01f6201dffd7",
-      "heading": "11.1 要件・設計とテストの対応表（VER-01 / VER-02）",
-      "position": 52,
-      "section_id": "dl-9xqpgw"
-    },
-    {
-      "content_hash": "b70a0b30db4cb38e12cb32b2624aacd50f352339b90cae27328c72c333eb2b6f",
-      "heading": "9.3 設計判断",
-      "position": 47,
-      "section_id": "dl-mtqr3w"
-    },
-    {
-      "content_hash": "bd6b6fc1901e21daf0e7ab4853298d87de50728afa7eaa82e04baa75be6fe948",
-      "heading": "5.6 自動最終処分シーケンス（FNC-007 TRS-06/07）",
-      "position": 23,
-      "section_id": "dl-jfkmca"
-    },
-    {
-      "content_hash": "bfd26ac452d6a23d769ae2ac5a9a099ecf5cc34c604c000ced19086a3caff33b",
-      "heading": "目的",
-      "position": 30,
-      "section_id": "dl-8dvay5"
-    },
-    {
-      "content_hash": "c7514a5c489d2de2fca8cda0ebe22e787c569a9fd54eb79d73bf5e2fc888b666",
-      "heading": "12. 使用する既存コンポーネント",
-      "position": 54,
-      "section_id": "dl-12b9f3"
-    },
-    {
-      "content_hash": "c999d5ba5175fad7c83462dd1c314faa636d60e2e62db70a40cc8f4c0ba8caeb",
+      "content_hash": "091915bb5c60ea081bd842a815561b71febf9e64d3f374e3ea13cd4417b927b6",
       "heading": "6.4 全文 GREP signal（GRP-01 / GRP-02 / PHIL-01）",
       "position": 29,
       "section_id": "dl-d0ckyw"
     },
     {
-      "content_hash": "d3ece1b91a18816d9e215544037def11e99850e7b9be31bae65a36a1228c09b3",
-      "heading": "1. 概要",
-      "position": 2,
-      "section_id": "dl-pfcf8y"
+      "content_hash": "12a6ff74b911b1c47a340cf74bfa5fdf1c63f7679fcf122a01112d725f22f8ef",
+      "heading": "5. ユースケース設計",
+      "position": 17,
+      "section_id": "dl-73t4fg"
     },
     {
-      "content_hash": "d59baf13a537bdde854988b1163175194b52850dffa37defa64ee7a0fde9c292",
-      "heading": "9.2 設定ファイルスキーマ",
-      "position": 46,
-      "section_id": "dl-nhbzqx"
+      "content_hash": "1a66b0b4181295011a828704b1fc2a523f41064e984333d6f89ec18e785f6820",
+      "heading": "9.3 設計判断",
+      "position": 47,
+      "section_id": "dl-mtqr3w"
     },
     {
-      "content_hash": "d9c9bbf4903f7928d3efa3713f6201dd3ccd23d4d1f5c30d9edce2130fde0ffc",
-      "heading": "5.5 KEY のゴミ箱投入・復活シーケンス（FNC-007 TRS-01/05）",
-      "position": 22,
-      "section_id": "dl-51enyp"
+      "content_hash": "1ef268cfda76a410fd5da3942deabcc1ed7c995ecb8c082d1d52aeaa4adc74bd",
+      "heading": "2.1 二層検索アーキテクチャ (PHIL-01 / PHIL-02)",
+      "position": 4,
+      "section_id": "dl-1yw8ar"
     },
     {
-      "content_hash": "eb95db65b6d78ba96d04454dc5b50c118a8fc760cab4c04094f664deb1e0e222",
+      "content_hash": "2414168f37565f6addf65955cecb009fe8f9111dac38349ff686cfbb18c37617",
+      "heading": "2. アーキテクチャ概要",
+      "position": 3,
+      "section_id": "dl-k8myz0"
+    },
+    {
+      "content_hash": "24d3362cb04728d0fd2d077c6325212b3655963f979a3d4b8cd46eced4d10f50",
+      "heading": "3.1 モジュール一覧",
+      "position": 7,
+      "section_id": "dl-qz47cg"
+    },
+    {
+      "content_hash": "24f0189c8373e0a1c6114d446c88f4503fbe7526afeb99aa2142af18eb6b8a1e",
+      "heading": "4.6 KEY 単位ゴミ箱状態（keys.trashed_at）と TOCTOU 対策",
+      "position": 16,
+      "section_id": "dl-9vhh2p"
+    },
+    {
+      "content_hash": "2fac6f6a2a063c06b13df67a0aa27e36559a05429434f2c1deec8ed2fa543378",
+      "heading": "7.1 推論の起動と Embedding API",
+      "position": 36,
+      "section_id": "dl-q8sg28"
+    },
+    {
+      "content_hash": "35e22317b4c5e79d6c1a4b1f22d1b9ed27cab927e0484c38ada0e904e849aded",
+      "heading": "アルゴリズム",
+      "position": 31,
+      "section_id": "dl-kczwyv"
+    },
+    {
+      "content_hash": "361a63f79d943b0283e874fd0484385080fd4185e4808e84e0c3043a66e2f334",
+      "heading": "6.6 Rerank（オプション）",
+      "position": 34,
+      "section_id": "dl-trrn09"
+    },
+    {
+      "content_hash": "37539dc5306086ff4113cc509051406ce88402155cc6636368b6dbd1a1b0630f",
+      "heading": "3.2 主要なデータの定義",
+      "position": 8,
+      "section_id": "dl-3t4e84"
+    },
+    {
+      "content_hash": "3f028f07b2d5c8f33126b908246b1210a6c442dc0739fb4c82d3ac6dae9ba2de",
+      "heading": "4.5 削除予約と orphan 回収（pending_deletions）",
+      "position": 14,
+      "section_id": "dl-7rm6g9"
+    },
+    {
+      "content_hash": "4113bd7931fe368bdfad71437d5e01ef59b3ebda5add743e1728c698f54ae610",
+      "heading": "メタデータ",
+      "position": 1,
+      "section_id": "dl-2scaaw"
+    },
+    {
+      "content_hash": "427c4ac737595cb132e502e3da6a035772e7fc3ea1e694f67d230013501a936a",
+      "heading": "目的",
+      "position": 30,
+      "section_id": "dl-8dvay5"
+    },
+    {
+      "content_hash": "438374051d452b93e6f9fcf88a87def68c5c377a0d5205f54126657239040d56",
+      "heading": "6.1 ベクトル検索（emb）",
+      "position": 26,
+      "section_id": "dl-0cgr7w"
+    },
+    {
+      "content_hash": "4dfd8f3a376aef734a57d221522e0c586704fe09d8b0e1d46fbad85e87ff86a7",
+      "heading": "8.1 KEY のゴミ箱投入・復活（FNC-007 TRS-01/04/05）",
+      "position": 39,
+      "section_id": "dl-3hmfsy"
+    },
+    {
+      "content_hash": "52dc8c55f7a9d73b75f818477ac6f84fd6785c7437563d80a61dd854e6e58bd9",
+      "heading": "6.3 スコア融合（hybrid）",
+      "position": 28,
+      "section_id": "dl-846tab"
+    },
+    {
+      "content_hash": "580f094ead621fed6e5f410a13c0ddac558bba36595e6e8063b0097e6f8bf069",
+      "heading": "11.2 検索品質の評価（QLT-02 / QLT-03）",
+      "position": 53,
+      "section_id": "dl-k4geck"
+    },
+    {
+      "content_hash": "58936aa46b4110fe71b89de3c8e9641c7bda3b5307b99aa2395ebe196eee453a",
+      "heading": "DES-001 doc-db MCP Server 設計書",
+      "position": 0,
+      "section_id": "dl-n43nhd"
+    },
+    {
+      "content_hash": "64827614aad1c4e7478c20169f8435e2d7d05cdc2ea947a657a795deee44aab4",
+      "heading": "9.1 設定方式",
+      "position": 45,
+      "section_id": "dl-02dksd"
+    },
+    {
+      "content_hash": "649dbb9ab440849477838d33fefbb7c07f2a768bb4f405ca56101d4153212955",
+      "heading": "6. 検索パイプライン詳細",
+      "position": 25,
+      "section_id": "dl-xwnsne"
+    },
+    {
+      "content_hash": "66525c70a946948905f3d62c62140ea6cbfbe1216747d2399f3cee76418e1596",
       "heading": "6.5 Candidate Merge（ALL-01 / QRY-OUT-03）",
       "position": 33,
       "section_id": "dl-svhj7d"
     },
     {
-      "content_hash": "ef012e9a9b870bc087ce122e82e4b0c843ee2c2e654f891d08db59775c56653c",
-      "heading": "5.3 query シーケンス",
-      "position": 20,
-      "section_id": "dl-g7nst7"
+      "content_hash": "68ee66cc2b8d55cf29bfe9985b9e0a86d2d4c2e7372a84d49936daef049f56a7",
+      "heading": "6.2 BM25 語彙検索（lex）",
+      "position": 27,
+      "section_id": "dl-8v9d71"
     },
     {
-      "content_hash": "f371006e65eb1bba61c2e127f4646b6538ef9ca0938ebdba05f950c7dd58ca6b",
-      "heading": "4.4 Embedding Record の series_keys 管理",
-      "position": 13,
-      "section_id": "dl-fep7fw"
+      "content_hash": "6c8eca25203fe27fc90295bca6be52815bd71a294640dabfc5aa058d2a42b8f9",
+      "heading": "8. ゴミ箱管理と自動最終処分",
+      "position": 38,
+      "section_id": "dl-79mz1c"
     },
     {
-      "content_hash": "f46e5de6c15a15e33f54a58c1fd6757868fe9c4ef8719973aebf47a85078c381",
+      "content_hash": "6dc790ee5b181e1c8ab37ff384813533d70daef1360e622c2e4704a3053dff6f",
+      "heading": "5.4 sync_documents シーケンス（FNC-006 SYN-01〜08）",
+      "position": 21,
+      "section_id": "dl-ywn5rz"
+    },
+    {
+      "content_hash": "6ed775eadf759f41c538c35b1127b591027d598bbb331053462cac362b6dbb7f",
+      "heading": "5.5 KEY のゴミ箱投入・復活シーケンス（FNC-007 TRS-01/05）",
+      "position": 22,
+      "section_id": "dl-51enyp"
+    },
+    {
+      "content_hash": "6fd7fed80d5965f7e1e66b83bb4169b858f20a88ad4e3ec5f9896c5fbff1b6f0",
+      "heading": "9.2 設定ファイルスキーマ",
+      "position": 46,
+      "section_id": "dl-nhbzqx"
+    },
+    {
+      "content_hash": "709004aaaf8a3348ca72a7ce3aecba49938174931c3c33e98b4a3b09e1a63354",
       "heading": "10.1 エラー種別の機械判別（APP-001 ERR-01）",
       "position": 49,
       "section_id": "dl-atjy4p"
     },
     {
-      "content_hash": "f77928ebf355832367a2f2e9168fa84f5af0c13854b342102d7b0c4f5961c671",
+      "content_hash": "7612836739820fcb517019bf9cb71aa6a154477c6263bc348efab2156cfacaaa",
+      "heading": "7.2 URL コンテンツ取得（Fetcher）",
+      "position": 37,
+      "section_id": "dl-d4h0zv"
+    },
+    {
+      "content_hash": "7667490627d399e6fe3c2a9b9bc3018409de79ad40c893729a48dcd8299059c9",
+      "heading": "9. 設定",
+      "position": 44,
+      "section_id": "dl-nfswe9"
+    },
+    {
+      "content_hash": "7de6b69d1dbba985964c1a06e35f6f82cdf9f3d804a375470fa2bd1986d59af2",
+      "heading": "4.1 SQLite スキーマ",
+      "position": 10,
+      "section_id": "dl-ntx77e"
+    },
+    {
+      "content_hash": "80416550d521ac2f0449ad4aefea2caedf72d277c7e3bcbe3cb652f06aed0f2d",
+      "heading": "10. エラーハンドリング方針",
+      "position": 48,
+      "section_id": "dl-8bj3b1"
+    },
+    {
+      "content_hash": "8f726a222beec8bde508a8d27f505f58eeb9a99566a5f0298a100f76d3249413",
+      "heading": "5.7 ゴミ箱 KEY への操作拒否シーケンス（FNC-007 TRS-02/03）",
+      "position": 24,
+      "section_id": "dl-pts64k"
+    },
+    {
+      "content_hash": "95dc0d26e7a3d1884462b2f3e05e9823e60452635f72f24255b839e24c13fa36",
+      "heading": "5.3 query シーケンス",
+      "position": 20,
+      "section_id": "dl-g7nst7"
+    },
+    {
+      "content_hash": "99eea06336bd0125d4a96ec3f22be122ed15c563ac9a7d4490f50ab8956b8d50",
+      "heading": "4.4 Embedding Record の series_keys 管理",
+      "position": 13,
+      "section_id": "dl-fep7fw"
+    },
+    {
+      "content_hash": "9c178629534e8e061961b5a872e62976dd2d842e71c991190ae1dc9b9828c057",
+      "heading": "13. マイグレーション（FNC-007: TTL/LRU → ゴミ箱への移行）",
+      "position": 55,
+      "section_id": "dl-a63gjy"
+    },
+    {
+      "content_hash": "9c5b7d661b1ecaa73056290dfec6344654c654a393f4f2876f7456ec5dfcdd1d",
+      "heading": "5.6 自動最終処分シーケンス（FNC-007 TRS-06/07）",
+      "position": 23,
+      "section_id": "dl-jfkmca"
+    },
+    {
+      "content_hash": "9ddcb82aff4295b97fad9d45d957bc2b67d26def0ff82abe4884c7b5a393b63c",
+      "heading": "1. 概要",
+      "position": 2,
+      "section_id": "dl-pfcf8y"
+    },
+    {
+      "content_hash": "9e3b3eac19a2128884be03deb42592a48333d48260fa6203ed8557b3c2f008d9",
+      "heading": "5.2 upsert_documents シーケンス",
+      "position": 19,
+      "section_id": "dl-9ycyjn"
+    },
+    {
+      "content_hash": "9fe4eccdbdb032675f3509f3c1ca0936f4afdababae1c66eb7b296dca8b5ac3c",
+      "heading": "10.2 Embedding 失敗の識別子と欠けた Embedding の補充（Rust 版）",
+      "position": 50,
+      "section_id": "dl-ddb2x1"
+    },
+    {
+      "content_hash": "ba15af9d18c41105979b62847be438aed406fb1d577b06c6586cd34962324c00",
+      "heading": "削除予約の操作",
+      "position": 15,
+      "section_id": "dl-5zkrps"
+    },
+    {
+      "content_hash": "c3395b62e444a3384fa9f753ef74aa8d4b31190ace7173c5b09f8ec35fe7ba0e",
+      "heading": "出力",
+      "position": 32,
+      "section_id": "dl-zt56hg"
+    },
+    {
+      "content_hash": "c42d3676ad1bfac0435fc20b2457186e63a35f2b7aa15a2fb4802611a61cde2f",
       "heading": "7. 外部 API 連携",
       "position": 35,
       "section_id": "dl-th3wpq"
     },
     {
-      "content_hash": "f8265875ad4c24c180b5c433cdc37c90283cc0188275c0244907413370bf4d60",
-      "heading": "8.2 自動最終処分（FNC-007 TRS-06/07）",
-      "position": 40,
-      "section_id": "dl-7vk85v"
+      "content_hash": "c5e61793109d8bbd051a75ea7509bc9ff26b00b5046f956e2da615592e1cbc13",
+      "heading": "8.5 削除予約の最終処分（GC-02〜04）",
+      "position": 43,
+      "section_id": "dl-qp1w9s"
     },
     {
-      "content_hash": "f9394c30d133bc04c79805cd3028c985f5b8df96c6f0ed85894ee0ad6294adba",
+      "content_hash": "cdeb9468064e1f1e552dd0104e7b8d7989fd7e880281641a2c61ba94c674dac5",
       "heading": "5.1 ユースケース一覧",
       "position": 18,
       "section_id": "dl-xr7xk0"
     },
     {
-      "content_hash": "fb271a18d0f4764b5805eb3dac5c5f5f5a24322ae04597777e10b3bed662369d",
+      "content_hash": "d1978e2e68631bbcd6d4e8fb3ab1ffa23cfd293dfba953b686e523cf56208f3b",
+      "heading": "4. データモデル",
+      "position": 9,
+      "section_id": "dl-rzy9af"
+    },
+    {
+      "content_hash": "d1a56d6a1968ddb2306cdbb13141dd7ad6eeb9e26946abe6c821b032528f9034",
+      "heading": "11.1 要件・設計とテストの対応表（VER-01 / VER-02）",
+      "position": 52,
+      "section_id": "dl-9xqpgw"
+    },
+    {
+      "content_hash": "dc6fd17a37111f7e48eee2fe9ca14d2d64972dfe592fc0e25b860d04a427a8a8",
+      "heading": "改定履歴",
+      "position": 56,
+      "section_id": "dl-6bma89"
+    },
+    {
+      "content_hash": "dd8de3d1bdbae5740408ecdbb7b18bb329fa7bf93e514594581130e31a3eff45",
+      "heading": "レイヤー構成と依存方向",
+      "position": 5,
+      "section_id": "dl-xtkxbq"
+    },
+    {
+      "content_hash": "ddebdd40d67f65579b8eab2f8c29bb285b98919f350740386405fd57769e677e",
+      "heading": "8.2 自動最終処分（FNC-007 TRS-06/07）",
+      "position": 40,
+      "section_id": "dl-7vk85v"
+    },
+    {
+      "content_hash": "ddf51103b2877d6dd17ab51e0776ef5d955bc231dbad51e5ddcb245ebf29c4b1",
+      "heading": "12. 使用する既存コンポーネント",
+      "position": 54,
+      "section_id": "dl-12b9f3"
+    },
+    {
+      "content_hash": "df7209cc5e70ceaa4cf3894530ad772c7e1a658d0c45785867060831d845048a",
+      "heading": "3. モジュール設計",
+      "position": 6,
+      "section_id": "dl-6fp3wq"
+    },
+    {
+      "content_hash": "e5e72b81273e64f3f15c8e3b9f3fe438898b718b64aa224f63b74283ec35f62b",
       "heading": "4.2 並行アクセス方針（NFR-02）",
       "position": 11,
       "section_id": "dl-y7qe24"
     },
     {
-      "content_hash": "fd5f44cd65e7fc61bc5599f6e22c9c51cda8e77c445c4485f147b6f7ce91f841",
+      "content_hash": "e816663f8a43f93aaf3e6576d1ae689c5648e3bd7e58317af7ab2dc79793a461",
       "heading": "8.3 series 廃棄ポリシー（解決済み — 削除予約 + 起動時スイープ）",
       "position": 41,
       "section_id": "dl-03yfxf"
+    },
+    {
+      "content_hash": "eb008e882988404b57ad7164b4746c512d22be3ccc8f1255d683a84ded97fbc8",
+      "heading": "11. テスト設計",
+      "position": 51,
+      "section_id": "dl-safn8g"
+    },
+    {
+      "content_hash": "ee69857837b664c4ff95332510af25a8bac1c69fc5d48959287c361b2d268ed1",
+      "heading": "8.4 KEY ごとのポリシーオーバーライド（廃止）",
+      "position": 42,
+      "section_id": "dl-nt865k"
     }
   ],
   "summary": [

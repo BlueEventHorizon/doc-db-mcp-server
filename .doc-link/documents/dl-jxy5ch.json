@@ -1,5 +1,5 @@
 {
-  "applied_hash": "02b76d2ac36896fe6e37475aff4622dfea10fd8b85265287e31eed09abcfa3d4",
+  "applied_hash": "82b8168c4fe10d65f7880dbb2c7ef4feace69a8ef610b417534984f5fb8993cc",
   "content_hash": "7eb0992b055874ed297b9a3dbbc408cf9fdb1e88f63105e7fed6fc74e195ad54",
   "doc_link_id": "dl-jxy5ch",
   "keywords": [
@@ -62,124 +62,124 @@
   ],
   "sections": [
     {
-      "content_hash": "009a550ee7e8358f9a2082b4494eb26f685f4c6fc2bf946f973ee6a061bcebb3",
-      "heading": "APP-004 ローカル推論（Embedding / Rerank）要件定義書",
-      "position": 0,
-      "section_id": "dl-50at4b"
-    },
-    {
-      "content_hash": "06a00bb2cb358f410b80b08c9310564533859e34ac68006ccdebc484565bc575",
-      "heading": "要件一覧",
-      "position": 4,
-      "section_id": "dl-7750e8"
-    },
-    {
-      "content_hash": "0f25411060316b6001cfd258f4223704e15905d26535a39d31c09f754f10009c",
-      "heading": "スコープ外",
-      "position": 18,
-      "section_id": "dl-r8rq4v"
-    },
-    {
-      "content_hash": "18474002f85dc0a3eb90bcc98fa4c3780209c6cfd9d9ad4e55d154da04879a23",
-      "heading": "FNC-408 インストールと案内",
-      "position": 12,
-      "section_id": "dl-krmghv"
-    },
-    {
-      "content_hash": "23e8bfd46cd7458164bbb63f372e5e510c4458a34b366409bac4419a411b89bc",
-      "heading": "エラーケース",
-      "position": 17,
-      "section_id": "dl-d2292c"
-    },
-    {
-      "content_hash": "25df1d6b84f3612ad3ba225fca061f93801b900d31c3410f5949e1adacd2ae08",
-      "heading": "互換性",
-      "position": 16,
-      "section_id": "dl-cbg77q"
-    },
-    {
-      "content_hash": "2605db75da8b805f2389346eb500d199e30504f1873a31318fb6c9e6103b303d",
-      "heading": "FNC-405 [準備の手順]",
-      "position": 9,
-      "section_id": "dl-2qa5fd"
-    },
-    {
-      "content_hash": "3eb8aeda46e824aceec73e574cd47f5c7b3f360453af8173600ba0e4ead7b0ff",
-      "heading": "FNC-403 Embedding",
-      "position": 7,
-      "section_id": "dl-1th94w"
-    },
-    {
-      "content_hash": "3fc43da42cc222e303f0f5180776af9bd1a780d9405438466d03d025065e5d4a",
-      "heading": "前提条件",
-      "position": 3,
-      "section_id": "dl-hzm8a1"
-    },
-    {
-      "content_hash": "4ae2a4799c28849053f64b272bf80ac55e601eb1dfac4e9621cc5e3eb31024f8",
-      "heading": "設定",
-      "position": 14,
-      "section_id": "dl-vc38mv"
-    },
-    {
-      "content_hash": "5af0644c75507743d711dedb3387da34d7db4737fea7c9dae32e4197cf297d23",
-      "heading": "FNC-402 [provider]ごとの DB",
-      "position": 6,
-      "section_id": "dl-488s7n"
-    },
-    {
-      "content_hash": "78f163d323a0900eb7da565ae5e1a6c4256fd6ec4d8f8d1560b99115aeb6e988",
-      "heading": "FNC-407 セキュリティ",
-      "position": 11,
-      "section_id": "dl-z8hszw"
-    },
-    {
-      "content_hash": "7de9f53b5f697883d121d4b47cb8b39cf3a1e01d8f49b7df15e9f43a64f3defb",
-      "heading": "概要",
-      "position": 1,
-      "section_id": "dl-sp12bh"
-    },
-    {
-      "content_hash": "a96004b31b7b1c9357a59a901dbde1d1f8c20d321ee1b0ccd3bcc96aefc653d7",
+      "content_hash": "12b2aa12ca659d9645c9578c0601a1236ae5015eac269addb01a3781eca7671b",
       "heading": "置き換える既存の要件",
       "position": 2,
       "section_id": "dl-snzdy7"
     },
     {
-      "content_hash": "cb82308c255de87110463142490edceeaf285dc8994ff4c24fd44dd86c261fbb",
-      "heading": "FNC-401 [provider]の選択",
-      "position": 5,
-      "section_id": "dl-e3z0v1"
-    },
-    {
-      "content_hash": "d5d203c1d944905f8cf82091324e51d294e1d89da07bb4a6f8500cce6d598aad",
+      "content_hash": "173b5149ceb4842a8c6fa573a81101c2874a558636eb8d5f5ff64e30bd507e16",
       "heading": "未確定事項",
       "position": 19,
       "section_id": "dl-xps7s9"
     },
     {
-      "content_hash": "ddfaf9ffe826df3218de509e67aec24d851f2c36c2642d0248e0a2f052d7233c",
+      "content_hash": "256513637ad4876348eaad6989c7ce67fec12cc22ee9000b1132f51b77c7ee56",
+      "heading": "FNC-404 Rerank",
+      "position": 8,
+      "section_id": "dl-3kfw8e"
+    },
+    {
+      "content_hash": "2fc789b4eae23a9c02964ba0320c6e50a023e6d41135f75617fb78cb78094eba",
+      "heading": "FNC-407 セキュリティ",
+      "position": 11,
+      "section_id": "dl-z8hszw"
+    },
+    {
+      "content_hash": "33d4352216a0324d22489bb61871f792b744c4152ce2f60a7d5cd7321395abe1",
+      "heading": "概要",
+      "position": 1,
+      "section_id": "dl-sp12bh"
+    },
+    {
+      "content_hash": "38880127485e3b8fb7aceb8f95fd15bf4b462b0b609789b378473184a5bc2a6b",
+      "heading": "設定",
+      "position": 14,
+      "section_id": "dl-vc38mv"
+    },
+    {
+      "content_hash": "45272dd008b5b3c5300ecc9978a424a2cb373bffe5803f89ff63714c7bef2b49",
+      "heading": "互換性",
+      "position": 16,
+      "section_id": "dl-cbg77q"
+    },
+    {
+      "content_hash": "5bc1ec6b7dbccb22e7dd004ee80491025b723d7f9b684e24cea29830a57b183e",
+      "heading": "FNC-403 Embedding",
+      "position": 7,
+      "section_id": "dl-1th94w"
+    },
+    {
+      "content_hash": "5f54628ed9ac081029346276d84954fe1f012464996aeed318c959fa7dd9eaa3",
       "heading": "外部依存",
       "position": 13,
       "section_id": "dl-rr67x6"
     },
     {
-      "content_hash": "ec5c3023f0e402c00f0e7198a1f3bbf6852123a38043ad1c36f1aef245c72551",
+      "content_hash": "70aeea975c7c09f5ef2e6eecf6e29fd142400b3d01fc1608993407c031098597",
+      "heading": "FNC-405 [準備の手順]",
+      "position": 9,
+      "section_id": "dl-2qa5fd"
+    },
+    {
+      "content_hash": "765dda37aeeb602f1d51e90ea07c848b18ce60808ac4be5d8cf06f2379b1d135",
+      "heading": "エラーケース",
+      "position": 17,
+      "section_id": "dl-d2292c"
+    },
+    {
+      "content_hash": "b32d0ebd29c9a6e566a51e1ed11f071cf3b5e938927671a3931838ac94e143b4",
+      "heading": "前提条件",
+      "position": 3,
+      "section_id": "dl-hzm8a1"
+    },
+    {
+      "content_hash": "bb24451376bb271fd4c13e328aa3d559d1cb1d6e216c51044c40ec4047545273",
+      "heading": "FNC-401 [provider]の選択",
+      "position": 5,
+      "section_id": "dl-e3z0v1"
+    },
+    {
+      "content_hash": "c04a1ea73db4578b5521d20f27e9a9847fb812fd9d885ebd8c8ab792bd90f949",
+      "heading": "要件一覧",
+      "position": 4,
+      "section_id": "dl-7750e8"
+    },
+    {
+      "content_hash": "d190e0799d6faba6aa3f25369adf0ee7f0cae235d5e7a2bf10ff12baad6c53f4",
+      "heading": "FNC-402 [provider]ごとの DB",
+      "position": 6,
+      "section_id": "dl-488s7n"
+    },
+    {
+      "content_hash": "dea7bf63d3977f1179acf629c2475a9bc550cef60ab66501069514981e3ce29d",
+      "heading": "スコープ外",
+      "position": 18,
+      "section_id": "dl-r8rq4v"
+    },
+    {
+      "content_hash": "e0f2a9a5aecbbe78110932cd48ed1556388aa9c242eba17f5aae69bdfa03071f",
       "heading": "FNC-406 動作環境の確認",
       "position": 10,
       "section_id": "dl-h4x5tt"
     },
     {
-      "content_hash": "f361e0f16f24bbc19f594f91b16a86cbe0d39fa5c9ba6fc9010ae6e8ca8baacb",
+      "content_hash": "e2211445058a746b120145f9e47463093a656a117b52c70940e6e03573f8e0c5",
+      "heading": "APP-004 ローカル推論（Embedding / Rerank）要件定義書",
+      "position": 0,
+      "section_id": "dl-50at4b"
+    },
+    {
+      "content_hash": "f4b58f4b56a83ddc90d854a2ee3125085d9c4c945959fc6aaf2c5e5d7e68816e",
+      "heading": "FNC-408 インストールと案内",
+      "position": 12,
+      "section_id": "dl-krmghv"
+    },
+    {
+      "content_hash": "f957be22a2a19847d06e484b9a8849f3436ee5da54e1d246d36d58c57438a88c",
       "heading": "検索品質",
       "position": 15,
       "section_id": "dl-6jn5v5"
-    },
-    {
-      "content_hash": "f67c0aff1446ec67282cd20cc86c677e91126d05dc9e347dc8ce2527920ddbbe",
-      "heading": "FNC-404 Rerank",
-      "position": 8,
-      "section_id": "dl-3kfw8e"
     }
   ],
   "summary": [

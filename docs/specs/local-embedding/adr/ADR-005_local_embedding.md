@@ -2,11 +2,11 @@
 doc_link_id: dl-badszx
 ---
 
-# ADR-005 local-embedding の決定記録 dl-gay83x
+# ADR-005 local-embedding の決定記録 <!-- dl-gay83x -->
 
-## 1. ローカル推論サーバーに Text Embeddings Inference（TEI）を使う dl-0chgs1
+## 1. ローカル推論サーバーに Text Embeddings Inference（TEI）を使う <!-- dl-0chgs1 -->
 
-### 1.1 コンテキスト dl-ka3n3h
+### 1.1 コンテキスト <!-- dl-ka3n3h -->
 
 doc-db の `provider=local` は、Embedding と Rerank の推論をローカル推論サーバーに任せる。そのサーバーに何を使うかを選んだ決定の時期は不明で、選定当時の比較記録はリポジトリに無い。
 
@@ -20,7 +20,7 @@ doc-db の `provider=local` は、Embedding と Rerank の推論をローカル�
 4. Apple Silicon の Mac で動く（[動作環境の確認][dl-h4x5tt] の ENV-401 の対応する OS・CPU）
 5. OpenAI と同じ `/v1/embeddings` で呼べる（[DES-004 §6.2][dl-4jhag3] の Embedder の設計）
 
-### 1.2 決定 dl-pt0v09
+### 1.2 決定 <!-- dl-pt0v09 -->
 
 doc-db のローカル推論サーバー（`provider=local` の Embedding と Rerank）に、Hugging Face の Text Embeddings Inference（TEI）を使う。Embedding 用と Rerank 用に 2 プロセスを起動する。
 
@@ -39,7 +39,7 @@ doc-db のローカル推論サーバー（`provider=local` の Embedding と Re
 - 「ADR に書く TEI の採用理由をどうしますか？（決定の時期と当時の理由は不明です）」への回答: 「現在の要件での再確認を、理由として承認（推奨）」
 - 「llama.cpp: 棄却の理由がありません。どう記録しますか？」への回答: 「未確認のため採否を保留と記録（推奨）」
 
-### 1.3 検討した代替案 dl-jb54x9
+### 1.3 検討した代替案 <!-- dl-jb54x9 -->
 
 調査は、2026-12-16 時点の公式の README・ドキュメントを読んだ範囲で行った。「記載が見つからなかった」は、機能が無いことの確認ではない。
 
@@ -56,7 +56,7 @@ llama.cpp（llama-server）は、棄却していない。`--rerank` と `--embed
 - ruri-v3 が GGUF で使えるか
 - メモリ使用量の比較
 
-### 1.4 影響 dl-scamv4
+### 1.4 影響 <!-- dl-scamv4 -->
 
 この決定による影響は次のとおりである。
 
@@ -69,10 +69,10 @@ llama.cpp（llama-server）は、棄却していない。`--rerank` と `--embed
 - 本決定の理由は、現在の要件での再確認であり、当時の比較に基づかない
 - llama.cpp の採否は決まっておらず、§1.3 の 4 点が未確認である
 
-[app-004]: ../requirements/APP-004_local_embedding_spec.md "02b76d2ac368 dl-jxy5ch"
-[dl-1th94w]: ../requirements/APP-004_local_embedding_spec.md#fnc-403-embedding-dl-1th94w "3eb8aeda46e8 dl-1th94w"
-[dl-3kfw8e]: ../requirements/APP-004_local_embedding_spec.md#fnc-404-rerank-dl-3kfw8e "f67c0aff1446 dl-3kfw8e"
-[dl-2qa5fd]: ../requirements/APP-004_local_embedding_spec.md#fnc-405-準備の手順-dl-2qa5fd "2605db75da8b dl-2qa5fd"
-[dl-h4x5tt]: ../requirements/APP-004_local_embedding_spec.md#fnc-406-動作環境の確認-dl-h4x5tt "ec5c3023f0e4 dl-h4x5tt"
-[dl-z8hszw]: ../requirements/APP-004_local_embedding_spec.md#fnc-407-セキュリティ-dl-z8hszw "78f163d323a0 dl-z8hszw"
-[dl-4jhag3]: ../design/DES-004_local_inference_design.md#62-推論の窓口networkrs-dl-4jhag3 "1f8b0111ed4d dl-4jhag3"
+[app-004]: ../requirements/APP-004_local_embedding_spec.md "82b8168c4fe1 dl-jxy5ch"
+[dl-1th94w]: ../requirements/APP-004_local_embedding_spec.md#fnc-403-embedding "5bc1ec6b7dbc dl-1th94w"
+[dl-3kfw8e]: ../requirements/APP-004_local_embedding_spec.md#fnc-404-rerank "256513637ad4 dl-3kfw8e"
+[dl-2qa5fd]: ../requirements/APP-004_local_embedding_spec.md#fnc-405-準備の手順 "70aeea975c7c dl-2qa5fd"
+[dl-h4x5tt]: ../requirements/APP-004_local_embedding_spec.md#fnc-406-動作環境の確認 "e0f2a9a5aecb dl-h4x5tt"
+[dl-z8hszw]: ../requirements/APP-004_local_embedding_spec.md#fnc-407-セキュリティ "2fc789b4eae2 dl-z8hszw"
+[dl-4jhag3]: ../design/DES-004_local_inference_design.md#62-推論の窓口networkrs "1c5d0dea9d22 dl-4jhag3"

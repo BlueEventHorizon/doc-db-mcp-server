@@ -1,5 +1,5 @@
 {
-  "applied_hash": "4a0c723fa606b0574c7737c00b92672c934a2d80d06647551e04c07ee3e3c531",
+  "applied_hash": "e65c02501a4ba15d73e76c48b889e823e05eeeefc07ccecee1a33a7009cb81a6",
   "content_hash": "4a0c723fa606b0574c7737c00b92672c934a2d80d06647551e04c07ee3e3c531",
   "doc_link_id": "dl-6j8e4c",
   "keywords": [
@@ -15,51 +15,51 @@
   "last_check": {
     "result": "success"
   },
-  "path": "docs/specs/base/design/ADR-003_ttl_lru_replaced_by_user_driven_trash.md",
+  "path": "docs/specs/base/adr/ADR-003_ttl_lru_replaced_by_user_driven_trash.md",
   "purpose": "必要なインデックスの誤削除を防ぐため、TTL/LRU の自動削除を廃止し、利用者の明示操作と復活猶予を備えたゴミ箱方式へ転換した理由を記録する。",
   "references": [],
   "sections": [
     {
-      "content_hash": "02b5426147952a93195abfd8ebf657c7f98fc4c082a58972f4aba9a03cc78843",
-      "heading": "2. 決定",
-      "position": 3,
-      "section_id": "dl-kmbj86"
-    },
-    {
-      "content_hash": "0e25fec61380c13f6eea2e6ba5c3284773e94a99b17cbadde8792e6dbac17db3",
+      "content_hash": "0042ebe9faf9e7776d01ae60ce95056e6814c4166529e6c55af5849777dacbe2",
       "heading": "ADR-003 TTL/LRU 自動削除を廃止しユーザー主導のゴミ箱方式へ転換する",
       "position": 0,
       "section_id": "dl-tjf9m6"
     },
     {
-      "content_hash": "8fa861decec0025c40f764752bf99361f0ab955001b99298c8f1a333ea04ed2e",
+      "content_hash": "37ab65e34ad948be3f44cd477285ded85b242921af98194e1f9e2b7cc881de94",
       "heading": "メタデータ",
       "position": 1,
       "section_id": "dl-98gy08"
     },
     {
-      "content_hash": "93e48b7e09524e3feeef5be115e68481e03483fb44058f85534ff6cabb8f0b67",
-      "heading": "4. 影響",
-      "position": 5,
-      "section_id": "dl-9et13r"
-    },
-    {
-      "content_hash": "999f952c7cdee2ecfbae389a6ba8a1796c8d7a8b019eabaf6761c51c681f3178",
+      "content_hash": "49743000fe67a8b3a350033af3672f7ebd63484c919bb9e039510b530e9125a3",
       "heading": "3. 検討した代替案",
       "position": 4,
       "section_id": "dl-vyde3m"
     },
     {
-      "content_hash": "9deb04a4a7e0a8f57b0b2f8345f8db50d90179de8d3be11ca78e0a422e8bb09b",
-      "heading": "1. コンテキスト",
-      "position": 2,
-      "section_id": "dl-sg2mak"
-    },
-    {
-      "content_hash": "fed6fc6963565b30328074171e325b81872caf33fc915c5977a2a4df469d747b",
+      "content_hash": "96b96775fe3b7a5a479bb8c176f23c77ad5c0f9ea50fe3e767e5ba578806fde9",
       "heading": "5. ステータス履歴",
       "position": 6,
       "section_id": "dl-qntt2q"
+    },
+    {
+      "content_hash": "a442ab7cb8faa17e407bb39e51561c858f3656f00ca05c3f3d7fb5a1e0456b5b",
+      "heading": "4. 影響",
+      "position": 5,
+      "section_id": "dl-9et13r"
+    },
+    {
+      "content_hash": "b7dfb5e4050cf8bd005c8c5fe87087b1c729beb9707a958a882109adce3752c5",
+      "heading": "2. 決定",
+      "position": 3,
+      "section_id": "dl-kmbj86"
+    },
+    {
+      "content_hash": "f2ee7a09396b970ce4c72cda6b27371e0ca90e8c92d93db3cdba337186d157c3",
+      "heading": "1. コンテキスト",
+      "position": 2,
+      "section_id": "dl-sg2mak"
     }
   ],
   "summary": [
