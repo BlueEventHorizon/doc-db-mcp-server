@@ -105,7 +105,7 @@ pub struct Rerank {
 impl Default for Rerank {
     fn default() -> Self {
         Self {
-            model: "gpt-4o-mini".into(),
+            model: "gpt-6-luna".into(),
             factor: 3,
             timeout_seconds: 30,
         }

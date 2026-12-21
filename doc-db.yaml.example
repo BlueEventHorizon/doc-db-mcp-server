@@ -42,7 +42,7 @@ embedding:
 
 # model・timeout_seconds は provider openai の値（CFG-403）、factor は両 provider 共通（CFG-406）。各項目を省略できる。
 rerank:
-  model: "gpt-4o-mini"             # LLM Rerank モデル
+  model: "gpt-6-luna"              # LLM Rerank モデル（gpt-4o-mini は 2027-01-14 に停止予定）
   factor: 3                        # Rerank に渡す件数の倍率（top_n × factor 件。RR-03・RR-403。省略時 3）
   timeout_seconds: 30              # API タイムアウト
 

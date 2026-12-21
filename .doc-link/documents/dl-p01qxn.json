@@ -1,5 +1,5 @@
 {
-  "applied_hash": "a0b70c1980b201e4d8bfb1baf073aaa766d904ac34573f3085e1b8c561425f5d",
+  "applied_hash": "a7faabe9c68ab71320ac23ab59909054f1ca6afd8f06e335a1ddc51c17aa72ed",
   "content_hash": "07d4a6effc57e14771ec30c2bb091e83da89277f2ed9c736b707fd9004836209",
   "doc_link_id": "dl-p01qxn",
   "keywords": [
@@ -94,12 +94,6 @@
       "section_id": "dl-aq1r3s"
     },
     {
-      "content_hash": "03ee85a8a352aba1348c6500f3801d55e95c58d0df815adb466a069a23742ca3",
-      "heading": "6.1 設定（CFG-401〜406）",
-      "position": 15,
-      "section_id": "dl-898fef"
-    },
-    {
       "content_hash": "045d2f2643bcf9fa15f971be646b3bc1892b4bdc6f24449cfc0e19eaa09c464a",
       "heading": "6.6 検索の結果（PRV-07・CMP-401）",
       "position": 20,
@@ -130,6 +124,12 @@
       "section_id": "dl-se8gf6"
     },
     {
+      "content_hash": "53ca7ed0734dafcc2bdb9a48053dc072eaf15633658072889a4d6e5cc74c9d43",
+      "heading": "6.1 設定（CFG-401〜406）",
+      "position": 15,
+      "section_id": "dl-898fef"
+    },
+    {
       "content_hash": "567b1b726be88075a6b76ae83838e388257079a481bdabc7e1d41ffee8680c25",
       "heading": "6.10 評価（QLT-403）",
       "position": 24,
@@ -140,12 +140,6 @@
       "heading": "6.5 Rerank（RR-401〜405）",
       "position": 19,
       "section_id": "dl-hww146"
-    },
-    {
-      "content_hash": "61e828bec8436afa0b16195761e180a21e4a9c84d024b38b67fb130f47717df0",
-      "heading": "1. 概要",
-      "position": 1,
-      "section_id": "dl-daddwg"
     },
     {
       "content_hash": "6af4a90a38bb376af1a8fa7a7f99c2fc6421b6f02d185eef3da4c2dc0e24018e",
@@ -160,22 +154,34 @@
       "section_id": "dl-9dpd8m"
     },
     {
-      "content_hash": "73d7b6a932103522b671caed8642665c0a642b9c4736dc8b40e83daacce2c709",
-      "heading": "DES-004 ローカル推論（Embedding / Rerank）設計書",
-      "position": 0,
-      "section_id": "dl-0fz34e"
-    },
-    {
       "content_hash": "76c364ca3af359847ea5ce53ad0e67a9a5d1978f667a2f1b844679cab782c680",
       "heading": "4.2 S2・S3・S4 登録と検索",
       "position": 6,
       "section_id": "dl-n81mm3"
     },
     {
+      "content_hash": "9b89044229a7ed19cc5a968d9fcfc91beb235ee82dcf336a4f8d54c99033fd6b",
+      "heading": "6. 詳細設計",
+      "position": 14,
+      "section_id": "dl-2p0r12"
+    },
+    {
       "content_hash": "9ef4a01a2065fdc8904aa31a5bd8f8075c24d26f08417bb39d3a70ce46b54f23",
       "heading": "7. 追跡表",
       "position": 25,
       "section_id": "dl-qttj43"
+    },
+    {
+      "content_hash": "a152d81e37c6e1ca04c891d043289d120b037cd202c8c277c0bc8782b2bfef96",
+      "heading": "1. 概要",
+      "position": 1,
+      "section_id": "dl-daddwg"
+    },
+    {
+      "content_hash": "a63f1c1fc507f58dec6b1baa21ff83229c3c22d7d75ed4b3231c7dada321b77b",
+      "heading": "DES-004 ローカル推論（Embedding / Rerank）設計書",
+      "position": 0,
+      "section_id": "dl-0fz34e"
     },
     {
       "content_hash": "a6aca95e0dc7ab7e2773aabddef0fc9dc0fb1299d0307cde01dcab6f07621b67",
@@ -236,12 +242,6 @@
       "heading": "5. 契約",
       "position": 11,
       "section_id": "dl-zdm4ke"
-    },
-    {
-      "content_hash": "f0ce46be49e9b066706b15089c8ccc4155be2e5eb4744721b10d3ad2de9bd73a",
-      "heading": "6. 詳細設計",
-      "position": 14,
-      "section_id": "dl-2p0r12"
     },
     {
       "content_hash": "ff129f287b847b380d43f54b5660c942b63896bad05aa9c9b51faeb4e2110a4b",

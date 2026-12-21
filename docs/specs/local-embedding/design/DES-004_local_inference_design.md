@@ -26,7 +26,7 @@ doc_link_id: dl-p01qxn
 | [DES-001][des-001] §7.1 OpenAI への接続（接続先・batch・再試行・timeout）                                                        | §6.2・§6.5   |
 | [DES-001][des-001] §9.1 の必須の項目の一覧（CFG-03）と、§9.2 の設定のスキーマ（embedding / rerank の節）                         | §6.1         |
 | [DES-001][des-001] §10 の表の「起動時」の行（キーが無ければ終了し、疎通を確かめない）                                            | §6.3         |
-| [DES-001][des-001] §10 の表の「Reranker」の行（失敗したら merge 順に戻す）                                                       | §6.5         |
+| [DES-001][des-001] §10 の表の「Rerank」の行（失敗したら merge 順に戻す）                                                         | §6.5         |
 | [DES-001][des-001] §10.2 の `EMBEDDING_FAILED` の文言                                                                            | §6.8         |
 | [DES-001][des-001] §11.2 の実行（OpenAI の API キーで測る）                                                                      | §6.10        |
 | [DES-002][des-002] §3.3 の `caveats`・`test` の行、§5.1 の caveats の API キーの項目（ほかの 4 項目は残す）、§7.1 の `brew test` | §6.9         |
@@ -367,7 +367,7 @@ embedding: # openai の値。節ごと省略できる
   dim: 3072 # 省略時
   timeout_seconds: 60 # 省略時
 rerank:
-  model: gpt-4o-mini # openai の値。省略時（現行の既定のまま）
+  model: gpt-6-luna # openai の値。省略時（現行の既定のまま）
   factor: 3 # 両 provider 共通（CFG-406）。省略時 3
   timeout_seconds: 30 # openai の値。省略時
 local: # 節ごと省略できる
@@ -506,7 +506,7 @@ local: # 節ごと省略できる
 なし。[APP-004][app-004] の TBD-401（必要なメモリ 32GB。§6.9）と TBD-403（指紋の許容差 0.999。§6.4）は、2026-12-13 に利用者の判断で確定した。
 
 [gls-001]: ../glossary/GLS-001_local_embedding_glossary.md "09acd16d948b dl-f7rb85"
-[app-004]: ../requirements/APP-004_local_embedding_spec.md "44989a973bb9 dl-jxy5ch"
-[des-001]: ../../base/design/DES-001_doc_db_mcp_server_design.md "178c958b1674 dl-1k1nt8"
+[app-004]: ../requirements/APP-004_local_embedding_spec.md "82b8168c4fe1 dl-jxy5ch"
+[des-001]: ../../base/design/DES-001_doc_db_mcp_server_design.md "ade5b8e8dd48 dl-1k1nt8"
 [des-002]: ../../install/design/DES-002_install_design.md "69bc7de494d8 dl-kc5xj5"
 [adr-005]: ../adr/ADR-005_local_embedding.md "e13361433e4d dl-badszx"

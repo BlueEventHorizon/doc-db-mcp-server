@@ -1,5 +1,5 @@
 {
-  "applied_hash": "44989a973bb9f2ea5de0dbe4f72446899742c653d72a53f8be89907a1e041eba",
+  "applied_hash": "82b8168c4fe10d65f7880dbb2c7ef4feace69a8ef610b417534984f5fb8993cc",
   "content_hash": "7eb0992b055874ed297b9a3dbbc408cf9fdb1e88f63105e7fed6fc74e195ad54",
   "doc_link_id": "dl-jxy5ch",
   "keywords": [
@@ -74,6 +74,12 @@
       "section_id": "dl-xps7s9"
     },
     {
+      "content_hash": "256513637ad4876348eaad6989c7ce67fec12cc22ee9000b1132f51b77c7ee56",
+      "heading": "FNC-404 Rerank",
+      "position": 8,
+      "section_id": "dl-3kfw8e"
+    },
+    {
       "content_hash": "2fc789b4eae23a9c02964ba0320c6e50a023e6d41135f75617fb78cb78094eba",
       "heading": "FNC-407 セキュリティ",
       "position": 11,
@@ -96,12 +102,6 @@
       "heading": "互換性",
       "position": 16,
       "section_id": "dl-cbg77q"
-    },
-    {
-      "content_hash": "4d24d13f9eae52722df6ac9ae9b49b6084a85dc29cc05541644f7cfbca3e61f5",
-      "heading": "要件一覧",
-      "position": 4,
-      "section_id": "dl-7750e8"
     },
     {
       "content_hash": "5bc1ec6b7dbccb22e7dd004ee80491025b723d7f9b684e24cea29830a57b183e",
@@ -140,10 +140,10 @@
       "section_id": "dl-e3z0v1"
     },
     {
-      "content_hash": "bc0c8efc0b32ccd07aead628eaf3216750133952270dc456c384de38a530401e",
-      "heading": "FNC-404 Rerank",
-      "position": 8,
-      "section_id": "dl-3kfw8e"
+      "content_hash": "c04a1ea73db4578b5521d20f27e9a9847fb812fd9d885ebd8c8ab792bd90f949",
+      "heading": "要件一覧",
+      "position": 4,
+      "section_id": "dl-7750e8"
     },
     {
       "content_hash": "d190e0799d6faba6aa3f25369adf0ee7f0cae235d5e7a2bf10ff12baad6c53f4",
@@ -164,16 +164,16 @@
       "section_id": "dl-h4x5tt"
     },
     {
+      "content_hash": "e2211445058a746b120145f9e47463093a656a117b52c70940e6e03573f8e0c5",
+      "heading": "APP-004 ローカル推論（Embedding / Rerank）要件定義書",
+      "position": 0,
+      "section_id": "dl-50at4b"
+    },
+    {
       "content_hash": "f4b58f4b56a83ddc90d854a2ee3125085d9c4c945959fc6aaf2c5e5d7e68816e",
       "heading": "FNC-408 インストールと案内",
       "position": 12,
       "section_id": "dl-krmghv"
-    },
-    {
-      "content_hash": "f78bc2d126ac114ab32352a570a577ea4ae5649b9483dd799c053f844a7fd03d",
-      "heading": "APP-004 ローカル推論（Embedding / Rerank）要件定義書",
-      "position": 0,
-      "section_id": "dl-50at4b"
     },
     {
       "content_hash": "f957be22a2a19847d06e484b9a8849f3436ee5da54e1d246d36d58c57438a88c",

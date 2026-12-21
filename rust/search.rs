@@ -282,9 +282,16 @@ pub async fn run(
             }
             Err(error) => {
                 // 原因の連鎖ごと出す（予備の Rerank も失敗したとき、予備の原因を落とさない。RR-402）。
+                // 応答本文の要点（伏せ字済みの JSON `error.*`）があれば添える。原因を呼び出し側へ届ける（DES-001 §10.2）。
+                let cause = crate::network::api_cause(&error).map(str::to_owned);
                 let error = format!("{error:#}");
                 tracing::warn!(%error, "Rerank に失敗したため合算した順序を保持します");
-                warnings.push(format!("rerank failed, kept merged order: {error}"));
+                warnings.push(match cause {
+                    Some(cause) => {
+                        format!("rerank failed, kept merged order: {error}（{cause}）")
+                    }
+                    None => format!("rerank failed, kept merged order: {error}"),
+                });
             }
         }
     }
