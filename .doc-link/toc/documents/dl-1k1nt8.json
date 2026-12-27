@@ -1,0 +1,37 @@
+{
+  "applied_hash": "ade5b8e8dd482b9f556f0870458498211910e0d69bbbd886de655220335201c6",
+  "content_hash": "296ff0fc32f6a5aed54b5d6848b0a0bc647625ef0957b98eb51eff3cc4e37612",
+  "doc_link_id": "dl-1k1nt8",
+  "keywords": [
+    "Streamable HTTP",
+    "SQLite",
+    "Embedding",
+    "BM25",
+    "全文 GREP",
+    "LLM Rerank",
+    "sync_documents",
+    "local_path",
+    "file_id",
+    "trash_index"
+  ],
+  "purpose": "APP-001 に基づき、Rust 版 doc-db MCP Server の文書登録・ハイブリッド検索・インデックス管理の設計と、その検証方法を定義する。",
+  "summary": [
+    "Streamable HTTP の構成、Rust の製品実装と Go 参照実装の位置づけ、各レイヤーの依存方向を示す。",
+    "SQLite の KEY・series・file_id のデータモデル、書き込みの KEY 単位排他と検索の単一スナップショットを定義する。",
+    "Markdown の見出し境界でのチャンク分割、本文の正規化とハッシュによる Embedding 再利用、欠けた Embedding の補完を説明する。",
+    "local_path 登録では本文を DB にコピーせず、検索時に元ファイルから登録時の分割条件で本文を復元し、ハッシュを照合する。",
+    "Embedding・BM25・全文 GREP の候補合算と origin_signals、呼び出し側の本文判定、任意の LLM Rerank を説明する。",
+    "日本語の語彙分割、特殊語と literals の照合、検索モード別の出力、Embedding 失敗時の明示的な縮退を定義する。",
+    "sync_documents の desired-state 同期、進捗ポーリング、欠落文書の切り離しと削除予約の再同期による解除を定義する。",
+    "利用者主導の KEY のゴミ箱投入と復活、保持期間後の最終処分、起動時と定期実行での削除予約回収を説明する。",
+    "OpenAI API と URL 取得、YAML の設定検証、機械判別可能なエラー、既存 DB の起動時移行を扱う。",
+    "要件・設計とテストの対応表の生成手順、および文書再現率と返却チャンク数を併せて見る検索品質評価を示す。"
+  ],
+  "tasks": [
+    "MCP ツールの入出力・状態遷移・既存クライアントとの互換性を設計または確認する。",
+    "チャンク分割、本文復元、検索候補の収集や再ランクを変更して品質を評価する。",
+    "同期・削除・復活の並行制御や SQLite スキーマの移行を変更する。",
+    "サーバー設定・外部 API エラーを調査し、要件と回帰テストの対応を確認する。"
+  ],
+  "title": "DES-001 doc-db MCP Server 設計書"
+}
