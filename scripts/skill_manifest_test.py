@@ -7,7 +7,11 @@ doc-db サーバーには接続しない。検証する不具合（レビュー�
 - 並行する add が、互いの追加を落とす（読み込み → 保存の直列化がない）
 """
 
+import contextlib
 import importlib.util
+import io
+from unittest.mock import patch
+from types import SimpleNamespace
 import json
 import multiprocessing
 import sys
@@ -49,6 +53,50 @@ class ManifestTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         sync.MANIFEST_DIR = show.MANIFEST_DIR = Path(self.tmp.name)
+
+    def test_invalid_documents_stop_add_and_listing(self):
+        path = sync.manifest_path("k", "main")
+        new = path.parent / "new.md"
+        new.write_text("new")
+        args = SimpleNamespace(command="add", key="k", series="main", paths=[str(new)])
+        for fields in (
+            {},
+            *({"documents": v} for v in (None, "x", [1], [""], ["a.md"])),
+        ):
+            with self.subTest(fields=fields), patch.object(sync, "sync_all") as send:
+                path.write_text(json.dumps(dict(key="k", series="main", **fields)))
+                with self.assertRaises(SystemExit):
+                    sync.execute(args, {".md"})
+                send.assert_not_called()
+                with patch.object(sys, "argv", ["show", "--key", "k"]):
+                    self.assertEqual(show.main(), 1)
+        sync.save_manifest("k", "main", [])
+        self.assertEqual(sync.load_manifest("k", "main"), [])
+
+    def test_partial_embedding_failure_is_not_success(self):
+        args = SimpleNamespace(
+            entries_json="[]", timeout=1, wait=1, key="k", series="main", job_id="j"
+        )
+        for path in SKILLS.glob("*/scripts/docdb_client.py"):
+            client = load("client", path)
+            with (
+                self.subTest(path=path),
+                patch.object(client, "Client") as api,
+                patch.object(client, "sync_and_wait") as wait,
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                for extra, expected in [
+                    ({"errors": ["embed"]}, 2),
+                    ({"document_errors": [{"code": "EMBEDDING_FAILED"}]}, 2),
+                    ({"warnings": ["warning"]}, 0),
+                ]:
+                    status = dict(status="done", processed=1, failed=0, **extra)
+                    wait.return_value = status.copy()
+                    api.return_value.call.return_value = status.copy()
+                    self.assertEqual(client.cmd_sync(args), expected)
+                    self.assertEqual(client.cmd_sync_status(args), expected)
+                api.return_value.call.return_value = {"status": "running"}
+                self.assertEqual(client.cmd_sync_status(args), 0)
 
     def test_keys_that_sanitize_to_the_same_name_do_not_collide(self):
         self.assertNotEqual(

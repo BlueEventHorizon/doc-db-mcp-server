@@ -2,7 +2,7 @@
 //!
 //! `local_path` から登録した文書は、チャンクの本文を DB に持たない。検索のとき、実ファイルを読み、
 //! 登録時と同じ正規化・同じ分割でチャンクを作り直し、`chunk_index` で本文を取り出す。
-//! 作り直したチャンクの内容ハッシュが、登録時のものと一致しないチャンクは、本文を返さず、結果から外して警告する。
+//! 作り直したチャンクの内容ハッシュが、登録時のものと一致しない文書は、本文を返さず、結果から外して警告する。
 
 use std::{
     collections::{HashMap, HashSet},
@@ -28,7 +28,7 @@ fn load(path: &str, max_chunk_size: usize) -> Result<Vec<String>, String> {
 }
 
 /// 実ファイルから本文を復元する。DB に本文を持つチャンク（`local_path` が無い文書）は、そのまま通す。
-/// 復元できないチャンク（ファイルが読めない・内容が登録時と違う）は除き、その理由を警告として返す（文書ごとに 1 件）。
+/// 復元できない文書（ファイルが読めない・内容が登録時と違う）は除き、その理由を警告として返す（文書ごとに 1 件）。
 pub fn hydrate(chunks: Vec<Chunk>, max_chunk_size: usize) -> (Vec<Chunk>, Vec<String>) {
     let mut loaded: HashMap<i64, Result<Vec<String>, String>> = HashMap::new();
     for chunk in &chunks {
@@ -75,6 +75,10 @@ pub fn hydrate(chunks: Vec<Chunk>, max_chunk_size: usize) -> (Vec<Chunk>, Vec<St
                 }
             }
         }
+    }
+    // SRC-04: 一部だけ一致した文書から、古い索引の断片を返さない。
+    if !warned.is_empty() {
+        kept.retain(|chunk| !warned.contains(&chunk.record_id));
     }
     (kept, warnings)
 }

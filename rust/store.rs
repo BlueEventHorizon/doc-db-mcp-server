@@ -260,7 +260,7 @@ pub struct MissingChunk {
 
 /// 同一 KEY・パス・内容ハッシュの record の状態。
 pub enum Reuse {
-    /// record が無い。新規に登録する。
+    /// record が無いか、保存した分割では本文を戻せない。全体を登録する。
     New,
     /// record があり、全チャンクに Embedding がある。Embedding を再計算しない (DIF-02)。
     Complete,
@@ -276,15 +276,15 @@ pub enum Reuse {
 }
 
 /// 既存 record を series へ紐づけ、その Embedding の欠けを返す。
-pub fn reuse(
-    db: &mut Connection,
-    key: &str,
-    series: &str,
-    file_id: &str,
-    hash: &str,
-    local_path: Option<&str>,
-    chunk_size: usize,
-) -> Result<Reuse> {
+pub fn reuse(db: &mut Connection, document: &Document<'_>, content: &str) -> Result<Reuse> {
+    let Document {
+        key,
+        series,
+        file_id,
+        hash,
+        local_path,
+        chunk_size,
+    } = *document;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     require_writable(&tx, key)?;
     let Some(id) = record_id(&tx, key, file_id, hash)? else {
@@ -297,29 +297,62 @@ pub fn reuse(
         "UPDATE records SET chunk_size=?2 WHERE id=?1 AND chunk_size IS NULL AND local_path IS NOT NULL",
         params![id, i64::try_from(chunk_size)?],
     )?;
-    // SRC-01: 既存の record が実ファイルを指しているときは、`local_path` から来た登録で、実ファイルの場所を最新にする
-    // （同じ内容のファイルは、どの場所にあっても同じ本文である）。
-    // 旧版で登録した record（場所を持たず、本文を DB に持つ）は、そのまま再利用する（DIF-02。Embedding を再計算しない）。
-    if let Some(local_path) = local_path {
+    // SRC-01 / SRC-05: 本文の直接登録と実ファイルの登録が同じ record を共有できる。
+    // 旧版（チャンクのハッシュがない）は DB の本文を引き続き使う（SRC-06）。
+    let (was_file, stored_size, legacy): (bool, Option<i64>, bool) = tx.query_row(
+        "SELECT local_path IS NOT NULL,chunk_size,
+            EXISTS(SELECT 1 FROM chunks WHERE record_id=?1 AND chunk_hash IS NULL)
+         FROM records WHERE id=?1",
+        [id],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    let location = local_path.filter(|_| !legacy);
+    if was_file && location.is_none() {
+        let size = stored_size
+            .map(usize::try_from)
+            .transpose()?
+            .unwrap_or(chunk_size);
+        let chunks = chunker::split(content, size)?;
+        let count: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM chunks WHERE record_id=?1",
+            [id],
+            |row| row.get(0),
+        )?;
+        // 分割が保存時と合わないときは、ここまでの変更を捨て（rollback）、全体を登録し直す。
+        if usize::try_from(count)? != chunks.len() {
+            return Ok(Reuse::New);
+        }
+        let mut update = tx.prepare_cached(
+            "UPDATE chunks SET text=?1 WHERE record_id=?2 AND chunk_index=?3 AND chunk_hash=?4 AND heading_path=?5"
+        )?;
+        for (index, chunk) in chunks.iter().enumerate() {
+            let updated = update.execute(params![
+                chunk.text,
+                id,
+                i64::try_from(index)?,
+                chunker::sha256_hex(&chunk.text),
+                chunk.heading_path
+            ])?;
+            if updated != 1 {
+                return Ok(Reuse::New);
+            }
+        }
+    }
+    if was_file || location.is_some() {
         tx.execute(
-            "UPDATE records SET local_path=?2 WHERE id=?1 AND local_path IS NOT NULL",
-            params![id, local_path],
+            "UPDATE records SET local_path=?2 WHERE id=?1",
+            params![id, location],
         )?;
     }
-    // SRC-05: series の場所は、実ファイルを指す record にだけ記録する。旧版の record（本文を DB に持つ）には記録しない。
-    let located: bool = tx.query_row(
-        "SELECT local_path IS NOT NULL FROM records WHERE id=?1",
-        [id],
-        |row| row.get(0),
-    )?;
-    attach(
-        &tx,
-        key,
-        series,
-        file_id,
-        id,
-        local_path.filter(|_| located),
-    )?;
+    attach(&tx, key, series, file_id, id, location)?;
+    if location.is_some() {
+        // 本文を必要とする series が残っている間だけ DB に本文を保持する。
+        tx.execute(
+            "UPDATE chunks SET text='' WHERE record_id=?1 AND text!='' AND NOT EXISTS
+            (SELECT 1 FROM series_keys WHERE record_id=?1 AND local_path IS NULL)",
+            [id],
+        )?;
+    }
     let missing = {
         let mut stmt = tx.prepare_cached(
             "SELECT c.id,c.chunk_index,c.heading_path,c.text,c.chunk_hash FROM chunks c
@@ -442,18 +475,18 @@ pub fn save(
     )?;
     tx.execute("DELETE FROM chunks WHERE record_id=?1", [id])?;
     {
-        // SRC-01: 実ファイルから登録する文書は、本文を DB に持たない（text は空）。ハッシュだけを持つ（SRC-03）。
+        // 分割変更で作り直す場合も、本文を直接登録した別の series の本文を失わない。
+        let keep_text = local_path.is_none() || tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM series_keys WHERE record_id=?1 AND series!=?2 AND local_path IS NULL)",
+            params![id, series], |row| row.get::<_, bool>(0),
+        )?;
         let mut insert_chunk = tx.prepare_cached(
             "INSERT INTO chunks (record_id,chunk_index,heading_path,text,chunk_hash) VALUES (?1,?2,?3,?4,?5) RETURNING id"
         )?;
         let mut insert_vector =
             tx.prepare_cached("INSERT INTO embeddings (chunk_id,vector,dim) VALUES (?1,?2,?3)")?;
         for (index, (chunk, vector)) in chunks.into_iter().zip(vectors).enumerate() {
-            let stored_text = if local_path.is_some() {
-                ""
-            } else {
-                &chunk.text
-            };
+            let stored_text = if keep_text { &chunk.text } else { "" };
             let chunk_id: i64 = insert_chunk.query_row(
                 params![
                     id,
@@ -494,7 +527,7 @@ fn attach(
 ) -> Result<()> {
     tx.execute(
         "INSERT INTO series_keys (record_id,series,local_path) VALUES (?1,?2,?3)
-         ON CONFLICT (record_id,series) DO UPDATE SET local_path=COALESCE(excluded.local_path,series_keys.local_path)",
+         ON CONFLICT (record_id,series) DO UPDATE SET local_path=excluded.local_path",
         params![id, series, local_path],
     )?;
     tx.execute(
@@ -580,8 +613,9 @@ fn read_chunks(
         .map(|(id, series)| (id, series.into()))
         .collect();
     let mut stmt = tx.prepare_cached(
-        // SRC-05: 問い合わせの series の場所を使う。series の指定が無いとき（または場所が無いとき）は、record の場所。
-        "SELECT r.id,r.file_id,c.heading_path,c.text,e.vector,COALESCE(sk.local_path,r.local_path),c.chunk_index,c.chunk_hash,r.chunk_size
+        // SRC-05: 問い合わせの series の場所を使う。本文も series の場所も無い旧データは record の場所で復元する。
+        "SELECT r.id,r.file_id,c.heading_path,c.text,e.vector,CASE WHEN sk.record_id IS NULL OR c.text='' THEN COALESCE(sk.local_path,r.local_path)
+              ELSE sk.local_path END,c.chunk_index,c.chunk_hash,r.chunk_size
          FROM records r JOIN chunks c ON c.record_id=r.id
          LEFT JOIN series_keys sk ON sk.record_id=r.id AND sk.series=?2
          LEFT JOIN embeddings e ON e.chunk_id=c.id AND ?3

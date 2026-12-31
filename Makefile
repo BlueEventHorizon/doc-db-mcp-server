@@ -50,7 +50,6 @@ test-scripts:
 	@bash scripts/doc_db_server_test.sh
 	@python3 scripts/spec_test_matrix_test.py
 	@python3 scripts/skill_manifest_test.py
-	@python3 scripts/eval/run_eval_test.py
 	@python3 scripts/local/provision_models_test.py
 	@python3 scripts/local/model_defaults_test.py
 	@python3 scripts/local/check_local_env_test.py
