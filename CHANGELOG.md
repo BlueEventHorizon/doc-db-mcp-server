@@ -7,7 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.6.6] - 2026-12-21
+## [0.6.7] - 2026-12-31
+
+### Fixed
+
+- `local_path` から登録した文書の一部が変わったとき、ハッシュが一致するチャンクだけが古い索引の断片として返ることがありました。その文書のチャンクをすべて結果から外し、`warnings` に出すようにしました。
+- 実ファイルから登録した文書に、同じ内容を `content` / `url` で登録すると、その series の検索が実ファイルに依存したままになっていました。送られた本文を DB に保存し、その series は本文を DB から返すようにしました。同じ内容なら Embedding は再計算しません（保存済みの分割と合わないときは、登録し直します）。
+- `query` の `emb` と `hybrid` で、Embedding の無いチャンクに順位が付くことがありました。順位の対象から外しました。`hybrid` は、どの検索にもかからないチャンクを返さなくなりました。
+- 同梱 SKILL の script は、Embedding に一部の文書が失敗しても成功（exit 0）で終わっていました。exit 2 にしました。
+- 汎用文書の manifest の `documents` が、無い・絶対パスの配列でないときは、エラーで停止するようにしました。
 
 ### Fixed
 

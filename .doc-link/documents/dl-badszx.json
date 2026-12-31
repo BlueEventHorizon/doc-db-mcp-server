@@ -1,13 +1,10 @@
 {
-  "applied_hash": "e13361433e4d131a55e367e7d9d2187acba661021c6d09d57dc304b9cddbf6a8",
-  "content_hash": "",
   "doc_link_id": "dl-badszx",
-  "keywords": [],
+  "indexed_hash": "e13361433e4d131a55e367e7d9d2187acba661021c6d09d57dc304b9cddbf6a8",
   "last_check": {
     "result": "success"
   },
   "path": "docs/specs/local-embedding/adr/ADR-005_local_embedding.md",
-  "purpose": "",
   "references": [
     {
       "check": {
@@ -138,8 +135,5 @@
       "position": 5,
       "section_id": "dl-scamv4"
     }
-  ],
-  "summary": [],
-  "tasks": [],
-  "title": "ADR-005 local-embedding の決定記録"
+  ]
 }

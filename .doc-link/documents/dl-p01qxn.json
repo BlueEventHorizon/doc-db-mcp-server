@@ -1,24 +1,10 @@
 {
-  "applied_hash": "a7faabe9c68ab71320ac23ab59909054f1ca6afd8f06e335a1ddc51c17aa72ed",
-  "content_hash": "07d4a6effc57e14771ec30c2bb091e83da89277f2ed9c736b707fd9004836209",
   "doc_link_id": "dl-p01qxn",
-  "keywords": [
-    "ローカル推論",
-    "Embedding",
-    "Rerank",
-    "provider.select",
-    "model_identity",
-    "モデルの指紋",
-    "cross-encoder",
-    "LoopbackDns",
-    "provision_models.py",
-    "run_eval.py"
-  ],
+  "indexed_hash": "a7faabe9c68ab71320ac23ab59909054f1ca6afd8f06e335a1ddc51c17aa72ed",
   "last_check": {
     "result": "success"
   },
   "path": "docs/specs/local-embedding/design/DES-004_local_inference_design.md",
-  "purpose": "APP-004 を満たすため、doc-db が起動時に OpenAI またはローカル推論を選び、共通の推論窓口から Embedding と Rerank を利用するための実装・配布・評価を設計する。",
   "references": [
     {
       "check": {
@@ -249,23 +235,5 @@
       "position": 2,
       "section_id": "dl-wbb9zt"
     }
-  ],
-  "summary": [
-    "provider.select の openai・local・auto による起動時の選択、Embedding の動作テスト、auto での切り替えと起動中止の条件を定める。",
-    "provider ごとに SQLite DB を分離し、model_identity に記録したモデル情報と動作テストの指紋を待受前に照合する。指紋のコサイン類似度の閾値は 0.999。",
-    "Inference を登録と検索の共通窓口とし、ローカル Embedding の文書・検索別の接頭辞とバッチ処理を定める。",
-    "LLM と cross-encoder の Rerank、OpenAI 側で失敗した場合の条件付きローカル予備、予備も使えない場合の候補順維持を定める。",
-    "ローカル推論の接続先を loopback に限り、接続時にも名前解決結果を検査する。環境変数のプロキシとリダイレクトを使わない。",
-    "検索結果に provider を追加し、auto で OpenAI の動作テストに失敗して切り替えた場合に KEY の最終同期時刻を含む警告を返す。",
-    "固定 revision のモデルファイルの取得とハッシュ照合、macOS・Apple Silicon での動作環境確認、Homebrew Formula のテストを設計する。",
-    "固定コミットのコーパスと一時環境を使い、指定した provider の検索品質を再現率と返却チャンク数で評価する。"
-  ],
-  "tasks": [
-    "起動時の provider 選択、設定スキーマ、CLI の処理順を実装・検証する。",
-    "provider 別 DB、モデル識別子、指紋照合を実装・検証する。",
-    "Embedding と Rerank を登録・検索に組み込み、縮退・警告・接続制約を検証する。",
-    "モデル準備、動作環境の測定、Homebrew 配布テストを実装・確認する。",
-    "固定コーパスを用いた provider 別の品質評価を実行・見直しする。"
-  ],
-  "title": "DES-004 ローカル推論（Embedding / Rerank）設計書"
+  ]
 }

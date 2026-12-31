@@ -30,7 +30,7 @@ targets:
       #   2. git tag vX.Y.Z を打つ
       #   3. `chore(release): Formula revision を vX.Y.Z tag commit に確定` commit で
       #      revision: を tag commit の実 SHA に更新する
-      #   4. Release 公開後に python3 scripts/bottles.py merge で Bottle を反映（CLAUDE.md フェーズ 7）
+      #   4. Release 公開後に python3 scripts/bottles.py merge で Bottle を反映（release-doc-db スキルのフェーズ 7）
       #
       # 詳細: .claude/skills/setup-homebrew-formula/references/release_workflow.md
       # ---------------------------------------------------------------------

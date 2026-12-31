@@ -23,7 +23,7 @@ stderr: バッチ毎の進捗 (例: [60/480] processed=2 skipped=28 failed=0)
 exit code:
     0  全バッチ成功 (対象 0 件を含む)
     1  接続失敗 (doc-db サーバ未起動) または resolve 段階のエラー
-    2  一部バッチが失敗 (failed > 0)
+    2  一部バッチが失敗 (Embedding の部分失敗を含む)
 """
 
 from __future__ import annotations
@@ -146,7 +146,7 @@ def main() -> int:
 
     json.dump(aggregated, sys.stdout, ensure_ascii=False, indent=2)
     sys.stdout.write("\n")
-    return 0 if aggregated["failed"] == 0 else 2
+    return docdb_client.registration_exit_code(aggregated)
 
 
 if __name__ == "__main__":

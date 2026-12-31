@@ -34,7 +34,7 @@ Usage:
 stdout: 結果 JSON / stderr: 進捗・エラー
 
 exit code (--start-only 未指定時):
-    0  ジョブ done かつ failed=0
+    0  ジョブ done かつ文書エラーなし
     1  接続失敗 (サーバ未起動 / v0.2.0 未満) / 引数エラー
     2  ジョブ failed / 一部ドキュメント失敗 / 完了待ちタイムアウト
 exit code (--start-only 指定時): 0 投入成功 / 1 接続失敗・引数エラー
@@ -91,9 +91,16 @@ def _read_manifest_file(p: Path) -> dict:
     except (json.JSONDecodeError, OSError) as e:
         print(f"ERROR: manifest の読み込みに失敗しました ({p}): {e}", file=sys.stderr)
         raise SystemExit(1)
-    if not isinstance(data, dict) or not isinstance(data.get("documents", []), list):
+    if (
+        not isinstance(data, dict)
+        or not isinstance(data.get("documents"), list)
+        or not all(
+            isinstance(d, str) and "\0" not in d and Path(d).is_absolute()
+            for d in data["documents"]
+        )
+    ):
         print(
-            f"ERROR: manifest の形式が不正です ({p}): documents が配列ではありません",
+            f"ERROR: manifest の形式が不正です ({p}): documents には絶対パスの配列が必要です",
             file=sys.stderr,
         )
         raise SystemExit(1)
@@ -112,13 +119,13 @@ def load_manifest(key: str, series: str) -> "list[str]":
                 file=sys.stderr,
             )
             raise SystemExit(1)
-        return [str(d) for d in data.get("documents", [])]
+        return data["documents"]
     # 旧形式からの移行: 中に保存された KEY・series が一致するときだけ引き継ぐ
     legacy = legacy_manifest_path(key)
     if legacy.exists():
         data = _read_manifest_file(legacy)
         if data.get("key") == key and data.get("series") == series:
-            return [str(d) for d in data.get("documents", [])]
+            return data["documents"]
     return []
 
 
@@ -250,7 +257,7 @@ def sync_all(
     sys.stdout.write("\n")
     if result.get("status") != "done":
         return 2
-    return 0 if int(result.get("failed", 0) or 0) == 0 else 2
+    return docdb_client.registration_exit_code(result)
 
 
 def prune_missing(documents: "list[str]") -> "tuple[list[str], list[str]]":

@@ -336,3 +336,113 @@ async fn a_document_registered_by_an_older_version_keeps_working_and_is_not_embe
     assert!(warnings(&result).is_empty(), "{result}");
     env.finish().await;
 }
+
+#[tokio::test]
+async fn missing_vectors_never_contribute_embedding_ranks() {
+    let mut env = Env::new().await;
+    env.upsert(
+        "test",
+        "main",
+        json!([{"path":"doc.md","content":"# T\nneedle"}]),
+    )
+    .await;
+    env.exec("DELETE FROM embeddings");
+    for mode in ["emb", "hybrid"] {
+        let result = query(&mut env, "main", mode, "unrelated").await;
+        assert!(texts(&result).is_empty(), "{result}");
+    }
+    let result = query(&mut env, "main", "hybrid", "needle").await;
+    assert_eq!(
+        result["results"][0]["origin_signals"],
+        json!(["lex"]),
+        "{result}"
+    );
+    env.finish().await;
+}
+
+#[tokio::test]
+async fn changed_section_excludes_the_whole_document() {
+    let mut env = Env::new().await;
+    let directory = Workspace::new();
+    let file = write(&directory, "doc.md", b"# A\nneedle\n# B\noriginal");
+    env.upsert("test", "main", json!([{"path":"doc.md","local_path":file}]))
+        .await;
+    fs::write(&file, "# A\nneedle\n# B\nchanged").unwrap();
+    let result = query(&mut env, "main", "lex", "needle").await;
+    assert_eq!(warnings(&result).len(), 1, "{result}");
+    assert!(texts(&result).is_empty(), "{result}");
+    env.finish().await;
+}
+
+#[tokio::test]
+async fn inline_registration_detaches_only_its_own_source_without_reembedding() {
+    let mut env = Env::new().await;
+    let directory = Workspace::new();
+    let content = "# A\nneedle\n# B\nsecond";
+    let file = write(&directory, "doc.md", content.as_bytes());
+    for series in ["main", "other"] {
+        env.upsert("test", series, json!([{"path":"doc.md","local_path":file}]))
+            .await;
+    }
+    let calls = env.embed_calls.load(Ordering::SeqCst);
+    let result = env
+        .upsert("test", "main", json!([{"path":"doc.md","content":content}]))
+        .await;
+    assert_eq!(result["skipped"], 1, "{result}");
+    assert_eq!(calls, env.embed_calls.load(Ordering::SeqCst));
+    fs::remove_file(file).unwrap();
+    let result = query(&mut env, "main", "lex", "needle").await;
+    assert_eq!(texts(&result).len(), 1, "{result}");
+    assert!(warnings(&result).is_empty());
+    let other = query(&mut env, "other", "lex", "needle").await;
+    assert!(texts(&other).is_empty(), "{other}");
+    assert_eq!(warnings(&other).len(), 1);
+    // 実ファイルを更新しても、main は保存した本文を使い続ける。
+    let new_file = write(&directory, "new.md", content.as_bytes());
+    let docs = json!([{"path":"doc.md","local_path":new_file}]);
+    env.upsert("test", "other", docs.clone()).await;
+    fs::remove_file(&new_file).unwrap();
+    assert_eq!(
+        texts(&query(&mut env, "main", "lex", "needle").await).len(),
+        1
+    );
+    write(&directory, "new.md", content.as_bytes());
+    env.upsert("test", "main", docs).await;
+    assert_eq!(env.count("SELECT COUNT(*) FROM chunks WHERE text!=''"), 0);
+    assert_eq!(calls, env.embed_calls.load(Ordering::SeqCst));
+    // series の場所がない既存データは record の場所から復元する。
+    env.exec("UPDATE series_keys SET local_path=NULL WHERE series='main'");
+    assert_eq!(
+        texts(&query(&mut env, "main", "lex", "needle").await).len(),
+        1
+    );
+    env.finish().await;
+}
+
+/// 実ファイルの record に本文を直接登録して、分割が保存時と合わないときは、登録し直す（失敗し続けない）。
+#[tokio::test]
+async fn inline_registration_rebuilds_a_record_whose_split_no_longer_matches() {
+    let mut env = Env::new().await;
+    let directory = Workspace::new();
+    let content = "# A\nneedle\n# B\nsecond";
+    let file = write(&directory, "doc.md", content.as_bytes());
+    env.upsert(
+        "test",
+        "other",
+        json!([{"path":"doc.md","local_path":file}]),
+    )
+    .await;
+    // 保存時の分割と、今の分割が食い違う状態を作る。
+    env.exec("UPDATE records SET chunk_size=5");
+    let result = env
+        .upsert("test", "main", json!([{"path":"doc.md","content":content}]))
+        .await;
+    assert_eq!(result["failed"], 0, "{result}");
+    assert_eq!(result["processed"], 1, "{result}");
+    for series in ["main", "other"] {
+        let found = query(&mut env, series, "lex", "needle").await;
+        assert_eq!(texts(&found).len(), 1, "{series}: {found}");
+        assert!(warnings(&found).is_empty(), "{series}: {found}");
+    }
+    env.finish().await;
+}

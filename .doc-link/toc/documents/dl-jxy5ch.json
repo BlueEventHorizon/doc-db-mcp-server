@@ -1,0 +1,39 @@
+{
+  "applied_hash": "82b8168c4fe10d65f7880dbb2c7ef4feace69a8ef610b417534984f5fb8993cc",
+  "content_hash": "7eb0992b055874ed297b9a3dbbc408cf9fdb1e88f63105e7fed6fc74e195ad54",
+  "doc_link_id": "dl-jxy5ch",
+  "keywords": [
+    "APP-004",
+    "ローカル推論",
+    "Embedding",
+    "Rerank",
+    "provider",
+    "Hugging Face Text Embeddings Inference",
+    "DIF-02",
+    "指紋",
+    "loopback",
+    "文書再現率"
+  ],
+  "purpose": "OpenAI の経路と既存の検索方針を維持しつつ、API キーがない利用者や文書を端末外へ出したくない利用者が、doc-db の Embedding と Rerank をローカルで実行できるようにする要件を定める。",
+  "summary": [
+    "openai・local・auto の起動時選択、動作テスト、選択理由のログと検索結果への表示を定める。稼働中に Embedding の provider は切り替えない。",
+    "provider ごとに DB を分離し、既存の DB を openai で再利用できるようにする。同一内容を再 Embedding しない DIF-02 は各 DB 内で維持する。",
+    "Embedding のモデル・次元数・接頭辞・入力件数と、モデル識別子およびベクトル指紋による起動時の照合を定める。",
+    "mode=rerank での候補数、分割送信、欠落や不正なスコアの扱いと、OpenAI 失敗時のローカル Rerank または統合スコア順へのフォールバックを定める。",
+    "Hugging Face Text Embeddings Inference を使う。モデルは起動前に固定 revision の必要ファイルを取得し、公開ハッシュで照合する。照合のみの実行も可能とする。",
+    "ローカル動作環境の必要メモリを 32GB とし、実測は 64GB の Mac のみに限られることと、利用者の端末で動作を確認する手段を定める。",
+    "ローカル推論サーバーへの接続は loopback に限定して環境変数のプロキシを使わず、API キーは必要な場合だけサーバー側で管理する。",
+    "設定の省略と既存設定の互換性、Formula の案内、CLI の即時処理と API キー不要の MCP initialize テストを定める。",
+    "mode=all の文書再現率と返却チャンク数を評価し、local の文書再現率が基準に達しない変更はリリースしない。openai は同条件の比較基準とする。",
+    "APP-001・APP-002 の置換対象、MCP の互換性、起動・Embedding・Rerank・モデル取得でのエラーケースとスコープ外を整理する。"
+  ],
+  "tasks": [
+    "起動時の provider 選択・動作テスト・設定検証を設計または実装する。",
+    "Embedding のモデル設定、DB 分離、指紋照合、差分登録の互換性を設計または検証する。",
+    "検索および Rerank の警告やフォールバックを設計または検証する。",
+    "ローカルモデルの取得・照合、接続制限、端末の動作確認手段を設計または実装する。",
+    "README・Formula のインストール案内と MCP initialize のテストを更新する。",
+    "検索品質を再測定し、リリース可否を判定する。"
+  ],
+  "title": "APP-004 ローカル推論（Embedding / Rerank）要件定義書"
+}

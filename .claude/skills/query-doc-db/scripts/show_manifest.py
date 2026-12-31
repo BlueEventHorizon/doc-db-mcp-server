@@ -56,6 +56,8 @@ def main() -> int:
             continue
         try:
             data = json.loads(p.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError("manifest はオブジェクトである必要があります")
             matches = data.get("key") == args.key and data.get("series") == args.series
             if not matches:
                 if strict:
@@ -65,8 +67,13 @@ def main() -> int:
                     )
                     return 1
                 continue
-            documents = [str(d) for d in data.get("documents", [])]
-        except (json.JSONDecodeError, OSError) as e:
+            documents = data.get("documents")
+            if not isinstance(documents, list) or not all(
+                isinstance(d, str) and "\0" not in d and Path(d).is_absolute()
+                for d in documents
+            ):
+                raise ValueError("documents には絶対パスの配列が必要です")
+        except (ValueError, OSError) as e:
             print(
                 f"ERROR: manifest の読み込みに失敗しました ({p}): {e}", file=sys.stderr
             )

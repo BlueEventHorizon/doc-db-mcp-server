@@ -677,6 +677,17 @@ class RunTest(unittest.TestCase):
         for path in made:
             self.assertFalse(path.exists(), path)
 
+    # 同梱の queries.json の正解は、すべて固定したコミットのコーパスにある。文書を移動・改番して
+    # 正解のパスだけを新しい名前にすると、make eval が終了コード 2 になる
+    def test_shipped_truth_documents_are_in_the_fixed_corpus(self):
+        spec = json.loads((HERE / "queries.json").read_text(encoding="utf-8"))
+        root = run_eval.extract_corpus(self.h.dir / "shipped-corpus")
+        files = set(run_eval.corpus(root))
+        missing = sorted(
+            {p for q in spec["queries"] for p in q["truth"] if p not in files}
+        )
+        self.assertEqual(missing, [])
+
     # (e) 終了コード 2: 正解の文書が、固定したコミットのコーパスに無い。doc-db を起動せず、一時の HOME は消える
     def test_exit_code_2_when_a_truth_is_not_in_the_fixed_corpus(self):
         spec = json.loads(json.dumps(QUERIES))

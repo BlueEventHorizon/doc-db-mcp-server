@@ -271,6 +271,13 @@ def _normalize_entries(raw) -> list[dict]:
     return documents
 
 
+def registration_exit_code(result: dict) -> int:
+    # 本文だけ保存できた場合、Embedding の失敗は failed に加算されない。
+    if result.get("failed") or result.get("errors") or result.get("document_errors"):
+        return 2
+    return 0
+
+
 def cmd_upsert(args: argparse.Namespace) -> int:
     documents = _normalize_entries(json.loads(args.entries_json))
     total = len(documents)
@@ -344,7 +351,7 @@ def cmd_upsert(args: argparse.Namespace) -> int:
 
     json.dump(aggregated, sys.stdout, ensure_ascii=False, indent=2)
     sys.stdout.write("\n")
-    return 0 if aggregated["failed"] == 0 else 2
+    return registration_exit_code(aggregated)
 
 
 def cmd_upsert_batch(args: argparse.Namespace) -> int:
@@ -391,7 +398,7 @@ def cmd_upsert_batch(args: argparse.Namespace) -> int:
 
     json.dump(result, sys.stdout, ensure_ascii=False, indent=2)
     sys.stdout.write("\n")
-    return 0 if result["failed"] == 0 else 2
+    return registration_exit_code(result)
 
 
 def _progress_bar(done: int, total: int, width: int = 30) -> str:
@@ -490,7 +497,7 @@ def cmd_sync(args: argparse.Namespace) -> int:
     sys.stdout.write("\n")
     if result.get("status") != "done":
         return 2
-    return 0 if int(result.get("failed", 0) or 0) == 0 else 2
+    return registration_exit_code(result)
 
 
 def cmd_sync_start(args: argparse.Namespace) -> int:
@@ -546,7 +553,7 @@ def cmd_sync_status(args: argparse.Namespace) -> int:
     if status == "failed":
         return 2
     if status == "done":
-        return 0 if int(result.get("failed", 0) or 0) == 0 else 2
+        return registration_exit_code(result)
     return 0  # running: まだ完了していない (呼び出し側が再度ポーリングする)
 
 

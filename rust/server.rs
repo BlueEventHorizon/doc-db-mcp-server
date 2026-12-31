@@ -522,7 +522,7 @@ impl Server {
         let hash = chunker::sha256_hex(&content);
         let (key, series) = (key.to_owned(), series.to_owned());
         let max_size = self.0.config.chunker.max_chunk_size;
-        let existing = {
+        let (existing, content) = {
             let (key, series, file_id, hash, local) = (
                 key.clone(),
                 series.clone(),
@@ -533,15 +533,15 @@ impl Server {
             self.0
                 .store
                 .run(move |db| {
-                    store::reuse(
-                        db,
-                        &key,
-                        &series,
-                        &file_id,
-                        &hash,
-                        local.as_deref(),
-                        max_size,
-                    )
+                    let document = store::Document {
+                        key: &key,
+                        series: &series,
+                        file_id: &file_id,
+                        hash: &hash,
+                        local_path: local.as_deref(),
+                        chunk_size: max_size,
+                    };
+                    Ok((store::reuse(db, &document, &content)?, content))
                 })
                 .await?
         };

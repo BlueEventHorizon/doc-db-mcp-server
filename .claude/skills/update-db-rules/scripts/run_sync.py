@@ -31,9 +31,9 @@ Claude Code の Bash tool 経由では stderr の進捗表示はユーザーに�
 間隔を空けて繰り返し呼び、そのつどテキストで進捗を報告する。
 
 exit code (デフォルト、--start-only 未指定時):
-    0  ジョブ done かつ failed=0 (対象 0 件を含む)
+    0  ジョブ done かつ文書エラーなし (対象 0 件を含む)
     1  接続失敗 (doc-db サーバ未起動 / v0.2.0 未満) または resolve 段階のエラー
-    2  ジョブ failed / 一部ドキュメント失敗 (failed > 0) / 完了待ちタイムアウト
+    2  ジョブ failed / 一部ドキュメント失敗 (Embedding の部分失敗を含む) / 完了待ちタイムアウト
 
 exit code (--start-only 指定時):
     0  投入成功 (job_id を返す。対象 0 件の場合は同期せず total=0 で終了)
@@ -185,7 +185,7 @@ def main() -> int:
     sys.stdout.write("\n")
     if result.get("status") != "done":
         return 2
-    return 0 if int(result.get("failed", 0) or 0) == 0 else 2
+    return docdb_client.registration_exit_code(result)
 
 
 if __name__ == "__main__":

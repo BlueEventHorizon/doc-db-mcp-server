@@ -157,7 +157,10 @@ pub async fn run(
         ..Stats::default()
     };
     let emb_rank = if mode.needs_embedding() {
-        rank(&emb, false)
+        // 有効な類似度（0 や負も含む）と、未取得の Embedding を区別する。
+        let mut ranked = rank(&emb, false);
+        ranked.retain(|&i| !chunks[i].vector.is_empty());
+        ranked
     } else {
         Vec::new()
     };
@@ -190,7 +193,7 @@ pub async fn run(
                 emb_rank.clone()
             } else {
                 rrf = fuse(&emb_rank, &lex_rank, chunks.len());
-                rank(&rrf, false)
+                rank(&rrf, true)
             };
             for &index in &order {
                 if emb[index] > 0.0 {
