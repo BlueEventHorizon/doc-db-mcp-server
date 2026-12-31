@@ -137,7 +137,7 @@ CREATE TABLE records (
     content_hash    TEXT NOT NULL,   -- SHA-256 hex
     created_at      TEXT NOT NULL,
     updated_at      TEXT NOT NULL,
-    local_path      TEXT,            -- 実ファイルの場所（SRC-01）。NULL = 実ファイルが無い登録（content / url）と、旧版の登録。最後に登録した場所で、series の指定が無い検索が使う（SRC-05）
+    local_path      TEXT,            -- 実ファイルの場所（SRC-01）。NULL = 最後の登録が実ファイル以外（content / url）のものと、旧版の登録。最後に登録した場所で、series の指定が無い検索が使う（SRC-05）
     chunk_size      INTEGER,         -- 登録時のチャンク分割の最大文字数（SRC-07）。本文の復元の再分割に使う。NULL = 旧版の登録（現在の設定を使う）
     UNIQUE(key, file_id, content_hash)
 );
@@ -146,7 +146,7 @@ CREATE TABLE records (
 CREATE TABLE series_keys (
     record_id INTEGER NOT NULL REFERENCES records(id) ON DELETE CASCADE,
     series    TEXT NOT NULL,
-    local_path TEXT,                 -- この series の実ファイルの場所（SRC-05）。実ファイルを指す record だけが持つ
+    local_path TEXT,                 -- この series の実ファイルの場所（SRC-05）。NULL = この series は実ファイル以外から登録した（本文を DB から返す）
     PRIMARY KEY (record_id, series)
 );
 
@@ -156,7 +156,7 @@ CREATE TABLE chunks (
     record_id    INTEGER NOT NULL REFERENCES records(id) ON DELETE CASCADE,
     chunk_index  INTEGER NOT NULL,
     heading_path TEXT NOT NULL,  -- "# A > ## B > ### C"
-    text         TEXT NOT NULL,  -- 本文。records.local_path が NULL の文書だけが持つ。local_path の文書は空文字（SRC-01）
+    text         TEXT NOT NULL,  -- 本文。実ファイルから登録しただけの文書は空文字（SRC-01）。本文を直接登録した series がある record は持つ
     chunk_hash   TEXT            -- 本文の SHA-256 hex（SRC-03）。旧版の登録には無い
 );
 
@@ -343,9 +343,10 @@ FNC-007（ADR-003）により、TTL/LRU による自動判定廃棄（旧 EXP-01
 | `url`        | doc-db が HTTP GET        | リモート文書の取り込み                                        |
 | `local_path` | doc-db がディスクから読む | **ローカル運用推奨**。大容量文書を MCP payload に載せずに済む |
 
-**本文を DB にコピーしない（SRC-01〜06）**: `local_path` から登録した文書は、チャンクの本文を `chunks.text` に書かない（空文字）。代わりに、実ファイルの場所（`records.local_path`）と、チャンクごとの本文の SHA-256（`chunks.chunk_hash`）を保存する。ベクトルは従来どおり保存し、ブランチを切り替えても Embedding を再計算しない（DIF-02）。`content` と `url` の登録は、実ファイルが無いので、本文を DB に持つ（`records.local_path` は NULL）。
+**本文を DB にコピーしない（SRC-01〜06）**: `local_path` から登録した文書は、チャンクの本文を `chunks.text` に書かない（空文字）。代わりに、実ファイルの場所（`records.local_path`）と、チャンクごとの本文の SHA-256（`chunks.chunk_hash`）を保存する。ベクトルは従来どおり保存し、ブランチを切り替えても Embedding を再計算しない（DIF-02）。`content` と `url` の登録は、実ファイルが無いので、本文を DB に持つ。
 
-- **同じ内容を別の場所から登録し直したとき（SRC-05）**: 内容ハッシュが同じなので、Embedding は再計算しない。`records.local_path` が NULL でない record は、`local_path` から来た登録で、その series の場所（`series_keys.local_path`）と、最後に登録した場所（`records.local_path`）を、新しい方に更新する。record を共有する別の series の場所は変えない。`query` は、問い合わせの series の場所（無ければ `records.local_path`）から本文を復元するので、ある series のファイルが変わっても、別の series の検索は影響を受けない。旧版の record（`records.local_path` が NULL）には、series の場所を記録しない（SRC-06）。
+- **同じ内容を別の場所から登録し直したとき（SRC-05）**: 内容ハッシュが同じなので、Embedding は再計算しない。登録のたびに、その series の場所（`series_keys.local_path`）と `records.local_path` を、今回の登録の場所にする（実ファイル以外の登録では NULL）。record を共有する別の series の場所は変えない。`query` は、問い合わせの series の場所から本文を復元し、series の場所が無ければ DB の本文を返すので、ある series のファイルが変わっても、別の series の検索は影響を受けない。series を指定しない検索は、`records.local_path` があれば実ファイルから復元し、無ければ DB の本文を返す。
+- **同じ record を、実ファイルと本文の直接登録で共有するとき（SRC-01・SRC-05）**: 実ファイルを指す record に、同じ内容を `content` / `url` で登録すると、送られた本文を、保存済みの分割の最大文字数で分割して `chunks.text` に戻す。分割が保存済みのチャンクと合わないときは、record 全体を登録し直す（Embedding を再計算する）。本文は、直接登録した series がある間、保持する。旧版の record（チャンクのハッシュが無い）には、series の場所を記録せず、DB の本文を使い続ける（SRC-06）。
 - **Embedding が欠けたチャンクだけを補うとき（SRC-03）**: 登録し直したチャンクが、保存済みのチャンクと同じかを、見出し階層パスと、本文のハッシュで比べる。旧版のチャンク（ハッシュが無い）は、本文で比べる。
 - **旧版で登録した文書（SRC-06）**: 場所を持たず、本文を DB に持つ。内容が同じなら、`local_path` で登録し直しても skip し、場所を持つ形にはしない（Embedding の再計算の費用を避ける。DIF-02）。場所を持つ形にしたいときは、`delete_series` してから同期し直す。
 - **分割の最大文字数の保存（SRC-07）**: 登録は、そのときの `chunker.max_chunk_size` を `records.chunk_size` に書く。本文の復元は、この値でチャンクを作り直す。したがって、設定を変えて再起動しても、内容が変わらない文書は、登録時と同じチャンクで復元でき、ハッシュは合う。同じ内容の再登録は、Embedding が揃っていればスキップなので、登録時の分割のまま保たれる。内容が変わった文書は、そのときの設定で登録し直され、値も更新される。Embedding が欠けた record の補完は、保存済みの値で再分割して、欠けたチャンクだけを補う。値が NULL の旧版の record は、実ファイルを指す record に限り、再同期（スキップされる場合を含む）のときに、そのときの設定の値を書いて固定する（登録の経路を通らないので、ここで書かないと永久に空のままになる）。**制限**: 固定される値は、その時点の設定であり、設定を既に変えた後に更新したときは、登録時の値とは限らない（その record は、`delete_series` してから同期し直す）。また、保存するのは最大文字数だけで、チャンクの分割規則そのものを変える版は保護しない。そのような版では、既存の record の再登録が必要になる。
