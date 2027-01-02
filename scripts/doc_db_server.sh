@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # doc-db サーバー（macOS の LaunchAgent）の状態確認・停止・起動・再起動。
 #
-# 使い方: scripts/doc_db_server.sh <status|stop|start|restart> [--dry-run]
+# 使い方: doc-db-ctl <status|stop|start|restart> [--dry-run]
+#   （Homebrew では doc-db-ctl、リポジトリでは scripts/doc_db_server.sh）
 #   status   動いているすべての doc-db プロセスと、インストール済みのバージョンを表示する
 #   stop     LaunchAgent の登録を外して止める（KeepAlive により kill だけでは再起動されてしまうため）
 #   start    LaunchAgent を登録して起動する
@@ -12,13 +13,14 @@
 #   1. 環境変数 DOCDB_LAUNCH_LABEL（plist は DOCDB_LAUNCH_PLIST、なければ <LaunchAgents>/<ラベル>.plist）
 #   2. 環境変数 DOCDB_LAUNCH_PLIST だけ（ラベルは plist の Label から）
 #   3. ~/Library/LaunchAgents の plist のうち、ProgramArguments[0] が doc-db のもの（1 件のときだけ。複数なら候補を表示して止まる）
-#   4. 見つからなければ com.local.doc-db（docs/doc-db-mac-autostart.md の例の名前）
+#   4. 見つからなければ com.local.doc-db（常駐の手順書の例の名前）
 #
 # 環境変数:
 #   DOCDB_LAUNCH_LABEL  LaunchAgent のラベル
 #   DOCDB_LAUNCH_PLIST  plist のパス
 #   DOCDB_LAUNCH_DIR    plist を探すディレクトリ（既定: ~/Library/LaunchAgents）
-#   DOCDB_BIN           インストール済みの doc-db（既定: /opt/homebrew/bin/doc-db）
+#   DOCDB_BIN           インストール済みの doc-db（既定: この command と同じディレクトリの doc-db、
+#                       なければ /opt/homebrew/bin/doc-db）
 #
 # plist から取り出すのは Label、ProgramArguments[0]、StandardOutPath だけ
 # （API キーを含む EnvironmentVariables などは読まない）。
@@ -26,11 +28,16 @@
 
 set -Eeuo pipefail
 # 想定外の失敗を、黙って終了させない（どの行で失敗したかを必ず表示する）。
-trap 'echo "エラー: scripts/doc_db_server.sh の ${LINENO} 行目で失敗しました（終了コード $?）" >&2' ERR
+trap 'echo "エラー: $0 の ${LINENO} 行目で失敗しました（終了コード $?）" >&2' ERR
 
 DEFAULT_LABEL="com.local.doc-db"
 LAUNCH_DIR="${DOCDB_LAUNCH_DIR:-$HOME/Library/LaunchAgents}"
-BIN="${DOCDB_BIN:-/opt/homebrew/bin/doc-db}"
+SELF_DIR="$(dirname "${BASH_SOURCE[0]}")"
+# Homebrew では doc-db-ctl と doc-db が同じ bin に並ぶ（Intel の /usr/local でも同じ）。
+DEFAULT_BIN="$SELF_DIR/doc-db"
+[[ -f $DEFAULT_BIN && -x $DEFAULT_BIN ]] || DEFAULT_BIN="/opt/homebrew/bin/doc-db"
+BIN="${DOCDB_BIN:-$DEFAULT_BIN}"
+GUIDE_URL="https://github.com/BlueEventHorizon/doc-db-mcp-server/blob/main/docs/doc-db-mac-autostart.md"
 LABEL=""
 PLIST=""
 DETECTED=0
@@ -116,7 +123,7 @@ need_plist() {
 			echo "    $line" >&2
 		done
 	fi
-	echo "  別のラベルで登録している場合は、DOCDB_LAUNCH_LABEL（または DOCDB_LAUNCH_PLIST）で指定してください（docs/doc-db-mac-autostart.md を参照）" >&2
+	echo "  別のラベルで登録している場合は、DOCDB_LAUNCH_LABEL（または DOCDB_LAUNCH_PLIST）で指定してください（${GUIDE_URL} を参照）" >&2
 	exit 1
 }
 
@@ -213,6 +220,13 @@ listen_timeout_seconds() {
 	echo $((6 * t + 6 + STARTUP_MARGIN_SECONDS + tei))
 }
 
+# 準備の script の場所。リポジトリでは scripts/local/、Homebrew では share/doc-db/ にある。
+provision_script() {
+	local path="$SELF_DIR/local/provision_models.py"
+	[[ -f $path ]] || path="$SELF_DIR/../share/doc-db/provision_models.py"
+	echo "$path"
+}
+
 # local の自動管理ではモデル保存先が無いと起動できない。再起動で既存プロセスを
 # 止める前に確認する。auto は OpenAI で起動できる可能性があるため対象外。
 check_models_dir() {
@@ -224,7 +238,7 @@ check_models_dir() {
 	dir="$(printf '%s\n' "$config" | sed -n 's/^local\.models_dir:[[:space:]]*//p')"
 	[[ -n $dir && ! -d $dir ]] || return 0
 	printf 'エラー: モデルの保存先がありません: %s\n' "$dir" >&2
-	printf '起動時にダウンロードは行いません。先にモデルを取得してください:\n  python3 scripts/local/provision_models.py download %q\n' "$dir" >&2
+	printf '起動時にダウンロードは行いません。先にモデルを取得してください:\n  python3 %q download %q\n' "$(provision_script)" "$dir" >&2
 	return 1
 }
 
@@ -286,7 +300,7 @@ wait_listening() {
 		fi
 		sleep 0.2
 	done
-	echo "エラー: ${limit} 秒待ってもポート $port で待受が始まりません。ログ: make show-log" >&2
+	echo "エラー: ${limit} 秒待ってもポート $port で待受が始まりません。ログの出力先は ${BIN} --show-config の log.path で確認できます" >&2
 	return 1
 }
 
@@ -303,7 +317,7 @@ cmd_stop() {
 	[[ -z $port ]] || pid="$(pid_on_port "$port")"
 	if [[ -n $pid ]]; then
 		echo "警告: $LABEL は登録されていませんが、ポート $port で doc-db が動いています（PID ${pid}）。止めていません。" >&2
-		echo "  別のラベルで登録されている可能性があります。make server-status で確認し、DOCDB_LAUNCH_LABEL で指定してください" >&2
+		echo "  別のラベルで登録されている可能性があります。$0 status で確認し、DOCDB_LAUNCH_LABEL で指定してください" >&2
 		exit 1
 	fi
 	echo "停止: $LABEL は登録されておらず、動いている doc-db もありません（何もしません）"

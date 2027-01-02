@@ -10,11 +10,13 @@
 #
 # Design references:
 #   docs/specs/install/design/DES-002 §3.2 (Formula skeleton)
-#   docs/specs/install/requirements/APP-002 (FML-01〜07, VER-01〜09, GUI-01〜05)
+#   docs/specs/install/requirements/APP-002 (FML-01〜08, VER-01〜09, GUI-01〜05)
 
 class DocDb < Formula
   LEGACY_GO_REVISION = "dcb08abfcaa5491d762b94d4a77369931d5011ad".freeze
   PRE_LOCAL_RUST_REVISION = "0ee164177c0ee7475ee522691f15216b0f296069".freeze
+  # Last release whose control script cannot be installed as doc-db-ctl.
+  PRE_CTL_REVISION = "3d573a595214efc5b05592f964d76380bec8b166".freeze
 
   desc "Hybrid search MCP server for Markdown documents"
   homepage "https://github.com/BlueEventHorizon/doc-db-mcp-server"
@@ -23,15 +25,9 @@ class DocDb < Formula
   # Both values must be updated together at release time and validated by
   # scripts/verify_version_consistency.sh and scripts/verify_release_tag.sh.
   url "https://github.com/BlueEventHorizon/doc-db-mcp-server.git",
-      tag:      "v0.6.7",
-      revision: "3d573a595214efc5b05592f964d76380bec8b166"
+      tag:      "v0.6.8",
+      revision: "0000000000000000000000000000000000000000"
   license "MIT"
-
-  bottle do
-    root_url "https://github.com/BlueEventHorizon/doc-db-mcp-server/releases/download/v0.6.7"
-    sha256 cellar: :any_skip_relocation, arm64_tahoe: "d5de28308f5e623cbbb3d3944a6a2756f4884ba06b58ab2788c14e08c126fc61"
-    sha256 cellar: :any_skip_relocation, arm64_sequoia: "50945651cf22d4f4e9e378b641c80b031b012d8b5193d0bfed2a754622de52dc"
-  end
 
   # scripts/bottles.py inserts the verified bottle block above this line.
   # Keep build-only dependencies for Macs without a compatible bottle.
@@ -68,10 +64,28 @@ class DocDb < Formula
     if local_inference_source?
       (share/"doc-db").install "scripts/local/provision_models.py"
     end
+    # Status/stop/start/restart for a user-registered LaunchAgent (FML-08).
+    bin.install "scripts/doc_db_server.sh" => "doc-db-ctl" if ctl_source?
   end
 
   def local_inference_source?
     ![LEGACY_GO_REVISION, PRE_LOCAL_RUST_REVISION].include?(active_spec.specs[:revision])
+  end
+
+  def ctl_source?
+    local_inference_source? && active_spec.specs[:revision] != PRE_CTL_REVISION
+  end
+
+  def ctl_guide
+    return "" unless ctl_source?
+
+    <<~EOS.gsub(/^(?=.)/, "   ")
+
+      If you run doc-db as a LaunchAgent (see docs/doc-db-mac-autostart.md),
+      control it with:
+        doc-db-ctl status|stop|start|restart
+      Run `doc-db-ctl restart` after `brew upgrade` to use the new version.
+    EOS
   end
 
   def provider_setup
@@ -123,7 +137,7 @@ class DocDb < Formula
 
       3) Start the server (foreground; use launchd or similar for persistence):
            doc-db
-           # Listens on the port specified in doc-db.yaml (default 58080).
+           # Listens on the port specified in doc-db.yaml (default 58080).#{ctl_guide.chomp}
 
       4) Register with Claude Code (Streamable HTTP transport):
            # User scope (all of your projects):
@@ -157,6 +171,7 @@ class DocDb < Formula
     require "yaml"
 
     assert_equal version.to_s, shell_output("#{bin}/doc-db --version").strip
+    assert_match "doc-db-ctl", shell_output("#{bin}/doc-db-ctl --help") if ctl_source?
 
     # Homebrew gives each test its own home directory. Use the installed
     # sample and talk only to the child process on a loopback port.

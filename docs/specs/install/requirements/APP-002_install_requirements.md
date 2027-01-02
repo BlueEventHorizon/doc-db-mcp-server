@@ -36,15 +36,16 @@ GitHub リポジトリそのものを Homebrew tap として使用できる形�
 
 ボトル配布（Homebrew Bottle）は doc-db 本体の配布方法であり、ローカル推論用の TEI やモデルは含めない。
 
-| ID     | 要件                                                                                                                                                                                                                                              |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| FML-01 | `brew install` / `brew upgrade` では互換性のある Bottle を優先する。対応する Bottle がない場合はソースからビルドする。Rust 版は `fetch` で Cargo.lock に固定された依存関係を取得し、`install` の Cargo ビルドはオフラインで実行する。             |
-| FML-02 | Formula は対象 git tag（例: `v0.1.0`、形式は VER-06 で確定）の commit を `url` + `tag` + `revision` で固定参照する。version bump 時は tag・revision を Formula 側でも更新する                                                                     |
-| FML-03 | Formula は対象ソースのビルド依存と macOS バージョン依存（`depends_on macos: :ventura`）を宣言する。                                                                                                                                               |
-| FML-04 | ビルド成果物は `doc-db` という名前のシングルバイナリとして `bin/` 配下にインストールされる                                                                                                                                                        |
-| FML-05 | `caveats` で、設定ファイルの配置、provider の選択、OpenAI を使う場合のキー、ローカルを使う場合のモデル準備・TEI の起動・動作環境、Claude Code / Claude Desktop への MCP 登録を案内する。                                                          |
-| FML-06 | `brew test` で CLI のバージョンと同梱 YAML を検証する。ローカル推論対応版は、テスト自身のループバック上の Embedding スタブと一時 DB を使い、MCP `initialize` でサーバー名とバージョンを照合する。API キーと実 TEI に依存しない。                  |
-| FML-07 | Apple Silicon の macOS 15・26 向けに、固定 SHA のソースから Bottle を生成する。両環境で再インストールと FML-06 に成功した配布物を GitHub Release に添付する。両方の版・配布先・対象 OS・SHA-256 を照合して Formula に反映し、次版に持ち越さない。 |
+| ID     | 要件                                                                                                                                                                                                                                               |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| FML-01 | `brew install` / `brew upgrade` では互換性のある Bottle を優先する。対応する Bottle がない場合はソースからビルドする。Rust 版は `fetch` で Cargo.lock に固定された依存関係を取得し、`install` の Cargo ビルドはオフラインで実行する。              |
+| FML-02 | Formula は対象 git tag（例: `v0.1.0`、形式は VER-06 で確定）の commit を `url` + `tag` + `revision` で固定参照する。version bump 時は tag・revision を Formula 側でも更新する                                                                      |
+| FML-03 | Formula は対象ソースのビルド依存と macOS バージョン依存（`depends_on macos: :ventura`）を宣言する。                                                                                                                                                |
+| FML-04 | ビルド成果物は `doc-db` という名前のシングルバイナリとして `bin/` 配下にインストールされる                                                                                                                                                         |
+| FML-05 | `caveats` で、設定ファイルの配置、provider の選択、OpenAI を使う場合のキー、ローカルを使う場合のモデル準備・TEI の起動・動作環境、Claude Code / Claude Desktop への MCP 登録を案内する。                                                           |
+| FML-06 | `brew test` で CLI のバージョンと同梱 YAML を検証する。ローカル推論対応版は、テスト自身のループバック上の Embedding スタブと一時 DB を使い、MCP `initialize` でサーバー名とバージョンを照合する。API キーと実 TEI に依存しない。                   |
+| FML-07 | Apple Silicon の macOS 15・26 向けに、固定 SHA のソースから Bottle を生成する。両環境で再インストールと FML-06 に成功した配布物を GitHub Release に添付する。両方の版・配布先・対象 OS・SHA-256 を照合して Formula に反映し、次版に持ち越さない。  |
+| FML-08 | 利用者が登録した LaunchAgent の doc-db を状態確認・停止・起動・再起動する command `doc-db-ctl` を `bin/` 配下にインストールする。リポジトリの clone を必要としない。LaunchAgent の登録ファイルは同梱しない。`brew test` で使い方の表示を検証する。 |
 
 ### FNC-103 バージョン整合性 <!-- dl-jktpys -->
 

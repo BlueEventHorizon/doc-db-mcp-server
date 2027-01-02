@@ -381,27 +381,26 @@ provider の選択、API キーの渡し方、起動確認、設定変更・停�
 
 `brew upgrade` の後に、新しい版で動かし直します。
 
-- **このリポジトリを clone している場合**: 作業ディレクトリで `make` を使う（`scripts/doc_db_server.sh`）。
+- **Homebrew で入れた場合**（0.6.7 より後のリリース）: `doc-db-ctl` を使う。
 
   ```bash
-  make server-status     # 動いているプロセス、待受ポート、インストール済みの版を表示（古い版のままなら警告）
-  make server-restart    # 再起動
-  make server-stop       # 登録を外して止める（kill だけでは KeepAlive で再起動してしまう）
-  make server-start      # 登録して起動する
+  doc-db-ctl status     # 動いているプロセス、待受ポート、インストール済みの版を表示（古い版のままなら警告）
+  doc-db-ctl restart    # 再起動
+  doc-db-ctl stop       # 登録を外して止める（kill だけでは KeepAlive で再起動してしまう）
+  doc-db-ctl start      # 登録して起動する
   ```
 
-  一致する plist が1つなら、スクリプトが自動検出します。識別できない場合は `DOCDB_LAUNCH_LABEL` を指定します。plist のパスが
-  標準（`~/Library/LaunchAgents/<ラベル>.plist`）でない場合は `DOCDB_LAUNCH_PLIST` も指定します。
+- **このリポジトリを clone している場合**: `make server-status` / `server-restart` / `server-stop` / `server-start` でも同じ操作ができる。
 
-  ```bash
-  DOCDB_LAUNCH_LABEL=com.blueeventhorizon.doc-db make server-restart
-  ```
+一致する plist が1つなら、自動検出する。識別できない場合は `DOCDB_LAUNCH_LABEL` を指定する。plist のパスが
+標準（`~/Library/LaunchAgents/<ラベル>.plist`）でない場合は `DOCDB_LAUNCH_PLIST` も指定する。
 
-  ラベルが違うと `エラー: plist がありません: ~/Library/LaunchAgents/com.local.doc-db.plist` で失敗します。
-  登録済みのラベルは、`launchctl list | grep -i doc-db` で確認できます。
+```bash
+DOCDB_LAUNCH_LABEL=com.blueeventhorizon.doc-db doc-db-ctl restart
+```
 
-- **Homebrew だけで入れた場合**: `make` と `scripts/` は Homebrew で配布されません。手順書の
-  「4. 設定を変更した場合」の `launchctl bootout` → `launchctl bootstrap` で、登録し直してください。
+ラベルが違うと `エラー: plist がありません: ~/Library/LaunchAgents/com.local.doc-db.plist` で失敗する。
+登録済みのラベルは、`launchctl list | grep -i doc-db` で確認できる。
 
 ### 4. MCP クライアントへの登録
 
