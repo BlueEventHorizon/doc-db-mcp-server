@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.8] - 2027-01-02
+
+### Added
+
+- 常駐している doc-db を操作する command `doc-db-ctl`（`status` / `stop` / `start` / `restart`）を Homebrew で配布します。これまでは、`brew upgrade` の後の再起動に使う `make server-restart` が、リポジトリを clone した環境でしか使えませんでした。LaunchAgent の登録ファイルは同梱しません。
+
 ## [0.6.7] - 2026-12-31
 
 ### Fixed
@@ -949,7 +955,9 @@ v0.1.2 後の詳細監査で発見した reference (`reference/doc-db/scripts/*.
 - CJK regex を `[^\x00-\x7F]+` に修正（Go RE2 の `\W` は ASCII 専用のため）
 - bm25_df の DF 計算: `termSet` + `df -= 1` に統一（DF はレコード単位、DES-001 §6.2）
 
-[Unreleased]: https://github.com/BlueEventHorizon/doc-db-mcp-server/compare/v0.6.6...HEAD
+[Unreleased]: https://github.com/BlueEventHorizon/doc-db-mcp-server/compare/v0.6.8...HEAD
+[0.6.8]: https://github.com/BlueEventHorizon/doc-db-mcp-server/releases/tag/v0.6.8
+[0.6.7]: https://github.com/BlueEventHorizon/doc-db-mcp-server/releases/tag/v0.6.7
 [0.6.6]: https://github.com/BlueEventHorizon/doc-db-mcp-server/releases/tag/v0.6.6
 [0.6.5]: https://github.com/BlueEventHorizon/doc-db-mcp-server/releases/tag/v0.6.5
 [0.6.4]: https://github.com/BlueEventHorizon/doc-db-mcp-server/releases/tag/v0.6.4
