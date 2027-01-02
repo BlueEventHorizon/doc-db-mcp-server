@@ -213,11 +213,11 @@ mkdir -p ~/Library/LaunchAgents-disabled
 mv ~/Library/LaunchAgents/com.local.doc-db.plist ~/Library/LaunchAgents-disabled/
 ```
 
-## 6. make で操作する（このリポジトリの作業ディレクトリから）
+## 6. doc-db-ctl で操作する
 
-停止・起動・再起動は、`make` からも実行できます（`scripts/doc_db_server.sh`）。**`make` と `scripts/` は Homebrew では配布されないため、このリポジトリを clone している場合だけ使えます。** clone していない場合は、「4. 設定を変更した場合」の `launchctl` を使ってください。
+停止・起動・再起動は、`doc-db-ctl` で実行できます（Homebrew では 0.6.7 より後のリリースに含まれます）。このリポジトリを clone している場合は、`make server-*` でも同じ操作ができます。`doc-db-ctl` が無い版では、「4. 設定を変更した場合」の `launchctl` を使ってください。
 
-この手順書の `com.local.doc-db` は**例示名**です。別のラベル（例: `com.blueeventhorizon.doc-db`）で登録していても、`make server-*` は、操作する LaunchAgent を次の順で決めます。
+この手順書の `com.local.doc-db` は**例示名**です。別のラベル（例: `com.blueeventhorizon.doc-db`）で登録していても、`doc-db-ctl` は、操作する LaunchAgent を次の順で決めます。
 
 1. 環境変数 `DOCDB_LAUNCH_LABEL`（plist は `DOCDB_LAUNCH_PLIST`、なければ `~/Library/LaunchAgents/<ラベル>.plist`）
 2. 環境変数 `DOCDB_LAUNCH_PLIST` だけ（ラベルは、plist の `Label` から）
@@ -229,27 +229,27 @@ plist から取り出すのは、`Label` と `ProgramArguments` の先頭の 2 �
 自動で見つからない場合（plist を標準でない場所に置いている、など）は、環境変数で指定します。登録済みのラベルは `launchctl list | grep -i doc-db` で確認できます。
 
 ```bash
-DOCDB_LAUNCH_LABEL=com.blueeventhorizon.doc-db make server-restart
+DOCDB_LAUNCH_LABEL=com.blueeventhorizon.doc-db doc-db-ctl restart
 ```
 
 毎回の指定を省くには、シェルの設定（`~/.zshrc` など）に `export DOCDB_LAUNCH_LABEL=<登録済みのラベル>` を追記します。
 
 ```bash
-make server-status    # 動いている doc-db、待受ポート、インストール済みの版を表示
-make server-restart   # 再起動（brew upgrade の後に、新しい版で動かすために使う）
-make server-stop      # 登録を外して止める（kill だけでは KeepAlive で再起動してしまう）
-make server-start     # 登録して起動する
+doc-db-ctl status     # 動いている doc-db、待受ポート、インストール済みの版を表示
+doc-db-ctl restart    # 再起動（brew upgrade の後に、新しい版で動かすために使う）
+doc-db-ctl stop       # 登録を外して止める（kill だけでは KeepAlive で再起動してしまう）
+doc-db-ctl start      # 登録して起動する
 ```
 
-- **`brew upgrade` の後は `make server-restart` が必要です。** 動いているプロセスは、起動した時点のバイナリのままです。`make server-status` は、起動後にインストールが更新されている場合に警告します。
-- `make server-start` / `make server-restart` は動作テストの設定と `auto` の切り替えを見込んで待ちます。動作テスト用の既定の待ち時間は96秒です。ローカル TEI を自動起動する場合はさらに `local.tei_startup_timeout_seconds`（既定600秒）が加わります。
+- **`brew upgrade` の後は `doc-db-ctl restart` が必要です。** 動いているプロセスは、起動した時点のバイナリのままです。`doc-db-ctl status` は、起動後にインストールが更新されている場合に警告します。
+- `doc-db-ctl start` / `doc-db-ctl restart` は動作テストの設定と `auto` の切り替えを見込んで待ちます。動作テスト用の既定の待ち時間は96秒です。ローカル TEI を自動起動する場合はさらに `local.tei_startup_timeout_seconds`（既定600秒）が加わります。
 - 待受を確認するまで、約5秒ごとに経過時間を表示します。plist の `StandardOutPath` が設定され、doc-db が起動進捗を出力する版なら、今回の起動で確認できた段階（各モデルの応答、推論の動作テスト、DB 照合、MCP 待受の開始）も表示します。モデル読み込みの割合は表示しません。
 - `provider.select: local` で TEI を自動管理し、モデル保存先のディレクトリが無い場合は、起動・再起動を行わず取得手順を表示します。起動時にモデルはダウンロードしません。
-- **plist（APIキーや環境変数）を変えた場合は、`restart` ではなく `server-stop` → `server-start` を使います。** `restart` は plist を読み直しません（「4. 設定を変更した場合」と同じ扱いです）。
-- `make server-stop` は、ラベルが未登録でも、設定のポートで `doc-db` が動いていれば、警告して失敗（終了コード 1）にします。別のラベルで登録されている可能性があるためです。
-- LaunchAgent が管理していない `doc-db` のプロセス（別のポートや、リポジトリのビルドを直接起動したもの）は、`make server-status` が「管理外」と表示するだけで、止めません。止める場合は、表示された PID に `kill <PID>` を実行します。
+- **plist（APIキーや環境変数）を変えた場合は、`restart` ではなく `doc-db-ctl stop` → `doc-db-ctl start` を使います。** `restart` は plist を読み直しません（「4. 設定を変更した場合」と同じ扱いです）。
+- `doc-db-ctl stop` は、ラベルが未登録でも、設定のポートで `doc-db` が動いていれば、警告して失敗（終了コード 1）にします。別のラベルで登録されている可能性があるためです。
+- LaunchAgent が管理していない `doc-db` のプロセス（別のポートや、リポジトリのビルドを直接起動したもの）は、`doc-db-ctl status` が「管理外」と表示するだけで、止めません。止める場合は、表示された PID に `kill <PID>` を実行します。
 - 停止・再起動すると、接続中のクライアント（Claude Code や doc-link など）は一時的に切れます。
-- 実行せずにコマンドだけ確認するには、`bash scripts/doc_db_server.sh restart --dry-run` のように `--dry-run` を付けます。
+- 実行せずにコマンドだけ確認するには、`doc-db-ctl restart --dry-run` のように `--dry-run` を付けます。
 
 ## 起動しない場合の確認点
 

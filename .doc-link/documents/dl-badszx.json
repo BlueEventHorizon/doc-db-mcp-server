@@ -14,7 +14,7 @@
       },
       "kind": "section",
       "position": 6,
-      "recorded_path": "../design/DES-004_local_inference_design.md#62-推論の窓口networkrs",
+      "recorded_path": "../design/DES-004_local_inference_design.md#62-推論の窓口networkrs-",
       "source_section_id": null,
       "target_doc_id": "dl-p01qxn",
       "target_section_id": "dl-4jhag3"
@@ -40,7 +40,7 @@
       },
       "kind": "section",
       "position": 1,
-      "recorded_path": "../requirements/APP-004_local_embedding_spec.md#fnc-403-embedding",
+      "recorded_path": "../requirements/APP-004_local_embedding_spec.md#fnc-403-embedding-",
       "source_section_id": null,
       "target_doc_id": "dl-jxy5ch",
       "target_section_id": "dl-1th94w"
@@ -53,7 +53,7 @@
       },
       "kind": "section",
       "position": 2,
-      "recorded_path": "../requirements/APP-004_local_embedding_spec.md#fnc-404-rerank",
+      "recorded_path": "../requirements/APP-004_local_embedding_spec.md#fnc-404-rerank-",
       "source_section_id": null,
       "target_doc_id": "dl-jxy5ch",
       "target_section_id": "dl-3kfw8e"
@@ -66,7 +66,7 @@
       },
       "kind": "section",
       "position": 3,
-      "recorded_path": "../requirements/APP-004_local_embedding_spec.md#fnc-405-準備の手順",
+      "recorded_path": "../requirements/APP-004_local_embedding_spec.md#fnc-405-準備の手順-",
       "source_section_id": null,
       "target_doc_id": "dl-jxy5ch",
       "target_section_id": "dl-2qa5fd"
@@ -79,7 +79,7 @@
       },
       "kind": "section",
       "position": 4,
-      "recorded_path": "../requirements/APP-004_local_embedding_spec.md#fnc-406-動作環境の確認",
+      "recorded_path": "../requirements/APP-004_local_embedding_spec.md#fnc-406-動作環境の確認-",
       "source_section_id": null,
       "target_doc_id": "dl-jxy5ch",
       "target_section_id": "dl-h4x5tt"
@@ -92,7 +92,7 @@
       },
       "kind": "section",
       "position": 5,
-      "recorded_path": "../requirements/APP-004_local_embedding_spec.md#fnc-407-セキュリティ",
+      "recorded_path": "../requirements/APP-004_local_embedding_spec.md#fnc-407-セキュリティ-",
       "source_section_id": null,
       "target_doc_id": "dl-jxy5ch",
       "target_section_id": "dl-z8hszw"

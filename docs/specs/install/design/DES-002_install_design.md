@@ -151,18 +151,18 @@ end
 
 ### 3.3 Formula の必須記述項目 <!-- dl-hrh0cx -->
 
-| 項目                         | 値                                                   | 根拠                     |
-| ---------------------------- | ---------------------------------------------------- | ------------------------ |
-| `desc`                       | Hybrid search MCP server for Markdown documents      | Homebrew Formula 規約    |
-| `homepage`                   | GitHub リポジトリ URL                                | Homebrew Formula 規約    |
-| `url` + `tag` + `revision`   | git tag と commit SHA                                | FML-02 / VER-05 / VER-06 |
-| `license`                    | MIT                                                  | リポジトリと一致         |
-| `depends_on macos: :ventura` | macOS 13+                                            | PRE-03                   |
-| `bottle do`                  | Release の URL と OS ごとの SHA-256（反映後のみ）    | FML-07                   |
-| `depends_on` の `:build`     | Rust・CMake（ソースビルド時のみ）                    | PRE-04 / FML-03          |
-| `install` メソッド           | `cargo install` と設定例・モデル準備スクリプトの配置 | FML-01 / FML-04          |
-| `caveats` メソッド           | 設定ファイル配置・API キー・Claude 登録              | FML-05 / GUI-01〜04      |
-| `test` メソッド              | `--version` スモークテスト                           | FML-06                   |
+| 項目                         | 値                                                                  | 根拠                     |
+| ---------------------------- | ------------------------------------------------------------------- | ------------------------ |
+| `desc`                       | Hybrid search MCP server for Markdown documents                     | Homebrew Formula 規約    |
+| `homepage`                   | GitHub リポジトリ URL                                               | Homebrew Formula 規約    |
+| `url` + `tag` + `revision`   | git tag と commit SHA                                               | FML-02 / VER-05 / VER-06 |
+| `license`                    | MIT                                                                 | リポジトリと一致         |
+| `depends_on macos: :ventura` | macOS 13+                                                           | PRE-03                   |
+| `bottle do`                  | Release の URL と OS ごとの SHA-256（反映後のみ）                   | FML-07                   |
+| `depends_on` の `:build`     | Rust・CMake（ソースビルド時のみ）                                   | PRE-04 / FML-03          |
+| `install` メソッド           | `cargo install` と設定例・モデル準備スクリプト・`doc-db-ctl` の配置 | FML-01 / FML-04 / FML-08 |
+| `caveats` メソッド           | 設定ファイル配置・API キー・Claude 登録                             | FML-05 / GUI-01〜04      |
+| `test` メソッド              | `--version` と `doc-db-ctl` の使い方の表示                          | FML-06 / FML-08          |
 
 ### 3.4 Formula コメント言語規約 <!-- dl-0688t0 -->
 
@@ -173,6 +173,15 @@ Formula はコミュニティ標準に従って **英語コメント** とする
 - 外部コントリビューターの参入障壁を下げる
 
 `Sources/` 配下の Go コードコメントは引き続き日本語ベース（プロジェクト規約に従う）。
+
+### 3.5 常駐の操作 command（`doc-db-ctl`） <!-- dl-ay2kyy -->
+
+利用者が登録した LaunchAgent の状態確認・停止・起動・再起動は、`doc-db-ctl` として `bin/` に配置する（FML-08）。リポジトリの `make server-*` と同じ実体を使い、別の実装を持たない。
+
+- 既定の操作対象は、`doc-db-ctl` と同じ `bin/` にある `doc-db` とする。Apple Silicon と Intel で Homebrew の配置先が違っても、指定が要らない
+- Formula は過去の tag もビルドするため、`doc-db-ctl` に対応しないソースには配置しない。対応しないソースを固定している間は、caveats にも案内を出さない
+- LaunchAgent の登録ファイルは同梱しない。登録は、利用者が手順書に従って行う
+- `brew test` は、`doc-db-ctl` の使い方が表示できることを確認する。サーバーの起動を伴う確認とは独立である
 
 ## 4. バージョン整合性の設計 <!-- dl-y7ez59 -->
 

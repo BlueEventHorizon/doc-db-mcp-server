@@ -185,24 +185,24 @@ The guide uses `com.local.doc-db` as an example plist label. If you run `launchc
 
 After `brew upgrade`, restart doc-db to run the new version.
 
-- **If you cloned this repository**, run these commands from the working directory. They use `scripts/doc_db_server.sh`:
+- **If you installed through Homebrew** (releases after 0.6.7), use `doc-db-ctl`:
 
   ```bash
-  make server-status     # Show the running process, listening port, and installed version; warn if the running version is older
-  make server-restart    # Restart the server
-  make server-stop       # Unregister and stop it (kill alone lets KeepAlive restart it)
-  make server-start      # Register and start it
+  doc-db-ctl status     # Show the running process, listening port, and installed version; warn if the running version is older
+  doc-db-ctl restart    # Restart the server
+  doc-db-ctl stop       # Unregister and stop it (kill alone lets KeepAlive restart it)
+  doc-db-ctl start      # Register and start it
   ```
 
-  The script detects the LaunchAgent if it finds exactly one matching plist. If it cannot identify yours, set `DOCDB_LAUNCH_LABEL`. If the plist is not at `~/Library/LaunchAgents/<label>.plist`, also set `DOCDB_LAUNCH_PLIST`.
+- **If you cloned this repository**, `make server-status`, `make server-restart`, `make server-stop`, and `make server-start` do the same.
 
-  ```bash
-  DOCDB_LAUNCH_LABEL=com.blueeventhorizon.doc-db make server-restart
-  ```
+Both detect the LaunchAgent if they find exactly one matching plist. If yours cannot be identified, set `DOCDB_LAUNCH_LABEL`. If the plist is not at `~/Library/LaunchAgents/<label>.plist`, also set `DOCDB_LAUNCH_PLIST`.
 
-  If the label doesn't match, you may see `エラー: plist がありません: ~/Library/LaunchAgents/com.local.doc-db.plist` (plist not found). Check the registered label with `launchctl list | grep -i doc-db`.
+```bash
+DOCDB_LAUNCH_LABEL=com.blueeventhorizon.doc-db doc-db-ctl restart
+```
 
-- **If you installed only through Homebrew**, the repository's Makefile and `scripts/` are not included. Re-register the agent with `launchctl bootout` followed by `launchctl bootstrap`, as shown under `4. 設定を変更した場合` (After changing settings) in the [macOS autostart guide](docs/doc-db-mac-autostart.md).
+If the label doesn't match, you may see `エラー: plist がありません: ~/Library/LaunchAgents/com.local.doc-db.plist` (plist not found). Check the registered label with `launchctl list | grep -i doc-db`.
 
 ### 4. Register your MCP client
 
