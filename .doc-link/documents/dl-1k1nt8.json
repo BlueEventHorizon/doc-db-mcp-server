@@ -1,6 +1,6 @@
 {
   "doc_link_id": "dl-1k1nt8",
-  "indexed_hash": "ade5b8e8dd482b9f556f0870458498211910e0d69bbbd886de655220335201c6",
+  "indexed_hash": "94c8e01720042c7f05d5a2a60f5d4d50053e6e4f51adb4fa0ce31284a4e4fe2b",
   "last_check": {
     "result": "success"
   },
@@ -32,12 +32,6 @@
       "heading": "6.4 全文 GREP signal（GRP-01 / GRP-02 / PHIL-01）",
       "position": 29,
       "section_id": "dl-d0ckyw"
-    },
-    {
-      "content_hash": "12a6ff74b911b1c47a340cf74bfa5fdf1c63f7679fcf122a01112d725f22f8ef",
-      "heading": "5. ユースケース設計",
-      "position": 17,
-      "section_id": "dl-73t4fg"
     },
     {
       "content_hash": "1a66b0b4181295011a828704b1fc2a523f41064e984333d6f89ec18e785f6820",
@@ -136,12 +130,6 @@
       "section_id": "dl-k4geck"
     },
     {
-      "content_hash": "58936aa46b4110fe71b89de3c8e9641c7bda3b5307b99aa2395ebe196eee453a",
-      "heading": "DES-001 doc-db MCP Server 設計書",
-      "position": 0,
-      "section_id": "dl-n43nhd"
-    },
-    {
       "content_hash": "64827614aad1c4e7478c20169f8435e2d7d05cdc2ea947a657a795deee44aab4",
       "heading": "9.1 設定方式",
       "position": 45,
@@ -208,16 +196,22 @@
       "section_id": "dl-nfswe9"
     },
     {
-      "content_hash": "7de6b69d1dbba985964c1a06e35f6f82cdf9f3d804a375470fa2bd1986d59af2",
-      "heading": "4.1 SQLite スキーマ",
-      "position": 10,
-      "section_id": "dl-ntx77e"
+      "content_hash": "7ba34b5594b13766ba8d9bc9458428350258feab9479ecb49187a86c5ddf7bfb",
+      "heading": "DES-001 doc-db MCP Server 設計書",
+      "position": 0,
+      "section_id": "dl-n43nhd"
     },
     {
       "content_hash": "80416550d521ac2f0449ad4aefea2caedf72d277c7e3bcbe3cb652f06aed0f2d",
       "heading": "10. エラーハンドリング方針",
       "position": 48,
       "section_id": "dl-8bj3b1"
+    },
+    {
+      "content_hash": "83ad7976773ef68952506bf2286412fc614d5ce41bca7c112e5af164d66d97cd",
+      "heading": "5. ユースケース設計",
+      "position": 17,
+      "section_id": "dl-73t4fg"
     },
     {
       "content_hash": "8f726a222beec8bde508a8d27f505f58eeb9a99566a5f0298a100f76d3249413",
@@ -256,12 +250,6 @@
       "section_id": "dl-pfcf8y"
     },
     {
-      "content_hash": "9e3b3eac19a2128884be03deb42592a48333d48260fa6203ed8557b3c2f008d9",
-      "heading": "5.2 upsert_documents シーケンス",
-      "position": 19,
-      "section_id": "dl-9ycyjn"
-    },
-    {
       "content_hash": "9fe4eccdbdb032675f3509f3c1ca0936f4afdababae1c66eb7b296dca8b5ac3c",
       "heading": "10.2 Embedding 失敗の識別子と欠けた Embedding の補充（Rust 版）",
       "position": 50,
@@ -272,6 +260,12 @@
       "heading": "削除予約の操作",
       "position": 15,
       "section_id": "dl-5zkrps"
+    },
+    {
+      "content_hash": "bc966b751d7a1aab0864f3f87eb175b6ac874de0b4cf6075ba4e8b7f9d615360",
+      "heading": "4. データモデル",
+      "position": 9,
+      "section_id": "dl-rzy9af"
     },
     {
       "content_hash": "c3395b62e444a3384fa9f753ef74aa8d4b31190ace7173c5b09f8ec35fe7ba0e",
@@ -298,16 +292,16 @@
       "section_id": "dl-xr7xk0"
     },
     {
-      "content_hash": "d1978e2e68631bbcd6d4e8fb3ab1ffa23cfd293dfba953b686e523cf56208f3b",
-      "heading": "4. データモデル",
-      "position": 9,
-      "section_id": "dl-rzy9af"
-    },
-    {
       "content_hash": "d1a56d6a1968ddb2306cdbb13141dd7ad6eeb9e26946abe6c821b032528f9034",
       "heading": "11.1 要件・設計とテストの対応表（VER-01 / VER-02）",
       "position": 52,
       "section_id": "dl-9xqpgw"
+    },
+    {
+      "content_hash": "d847cdb140dc4ecae0ab50eca1683d37a68e1108cb0d9fc6296e419cf791fc71",
+      "heading": "5.2 upsert_documents シーケンス",
+      "position": 19,
+      "section_id": "dl-9ycyjn"
     },
     {
       "content_hash": "dc6fd17a37111f7e48eee2fe9ca14d2d64972dfe592fc0e25b860d04a427a8a8",
@@ -362,6 +356,12 @@
       "heading": "8.4 KEY ごとのポリシーオーバーライド（廃止）",
       "position": 42,
       "section_id": "dl-nt865k"
+    },
+    {
+      "content_hash": "fcf02fe4eb11ec84bf42ba3681ccd6d728672de740c660b6defaed1fdb5447b0",
+      "heading": "4.1 SQLite スキーマ",
+      "position": 10,
+      "section_id": "dl-ntx77e"
     }
   ]
 }

@@ -224,4 +224,19 @@ check "server-start: 今回の起動段階だけを一度表示し、過去の�
 [[ -z $LISTENER_PID ]] || { kill "$LISTENER_PID" 2>/dev/null; wait "$LISTENER_PID" 2>/dev/null; }
 LISTENER_PID=""
 
+# 16. Homebrew の配置（bin/doc-db-ctl、bin/doc-db、share/doc-db/）でも、使い方・既定の doc-db・準備の script の場所が成り立つ。
+unset DOCDB_BIN
+mkdir -p "$TMP/brew/bin" "$TMP/brew/share/doc-db"
+cp "$SCRIPT" "$TMP/brew/bin/doc-db-ctl"
+cp "$TMP/bin-probe/doc-db" "$TMP/brew/bin/doc-db"
+: >"$TMP/brew/share/doc-db/provision_models.py"
+out="$("$TMP/brew/bin/doc-db-ctl" --help 2>&1)"
+rc=$?
+[[ $rc -eq 0 && $out == *"使い方: doc-db-ctl"* ]]
+check "doc-db-ctl --help は使い方を表示して成功する" $?
+out="$(TEST_MANAGED_TEI=1 TEST_PROVIDER=local TEST_MODELS_DIR="$TMP/no-models" \
+	bash -c 'source "$1"; echo "$BIN"; check_models_dir' _ "$TMP/brew/bin/doc-db-ctl" 2>&1)"
+[[ $out == "$TMP/brew/bin/doc-db"$'\n'* && $out == *"python3 $TMP/brew/bin/../share/doc-db/provision_models.py download"* ]]
+check "doc-db-ctl は同じ bin の doc-db と share の準備の script を使う" $?
+
 exit $FAILED
